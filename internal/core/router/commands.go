@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
+	"github.com/AlonaBot/AlonaBot/internal/core/permission"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
@@ -243,7 +244,7 @@ func (r *Router) commandMenuForTarget(ctx context.Context, instance adapter.Inst
 		}
 
 		// 2. 使用完整生效权限集合，父层禁用的胜出者仍占据路径。
-		enabled, permissions := route.route.GetDefaultEnabled(), route.route.GetRequiredPermissions()
+		enabled, permissions := route.route.GetDefaultEnabled(), route.route.GetPermission()
 		if r.commandState != nil {
 			var err error
 			enabled, permissions, err = r.commandState(ctx, route.pluginID, route.route)
@@ -251,7 +252,7 @@ func (r *Router) commandMenuForTarget(ctx context.Context, instance adapter.Inst
 				return nil, fmt.Errorf("read command state for %s/%s: %w", route.pluginID, route.route.GetRouteId(), err)
 			}
 		}
-		if !enabled || len(permissions) != 0 && !slices.Contains(permissions, "user") {
+		if !enabled || !permission.User(permissions, []string{"user"}) {
 			continue
 		}
 		if r.policy != nil {

@@ -31,6 +31,9 @@ func (s *scan) readProject() error {
 		return nil
 	}
 	s.projectManifest = raw
+	if project.Manifest.Pages != nil {
+		s.pageRoot = os.DirFS(s.dir)
+	}
 	s.adapterProject = project.Manifest.Role == manifest.RoleAdapter
 	return nil
 }

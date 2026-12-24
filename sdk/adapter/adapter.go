@@ -3,7 +3,7 @@
 // [New] builds an [Adapter] from a namespace and an account start function.
 // [Registry] freezes declarations and dispatch for one Session,
 // and [PlatformFileReader] provides optional access to platform files.
-// [Editor] supports optional message editing, [CommandSynchronizer] synchronizes command menus,
+// [Editor] supports optional message editing, menu.Synchronizer synchronizes command menus,
 // and [Registry.WithCheck] registers read-only checks for message combinations.
 // [Core] delivers events and cursors to the host and reads outbound media.
 // [Context] carries each account's startup configuration. [Run] connects to a
@@ -37,7 +37,8 @@ type StartRequest = adapterhost.StartRequest
 // back. Stop all receivers before returning from [Instance.Stop].
 type Core = adapterhost.Core
 
-// PlatformFileReader optionally reads a platform file in chunks.
+// PlatformFileReader optionally reads a platform file in chunks. ReadPlatformFile
+// returns next equal to offset + uint64(len(data)), including the final chunk.
 type PlatformFileReader = adapterhost.PlatformFileReader
 
 // Instance identifies an account and owns its receive and shutdown lifecycle.
@@ -64,7 +65,7 @@ type Adapter[I Instance] interface {
 	Start(ctx *Context) (I, error)
 }
 
-// HTTPRegistrar declares HTTP routes and pages for the adapter Session.
+// HTTPRegistrar declares HTTP routes for the adapter Session.
 // The SDK calls it once per start and freezes the registrar when the callback returns.
 type HTTPRegistrar interface {
 	// RegisterHTTP registers routes synchronously for this Session.

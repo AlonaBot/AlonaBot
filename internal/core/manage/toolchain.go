@@ -19,6 +19,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 )
 
@@ -241,13 +242,13 @@ func directorySize(root string) (int64, error) {
 
 // buildEnvironmentRoutes 注册构建环境查询与缓存清理，清理时排除正在运行的源码构建。
 func (s *Service) buildEnvironmentRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/core/build-environment", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/core/build-environment", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.buildEnvironment()
 		respond(w, result, err)
 	})
 
 	// part=toolchain 或 cache 只删除一部分，省略时两者都删除；源码构建运行时返回 412。
-	mux.HandleFunc("DELETE /api/v2/core/build-environment", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE "+adminapi.Prefix+"/core/build-environment", func(w http.ResponseWriter, r *http.Request) {
 		// 1. 由 part 决定要清理的目录，省略时选择工具链和构建缓存。
 		parts := []string{toolchainDirectory, cacheDirectory}
 		switch part := r.URL.Query().Get("part"); part {

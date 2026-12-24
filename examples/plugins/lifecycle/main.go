@@ -16,7 +16,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/AlonaBot/sdk/web"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/request"
 )
 
 const callbackStateHeader = "X-Lifecycle-Callback-State"
@@ -69,7 +69,7 @@ func registerCommands(r *sdk.Plugin) {
 // registerHTTP 注册私有页面、请求头回显与以随机 state 校验的公开回调。
 func registerHTTP(r *sdk.Plugin) {
 	state := rand.Text()
-	r.HTTP(http.MethodGet, "/page").Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	r.HTTP(http.MethodGet, "/page").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'")
 		w.Header().Set("X-Content-Type-Options", "plugin-value")
@@ -80,13 +80,13 @@ func registerHTTP(r *sdk.Plugin) {
 			slog.Error("write plugin page", "err", err)
 		}
 	}))
-	r.HTTP(http.MethodPost, "/echo").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	r.HTTP(http.MethodPost, "/echo").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(r.Header); err != nil {
 			slog.Error("write request headers", "err", err)
 		}
 	}))
-	r.HTTP(http.MethodPost, "/callback").Auth(web.AuthCallbackState).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	r.HTTP(http.MethodPost, "/callback").Permission(request.Anyone).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get(callbackStateHeader)), []byte(state)) != 1 {
 			http.Error(w, "invalid callback state", http.StatusForbidden)
 			return

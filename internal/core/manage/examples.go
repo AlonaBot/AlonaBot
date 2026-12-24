@@ -13,6 +13,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
@@ -114,8 +115,8 @@ func (s *Service) exampleContent(ctx context.Context, id, name string) (*staticF
 	if !slices.Contains(schema.ExampleImages(), name) {
 		return nil, errStaticNotFound
 	}
-	info, err := staticStat(root.FS(), name)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errStaticSymlink) || err == nil && !info.Mode().IsRegular() {
+	info, err := componentresources.StaticStat(root.FS(), name)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, componentresources.ErrStaticSymlink) || err == nil && !info.Mode().IsRegular() {
 		return nil, errStaticNotFound
 	}
 	if err != nil {

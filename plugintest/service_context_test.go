@@ -8,6 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	callerpermission "github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
@@ -45,7 +46,7 @@ func verifyServiceInvocationContext(t *testing.T, reply string) {
 	binding.Resources.ConfigSchema = []byte(fmt.Sprintf(`{"reply":{"type":"string","options":[%q],"required":true}}`, reply))
 	bindings[caller] = binding
 	declaration := rpc.JSON[serviceContextInfo, serviceContextInfo]("context-provider/conversation.reset")
-	provider.RPC(declaration).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, _ serviceContextInfo) (serviceContextInfo, error) {
+	provider.RPC(declaration).Permission(callerpermission.Any).Handle(func(c *sdk.RPCContext, _ serviceContextInfo) (serviceContextInfo, error) {
 		return serviceContextInfo{ChatType: c.ChatType(), User: c.User(), Session: c.Session()}, nil
 	})
 	caller.Command("new").Handle(func(c *sdk.CommandContext) (message.Content, error) {

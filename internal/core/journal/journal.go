@@ -36,7 +36,7 @@ type Operation struct {
 	Staged                  *packages.Staged // 提供尚未登记的更新包。
 	EnableReinstalled       bool             // 更新到已登记的重装包，并保留本次启用的 Session。
 	RollbackGeneration      string           // 仅回退提供保留代次。
-	ManualMigrationApproved bool             // 只传给本次候选 Session。
+	ManualMigrationApproved bool             // 仅用于 Core 对本次手动迁移的审批。
 	SnapshotInput           []byte           // 重载实际导入的编辑快照，应用已有 Pending 时为 nil。
 	BuildSpec               func(context.Context, component.Install, string, *pb.Bootstrap) (supervisor.Spec, error)
 }

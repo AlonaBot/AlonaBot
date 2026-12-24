@@ -189,6 +189,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/web"
+ "github.com/AlonaBot/AlonaBot/sdk/permission/request"
 )
 
 // init 绑定独立测试程序的生成资源。
@@ -203,20 +204,20 @@ func main() {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	p.HTTP(http.MethodGet, "/private").Handle(private)
-	p.HTTP(http.MethodPost, "/private").Handle(private)
+	p.HTTP(http.MethodGet, "/private").Permission(request.WebUI).Handle(private)
+	p.HTTP(http.MethodPost, "/private").Permission(request.WebUI).Handle(private)
 
-	p.Sub("child").HTTP(http.MethodGet, "/sub").Auth(web.AuthStatic).Handle(text("sub"))
-	p.HTTP(http.MethodGet, "/asset").Auth(web.AuthStatic).Handle(text("asset"))
-	p.HTTP(http.MethodHead, "/asset").Auth(web.AuthStatic).Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	p.Sub("child").HTTP(http.MethodGet, "/sub").Permission(request.Anyone).Handle(text("sub"))
+	p.HTTP(http.MethodGet, "/asset").Permission(request.Anyone).Handle(text("asset"))
+	p.HTTP(http.MethodHead, "/asset").Permission(request.Anyone).Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("X-Fixture-Route", "head")
 	}))
-	p.HTTP(http.MethodGet, "/files/").Auth(web.AuthStatic).Handle(text("prefix"))
-	p.HTTP(http.MethodGet, "/files/nested/").Auth(web.AuthStatic).Handle(text("nested"))
-	p.HTTP(http.MethodGet, "/files/nested/item").Auth(web.AuthStatic).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.HTTP(http.MethodGet, "/files/").Permission(request.Anyone).Handle(text("prefix"))
+	p.HTTP(http.MethodGet, "/files/nested/").Permission(request.Anyone).Handle(text("nested"))
+	p.HTTP(http.MethodGet, "/files/nested/item").Permission(request.Anyone).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, r.URL.RequestURI())
 	}))
-	p.HTTP(http.MethodPost, "/trailer").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.HTTP(http.MethodPost, "/trailer").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -230,7 +231,7 @@ func main() {
 	}))
 
 	result := make(chan error, 1)
-	p.HTTP(http.MethodGet, "/stream").Auth(web.AuthStatic).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.HTTP(http.MethodGet, "/stream").Permission(request.Anyone).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		if _, err := io.WriteString(w, "first\n"); err != nil {
 			return
@@ -241,7 +242,7 @@ func main() {
 		<-r.Context().Done()
 		result <- r.Context().Err()
 	}))
-	p.HTTP(http.MethodGet, "/stream-result").Auth(web.AuthStatic).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.HTTP(http.MethodGet, "/stream-result").Permission(request.Anyone).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("phase") == "before-cancel" {
 			select {
 			case err := <-result:

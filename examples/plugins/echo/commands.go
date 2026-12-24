@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/AlonaBot/AlonaBot/sdk/pubsub"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
@@ -78,7 +79,7 @@ func registerCommands(p *sdk.Plugin) {
 	p.Command("ask").Menu().Permission(permissionapi.User).Continue().Handle(ask)
 
 	// 2. 暴露当前笔记列表，并让订阅维护最近一次接收的列表。
-	p.RPC(notesService).Access(rpc.AccessPublic).Handle(func(_ *sdk.RPCContext, _ NotesQuery) (Notes, error) {
+	p.RPC(notesService).Permission(caller.Any).Handle(func(_ *sdk.RPCContext, _ NotesQuery) (Notes, error) {
 		return book.copyNotes(), nil
 	})
 	p.Subscribe(notesPublished).Handle(func(_ *sdk.SubscriptionContext, received Notes) error {

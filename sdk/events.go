@@ -24,6 +24,7 @@ type eventRoute struct {
 	permission    permissionapi.Permission
 	rules         []Rule
 	filter        *event.MessageFilter
+	account       bool
 	continuation  bool
 	actionID      string
 	actionVersion uint32
@@ -160,17 +161,9 @@ type accountSubscriber[P any] interface {
 	SubscribeAccount() P
 }
 
-// EventBuilder registers a conversation event with an EventContext callback.
-type EventBuilder[P any] = conversationEventBuilder[*EventContext, P]
-
 type conversationEventBuilder[C eventRouteContext, P any] struct {
 	conversationEventSettings[*conversationEventBuilder[C, P]]
 }
-
-var (
-	_ RouteBuilder[*EventBuilder[*message.MemberPayload]]                                   = (*EventBuilder[*message.MemberPayload])(nil)
-	_ RouteBuilder[*conversationEventBuilder[*ContinuationContext, *message.MemberPayload]] = (*conversationEventBuilder[*ContinuationContext, *message.MemberPayload])(nil)
-)
 
 // newConversationEventBuilder binds a callback context to the shared state.
 func newConversationEventBuilder[C eventRouteContext, P any](state *eventBuilder) *conversationEventBuilder[C, P] {
@@ -201,17 +194,9 @@ func (b *conversationEventBuilder[C, P]) Handle[H eventCallback[C, P]](h H) {
 	bindEventHandler[C, P](b.state, h)
 }
 
-// MessageBuilder registers a new message with a MessageContext callback and optional Core filter.
-type MessageBuilder = messageEventBuilder[*MessageContext]
-
 type messageEventBuilder[C eventRouteContext] struct {
 	conversationEventSettings[*messageEventBuilder[C]]
 }
-
-var (
-	_ RouteBuilder[*MessageBuilder]                            = (*MessageBuilder)(nil)
-	_ RouteBuilder[*messageEventBuilder[*ContinuationContext]] = (*messageEventBuilder[*ContinuationContext])(nil)
-)
 
 // newMessageEventBuilder binds a new-message callback context to the shared state.
 func newMessageEventBuilder[C eventRouteContext](state *eventBuilder) *messageEventBuilder[C] {
@@ -243,6 +228,7 @@ type accountEventBuilder[P any] struct {
 
 // newAccountEventBuilder binds an account event to its registration state.
 func newAccountEventBuilder[P any](state *eventBuilder) *accountEventBuilder[P] {
+	state.route.account = true
 	b := &accountEventBuilder[P]{}
 	b.state, b.self = state, b
 	return b
@@ -455,7 +441,7 @@ func commandRouteID(command command) string {
 // See [Handle every message].
 //
 // [Handle every message]: https://alonabot.github.io/en/docs/advanced/matching#handle-every-message
-func (p *Plugin) OnMessage() *MessageBuilder {
+func (p *Plugin) OnMessage() *messageEventBuilder[*MessageContext] {
 	return newMessageEventBuilder[*MessageContext](p.scope.on("", event.MessageCreated))
 }
 
@@ -464,7 +450,7 @@ func (p *Plugin) OnMessage() *MessageBuilder {
 //	sub.OnMessage().Handle(func(c *sdk.MessageContext) error { return c.Reply("Hello!") })
 //
 // See [Plugin.OnMessage] for more examples.
-func (s *SubPlugin) OnMessage() *MessageBuilder {
+func (s *SubPlugin) OnMessage() *messageEventBuilder[*MessageContext] {
 	return newMessageEventBuilder[*MessageContext](s.scope.on("", event.MessageCreated))
 }
 

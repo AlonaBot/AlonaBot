@@ -8,8 +8,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/sdk"
+	formatapi "github.com/AlonaBot/AlonaBot/sdk/adapter/format"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
-	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
 // entryAccess preserves the entry package for ordinary builds and CLI resource overlays.
@@ -103,7 +103,7 @@ func (b *Builder[I]) Actions(bindings ...ActionBinding[I]) *Builder[I] {
 // See [Declare message formats].
 //
 // [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter-messaging#declare-message-formats
-func (b *Builder[I]) Messages(bindings ...message.Registration) *Builder[I] {
+func (b *Builder[I]) Messages(bindings ...formatapi.Registration) *Builder[I] {
 	b.registry.Messages(bindings...)
 	return b
 }
@@ -150,18 +150,6 @@ func (b *Builder[I]) Start(ctx *Context) (I, error) {
 	}
 	return b.start(ctx)
 }
-
-// Run serves this adapter on a Core Session until shutdown.
-//
-//	return adapter.New(shop, Start).Use(Group, Media).Run()
-//
-// This is the method form of [Run], with the same CLI resource and error
-// requirements. It does not create a standalone in-process bot.
-//
-// See [Run].
-//
-// [Run]: https://alonabot.github.io/en/docs/develop/adapter#run
-func (b *Builder[I]) Run() error { return Run(b) }
 
 // Run serves a standalone adapter process using its bound CLI resources.
 //

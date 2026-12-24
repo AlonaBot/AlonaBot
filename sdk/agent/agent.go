@@ -1,6 +1,6 @@
 // Package agent runs the installed Agent's model and tool loop.
 //
-// Use [RunTurn] for a conversation with automatic delivery.
+// Use turn.Run in sdk/agent/turn for a conversation with automatic delivery.
 // Use [Run] for a final result or [RunStream] to receive text and tool events as
 // they arrive. Use [llm.Generate] to generate text without a tool loop. See [Tool loop].
 //
@@ -14,8 +14,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/sdk/ai"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
@@ -25,7 +26,7 @@ type ToolSelection struct {
 	Names []string `json:"names"`
 }
 
-// RunRequest supplies model input and tool selection. Nil Tools uses the tools accessible to the caller.
+// RunRequest supplies model input and tool selection. Nil Tools uses the tools available to the Agent.
 type RunRequest struct {
 	Input llm.Request    `json:"input"`
 	Tools *ToolSelection `json:"tools,omitempty"`
@@ -37,7 +38,7 @@ type Failure struct {
 	Message string `json:"message"`
 }
 
-// ToolCall carries the tool name, call ID and JSON object arguments after hook edits.
+// ToolCall carries the tool name, call ID and JSON object arguments used for execution.
 type ToolCall struct {
 	Name      string          `json:"name"`
 	CallID    string          `json:"call_id"`
@@ -115,7 +116,7 @@ var RunStreamService = rpc.StreamJSON[RunRequest, RunEvent, RunResult]("@agent/a
 
 // Run calls the Agent and returns its model text and tool steps.
 //
-// Use the tools already available to the calling plugin.
+// Use the tools available to the Agent.
 //
 //	result, err := agent.Run(ctx, agent.RunRequest{Input: request})
 //	if err != nil {
@@ -135,6 +136,10 @@ var RunStreamService = rpc.StreamJSON[RunRequest, RunEvent, RunResult]("@agent/a
 //
 // Input must pass [llm.Validate]. Pass a handler context to retain its caller
 // identity and deadline. A service error may accompany a partial result.
+//
+// See [Tool loop].
+//
+// [Tool loop]: https://alonabot.github.io/en/docs/advanced/agent-sdk#tool-loop
 func Run(ctx context.Context, req RunRequest) (RunResult, error) {
 	if err := llm.Validate(req.Input); err != nil {
 		return RunResult{}, err
@@ -161,6 +166,10 @@ func Run(ctx context.Context, req RunRequest) (RunResult, error) {
 // only the deltas accepted by onEvent, and the steps may be partial.
 // If the stream call succeeds but its final Text differs from those deltas,
 // RunStream preserves the service response and returns [errcode.Internal].
+//
+// See [Tool loop].
+//
+// [Tool loop]: https://alonabot.github.io/en/docs/advanced/agent-sdk#tool-loop
 func RunStream(ctx context.Context, req RunRequest, onEvent func(RunEvent) error) (RunResult, error) {
 	if err := llm.Validate(req.Input); err != nil {
 		return RunResult{}, err
@@ -214,7 +223,7 @@ func RunStream(ctx context.Context, req RunRequest, onEvent func(RunEvent) error
 
 // grantToken delegates one input reference to the installed Agent.
 func grantToken(ctx context.Context, token string) (string, error) {
-	return media.Grant(ctx, token, llm.AgentTarget)
+	return media.Grant(ctx, token, ai.AgentTarget)
 }
 
 // grantMedia replaces tokens on a private copy only when attachments are present.

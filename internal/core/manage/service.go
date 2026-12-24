@@ -56,6 +56,7 @@ type Components interface {
 	StartInstance(ctx context.Context, id, instance string, configuration json.RawMessage) error
 	StopInstance(ctx context.Context, id, instance string) error
 	ForgetInstance(ctx context.Context, id, instance string) error
+	ForgetInstanceFailure(ctx context.Context, id, instance string) error
 	Enable(ctx context.Context, id string) error
 	RestartManaged(ctx context.Context, id string) error
 	Suspend(ctx context.Context, id string) (warnings []string, err error)
@@ -93,10 +94,11 @@ type Options struct {
 	RestartDevelopment func(context.Context, string) error // 配置落盘后沿 Core 运行循环重启。
 	Components         Components
 
-	DevelopmentWebUI fs.FS                                                // 本次运行的静态根目录；nil 时选择已启用的安装包。
-	CoreInfo         func() (version, listen string, startedAt time.Time) // 总览在请求时读取同一个 Core 的构建版本、监听地址与启动时刻。
-	CoreLifecycle    CoreLifecycle                                        // 可选；Core 进程级重启、停机与自更新控制入口。
-	Telemetry        *telemetry.Sampler                                   // 可选；Core 进程与组件资源遥测采样器。
+	DevelopmentPages func(string) (*manifest.Manifest, fs.FS, map[string][]byte, string) // 同次发布的开发清单、资源根、翻译和代次。
+	DevelopmentWebUI fs.FS                                                               // 本次运行的静态根目录；nil 时选择已启用的安装包。
+	CoreInfo         func() (version, listen string, startedAt time.Time)                // 总览在请求时读取同一个 Core 的构建版本、监听地址与启动时刻。
+	CoreLifecycle    CoreLifecycle                                                       // 可选；Core 进程级重启、停机与自更新控制入口。
+	Telemetry        *telemetry.Sampler                                                  // 可选；Core 进程与组件资源遥测采样器。
 
 	Scheduler *scheduler.Scheduler
 
@@ -105,6 +107,7 @@ type Options struct {
 
 // Service 用独立的逐包锁串行管理动作，supervisor 继续持有状态库的进程锁。
 type Service struct {
+	pageSessions        sync.Map   // 沙箱资源地址对应的管理会话，随会话失效。
 	profileReplacements sync.Map   // 插件到持有凭证、基础配置候选与原草稿；各条目由插件包锁保护。
 	logs                sync.Mutex // 串行提交日志设置和通知。
 	opt                 Options
@@ -190,6 +193,11 @@ type Package struct {
 
 // List 按安装顺序列出组件及其当前运行状态。
 func (s *Service) List(ctx context.Context) ([]Package, error) {
+	return s.list(ctx, pageRequest{})
+}
+
+// list 在包锁内按请求语言读取同次发布的页面。
+func (s *Service) list(ctx context.Context, request pageRequest) ([]Package, error) {
 	installs, err := s.opt.Store.Component.Installs(ctx)
 	if err != nil {
 		return nil, failure(err)
@@ -197,7 +205,7 @@ func (s *Service) List(ctx context.Context) ([]Package, error) {
 	result := make([]Package, 0, len(installs))
 	for _, install := range installs {
 		unlock := s.lock(install.PluginID)
-		item, err := s.describe(ctx, install.PluginID)
+		item, err := s.describe(ctx, install.PluginID, request)
 		if err == nil {
 			_, version, candidateErr := s.bundledUpdate(ctx, install.PluginID)
 			if candidateErr != nil {
@@ -216,7 +224,7 @@ func (s *Service) List(ctx context.Context) ([]Package, error) {
 }
 
 // describe 将安装、启用和运行状态合并为公开组件记录。
-func (s *Service) describe(ctx context.Context, id string) (Package, error) {
+func (s *Service) describe(ctx context.Context, id string, request pageRequest) (Package, error) {
 	// 1. 读取安装记录、启用状态和 Active 代次，取得推导公开状态所需的持久信息。
 	in, err := s.opt.Store.Component.GetInstall(ctx, id)
 	if err != nil {
@@ -259,10 +267,15 @@ func (s *Service) describe(ctx context.Context, id string) (Package, error) {
 	// 3. 返回组件记录；安装包声明可读时补充展示信息和静态 WebUI 的兼容状态。
 	item := Package{ID: id, Role: in.Role, AdapterID: in.AdapterID, Version: in.Version,
 		Source: in.Source, PublisherKeyID: in.PublisherKeyID, Pin: in.Pin, Enabled: enabled,
-		Uninstalled: in.Uninstalled, Signed: in.PublisherKeyID != "", Active: active, State: current, RuntimeState: string(runtimeState), Pages: s.pages(id, nil)}
+		Uninstalled: in.Uninstalled, Signed: in.PublisherKeyID != "", Active: active, State: current, RuntimeState: string(runtimeState), Pages: []page{}}
 
 	// 展示信息只是附加字段：已卸载或目录缺失时照常返回状态。
-	if m, err := s.manifest(ctx, id); err == nil {
+	m, _, translations, revision, err := s.pageSource(ctx, in)
+	if err == nil {
+		if enabled && !in.Uninstalled && m.Pages != nil && revision != "" {
+			item.Pages = s.pages(in, m.Pages, translations, revision, request)
+		}
+
 		item.Name, item.Description, item.Author = m.Name, m.Description, m.Author
 		if enabled && !in.Uninstalled && in.Role == component.RoleWebUI && in.Entrypoint == "" && packages.CheckWebUIVersion(m) != nil {
 			item.State = "Degraded"

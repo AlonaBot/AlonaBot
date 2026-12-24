@@ -67,7 +67,7 @@ func ValidateDescriptor(d *Descriptor) error {
 
 	for _, format := range d.Formats {
 		unique("format", format.Name, format.Version, true)
-		check(&Descriptor{AdapterID: d.AdapterID, Formats: []message.MessageFormat{format}})
+		check(&Descriptor{AdapterID: d.AdapterID, Formats: []message.Format{format}})
 	}
 
 	// 3. Check permissions and combinations together against the full name set. Only extension identities are needed here.

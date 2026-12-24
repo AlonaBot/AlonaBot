@@ -33,63 +33,50 @@ func checkMigrations(migrations []Migration) error {
 	return nil
 }
 
-// appliedMigrations lists completed IDs in ascending order. A missing ledger returns no IDs.
-func appliedMigrations(ctx context.Context, db *sql.DB) ([]uint32, error) {
-	var exists bool
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?)", dbhook.LedgerTable).Scan(&exists); err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, nil
-	}
-	rows, err := db.QueryContext(ctx, "SELECT id FROM "+dbhook.LedgerTable+" ORDER BY id")
+// appliedMigrations reads the completed steps from the initialized ledger.
+func appliedMigrations(ctx context.Context, db *sql.DB) (map[uint32]bool, error) {
+	rows, err := db.QueryContext(ctx, "SELECT id FROM "+dbhook.LedgerTable)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var ids []uint32
+	ids := make(map[uint32]bool)
 	for rows.Next() {
 		var id uint32
 		if err := rows.Scan(&id); err != nil {
 			return ids, err
 		}
-		ids = append(ids, id)
+		ids[id] = true
 	}
 	return ids, rows.Err()
 }
 
-// runVersioned executes pending steps in order and returns the IDs completed in this run.
+// runVersioned executes pending steps in order.
 // Each Up function and ledger entry share a transaction. A failed step rolls back and stops later steps.
 // Up must use the supplied transaction to avoid waiting on the same dedicated connection.
-func runVersioned(ctx context.Context, db *sql.DB, migrations []Migration) ([]uint32, error) {
+func runVersioned(ctx context.Context, db *sql.DB, migrations []Migration) error {
 	// 1. Validate declarations and load completed IDs from the migration ledger.
 	if err := checkMigrations(migrations); err != nil {
-		return nil, err
+		return err
 	}
 	if _, err := db.ExecContext(ctx, dbhook.LedgerDDL); err != nil {
-		return nil, fmt.Errorf("create migration ledger: %w", err)
+		return fmt.Errorf("create migration ledger: %w", err)
 	}
-	applied, err := appliedMigrations(ctx, db)
+	done, err := appliedMigrations(ctx, db)
 	if err != nil {
-		return nil, err
-	}
-	done := make(map[uint32]bool, len(applied))
-	for _, id := range applied {
-		done[id] = true
+		return err
 	}
 
 	// 2. Commit each pending step separately, keeping earlier commits if a step fails.
-	var ran []uint32
 	for _, migration := range migrations {
 		if done[migration.ID] {
 			continue
 		}
 		if err := runMigration(ctx, db, migration); err != nil {
-			return ran, fmt.Errorf("migration %d failed: %w", migration.ID, err)
+			return fmt.Errorf("migration %d failed: %w", migration.ID, err)
 		}
-		ran = append(ran, migration.ID)
 	}
-	return ran, nil
+	return nil
 }
 
 // runMigration runs Up and writes the ledger entry in the same transaction. It preserves errors from execution, commit and rollback.
@@ -139,7 +126,7 @@ func Migrate(p *sdk.Plugin, fn func(context.Context, *sql.DB) error) {
 		if err := fn(ctx, db); err != nil {
 			return nil, err
 		}
-		return &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_SELF, SelfMigrateCompleted: true}, nil
+		return &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_SELF}, nil
 	}})
 }
 
@@ -163,10 +150,9 @@ func Migrations(p *sdk.Plugin, list []Migration) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := runVersioned(ctx, db, list); err != nil {
+		if err := runVersioned(ctx, db, list); err != nil {
 			return nil, err
 		}
-		ids, err := appliedMigrations(ctx, db)
-		return &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_VERSIONED, CompletedMigrationIds: ids}, err
+		return &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_VERSIONED}, nil
 	}})
 }

@@ -3,7 +3,7 @@
 本页说明配置文件（Profile）的管理端点、会话与实例指派、聊天目录、会话访问名单、字段批量替换及消息归档策略，面向管理员与管理客户端作者。
 更新时机：Profile 端点、指派规则、会话访问判断、字段替换规则或归档策略字段变化时。
 
-本页的路径省略 `/api/v2` 前缀。
+本页的路径省略 `/api/v3` 前缀。
 
 ## 配置文件
 
@@ -51,9 +51,9 @@ CLI 会话指派用 `alonabot profile assign work tg1:group:-100123`，解除用
 
 ## 字段批量替换
 
-`core.profile.replace_field` 要求 `ProfileReplaceFieldRequest.admin_grant` 携带当前私有管理页请求的凭证。Core 管理认证通过后，代理签发 `X-Alonabot-Admin-Grant`；插件在 handler 内通过 `web.AdminGrant(r)` 读取并传入，请求返回即注销。
+`core.profile.replace_field` 要求 `ProfileReplaceFieldRequest.admin_grant` 携带当前私有管理页请求的凭证。请求依赖管理身份通过时，代理签发 `X-Alonabot-Admin-Grant`；插件在 handler 内通过 `web.AdminGrant(r)` 读取并传入，请求返回即注销。
 
-凭证绑定插件与 Session 代次，公开路由和 WebUI 转发均不签发。
+凭证绑定插件与 Session 代次，仅靠 `Anyone` 或 `Check` 通过的请求和转发给 WebUI 后台的请求均无凭证。
 
 ### 发布与异步重载
 
@@ -63,7 +63,7 @@ CLI 会话指派用 `alonabot profile assign work tg1:group:-100123`，解除用
 
 ### 管理端点
 
-管理端经 `GET /api/v2/profiles/{id}/history` 读取、`PUT` 整体替换当前 Profile 的策略，含 `default`。例如 `{"enabled":true,"days":30,"per_session":10000}`。
+管理端经 `GET /api/v3/profiles/{id}/history` 读取、`PUT` 整体替换当前 Profile 的策略，含 `default`。例如 `{"enabled":true,"days":30,"per_session":10000}`。
 
 ### 保留规则
 

@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 )
 
 type jobSummary struct {
@@ -17,7 +19,7 @@ type jobSummary struct {
 
 // jobRoutes 注册已安装组件的任务列表查询。
 func (s *Service) jobRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/plugins/{id}/jobs", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/jobs", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if _, err := s.installed(r.Context(), id); err != nil {
 			respond(w, nil, err)
@@ -41,20 +43,20 @@ func (s *Service) jobRoutes(mux *http.ServeMux) {
 }
 
 // setJobPaused 在路径规范化前读取不透明 job_id；Require 已完成认证和 CSRF 检查。
-func (s *Service) setJobPaused(w http.ResponseWriter, r *http.Request) bool {
+func (s *Service) setJobPaused(w http.ResponseWriter, r *http.Request, path string) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
-	parts := strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/")
-	if len(parts) != 7 || parts[0] != "api" || parts[1] != "v2" || parts[2] != "plugins" || parts[4] != "jobs" || (parts[6] != "pause" && parts[6] != "resume") {
+	parts := strings.Split(path, "/")
+	if len(parts) != 4 || parts[1] != "jobs" || (parts[3] != "pause" && parts[3] != "resume") {
 		return false
 	}
-	id, err := url.PathUnescape(parts[3])
+	id, err := url.PathUnescape(parts[0])
 	if err != nil {
 		respond(w, nil, invalid("invalid plugin path"))
 		return true
 	}
-	jobID, err := url.PathUnescape(parts[5])
+	jobID, err := url.PathUnescape(parts[2])
 	if err != nil {
 		respond(w, nil, invalid("invalid job path"))
 		return true
@@ -65,6 +67,6 @@ func (s *Service) setJobPaused(w http.ResponseWriter, r *http.Request) bool {
 		respond(w, nil, err)
 		return true
 	}
-	respond(w, struct{}{}, s.opt.Scheduler.SetJobPaused(r.Context(), id, jobID, parts[6] == "pause"))
+	respond(w, struct{}{}, s.opt.Scheduler.SetJobPaused(r.Context(), id, jobID, parts[3] == "pause"))
 	return true
 }

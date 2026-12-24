@@ -30,7 +30,7 @@ func TestManagementFlow(t *testing.T) {
 		t.Helper()
 		dir := t.TempDir()
 		pluginSource := strings.Replace(recoveryFixtureSource, "p:=sdk.NewPlugin()", fmt.Sprintf(`p:=sdk.NewPlugin()
- p.HTTP("GET", "/info").Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){fmt.Fprintf(w,"%%s %%s",%q,p.Config().String("label"))}))`, version), 1)
+ p.HTTP("GET", "/info").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){fmt.Fprintf(w,"%%s %%s",%q,p.Config().String("label"))}))`, version), 1)
 		pluginSource = strings.Replace(pluginSource, "p.OnReady(func(context.Context)error{", `p.OnReady(func(context.Context)error{slog.Info("OnReady");`, 1)
 		name := filepath.Join(dir, "main.go")
 		if err := os.WriteFile(name, []byte(pluginSource), 0o600); err != nil {
@@ -224,7 +224,7 @@ func TestManagementFlow(t *testing.T) {
 	expectState("3.0.0", "reloaded", "99")
 
 	// 5. 从管理 API 的真实保留列表选择旧快照，显式回退得到新代次及独立 DB。
-	status, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v2/plugins/"+id+"/generations")
+	status, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v3/plugins/"+id+"/generations")
 	var generations struct {
 		Generations []struct {
 			ID      string `json:"id"`

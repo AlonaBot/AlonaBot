@@ -7,6 +7,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
@@ -46,7 +47,7 @@ type sleepRuntime struct {
 
 // sleepRoutes 注册 Core 及单组件休眠设置和运行状态入口。
 func (s *Service) sleepRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/core/sleep", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/core/sleep", func(w http.ResponseWriter, r *http.Request) {
 		sleep := s.opt.Settings.Settings().Sleep
 		respond(w, struct {
 			Mode        string            `json:"mode"`
@@ -55,7 +56,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 		}{sleep.Mode, sleep.IdleTimeout.String(), sleep.Plugins}, nil)
 	})
 
-	mux.HandleFunc("PUT /api/v2/core/sleep", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/core/sleep", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Mode        *string `json:"mode"`
 			IdleTimeout *string `json:"idle_timeout"`
@@ -78,7 +79,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("GET /api/v2/plugins/{id}/sleep-policy", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/sleep-policy", func(w http.ResponseWriter, r *http.Request) {
 		in, err := s.sleepInstall(r.Context(), r.PathValue("id"))
 		if err != nil {
 			respond(w, nil, err)
@@ -93,7 +94,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 	})
 
 	for _, method := range []string{http.MethodPut, http.MethodDelete} {
-		mux.HandleFunc(method+" /api/v2/plugins/{id}/sleep-policy", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(method+" "+adminapi.Prefix+"/plugins/{id}/sleep-policy", func(w http.ResponseWriter, r *http.Request) {
 			in, err := s.sleepInstall(r.Context(), r.PathValue("id"))
 			if err != nil {
 				respond(w, nil, err)
@@ -125,13 +126,13 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 		})
 	}
 
-	mux.HandleFunc("POST /api/v2/plugins/{id}/suspend", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+adminapi.Prefix+"/plugins/{id}/suspend", func(w http.ResponseWriter, r *http.Request) {
 		warnings, err := s.Suspend(r.Context(), r.PathValue("id"))
 		respond(w, struct {
 			Warnings []string `json:"warnings,omitempty"`
 		}{warnings}, err)
 	})
-	mux.HandleFunc("GET /api/v2/plugins/{id}/runtime", s.sleepRuntime)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/runtime", s.sleepRuntime)
 }
 
 // Suspend 让空闲的插件或 Agent 立即休眠并返回常驻路由警告，休眠策略保持不变。

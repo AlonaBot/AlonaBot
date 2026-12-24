@@ -1,5 +1,5 @@
 // Package visible builds and combines checks for the Visible method of [sdk.Plugin.Tool].
-// Write a custom [sdk.VisibilityCheck] for conditions that depend on plugin state.
+// Write a custom [sdk.Check] for conditions that depend on plugin state.
 //
 // See [Register an AI tool].
 //
@@ -14,55 +14,45 @@ import (
 
 // Private matches private chats.
 //
-//	p.Tool("lookup").Description("Look up a record").Visible(visible.Private()).
+//	p.Tool("lookup").Permission(caller.Any).Description("Look up a record").Visible(visible.Private()).
 //		Handle(func(c *sdk.ToolContext, query struct{ ID string `json:"id"` }) (string, error) {
 //			return "", nil
 //		})
-func Private() sdk.VisibilityCheck { return rules.Private[*sdk.VisibilityContext]() }
+func Private() sdk.Check { return rules.Private[*sdk.CheckContext]() }
 
 // Group matches group chats.
 //
-//	p.Tool("lookup").Description("Look up a record").Visible(visible.Group()).
+//	p.Tool("lookup").Permission(caller.Any).Description("Look up a record").Visible(visible.Group()).
 //		Handle(func(c *sdk.ToolContext, query struct{ ID string `json:"id"` }) (string, error) {
 //			return "", nil
 //		})
-func Group() sdk.VisibilityCheck { return rules.Group[*sdk.VisibilityContext]() }
+func Group() sdk.Check { return rules.Group[*sdk.CheckContext]() }
 
 // Has matches callers who satisfy permission p.
 //
-//	p.Tool("lookup").Description("Look up a record").Visible(visible.Has(permission.Admin)).
+//	p.Tool("lookup").Permission(caller.Any).Description("Look up a record").Visible(visible.Has(permission.Admin)).
 //		Handle(func(c *sdk.ToolContext, query struct{ ID string `json:"id"` }) (string, error) {
 //			return "", nil
 //		})
-func Has(p permission.Permission) sdk.VisibilityCheck { return rules.Has[*sdk.VisibilityContext](p) }
+func Has(p permission.Permission) sdk.Check { return rules.Has[*sdk.CheckContext](p) }
 
 // FromAdapterIDs matches any of the supplied Adapter IDs.
 // It copies ids. An empty list never matches; an invalid ID returns nil, which Run rejects.
 //
-//	p.Tool("lookup").Description("Look up a record").Visible(visible.FromAdapterIDs("telegram", "onebot11")).
+//	p.Tool("lookup").Permission(caller.Any).Description("Look up a record").Visible(visible.FromAdapterIDs("telegram", "onebot11")).
 //		Handle(func(c *sdk.ToolContext, query struct{ ID string `json:"id"` }) (string, error) {
 //			return "", nil
 //		})
-func FromAdapterIDs(ids ...string) sdk.VisibilityCheck {
-	return rules.FromAdapterIDs[*sdk.VisibilityContext](ids...)
+func FromAdapterIDs(ids ...string) sdk.Check {
+	return rules.FromAdapterIDs[*sdk.CheckContext](ids...)
 }
 
 // Any stops at the first match or error. An empty list never matches.
 // A nil check returns a nil combination, which Run rejects.
 //
-//	p.Tool("lookup").Description("Look up a record").
+//	p.Tool("lookup").Permission(caller.Any).Description("Look up a record").
 //		Visible(visible.Any(visible.Private(), visible.Has(permission.Admin))).
 //		Handle(func(c *sdk.ToolContext, query struct{ ID string `json:"id"` }) (string, error) {
 //			return "", nil
 //		})
-func Any(checks ...sdk.VisibilityCheck) sdk.VisibilityCheck { return rules.Any(checks...) }
-
-// All stops at the first mismatch or error. An empty list always matches.
-// A nil check returns a nil combination, which Run rejects.
-//
-//	p.Tool("lookup").Description("Look up a record").
-//		Visible(visible.All(visible.Group(), visible.Has(permission.ChatAdmin))).
-//		Handle(func(c *sdk.ToolContext, query struct{ ID string `json:"id"` }) (string, error) {
-//			return "", nil
-//		})
-func All(checks ...sdk.VisibilityCheck) sdk.VisibilityCheck { return rules.All(checks...) }
+func Any(checks ...sdk.Check) sdk.Check { return rules.Any(checks...) }

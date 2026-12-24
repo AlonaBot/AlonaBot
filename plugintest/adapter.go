@@ -11,6 +11,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	formatapi "github.com/AlonaBot/AlonaBot/sdk/adapter/format"
+	menuapi "github.com/AlonaBot/AlonaBot/sdk/command/menu"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
@@ -19,7 +21,7 @@ type testAdapter struct {
 	h          *Harness
 	descriptor adapter.Descriptor
 	actions    []adapter.ActionBinding[*testInstance]
-	messages   []message.Registration
+	messages   []formatapi.Registration
 }
 
 // resources 返回本套件 Adapter 的合成 manifest 和实例 Schema。
@@ -63,14 +65,14 @@ func (a *testAdapter) Start(ctx *adapter.Context) (*testInstance, error) {
 	a.h.mu.Lock()
 	a.h.cores[ctx.InstanceID] = ctx.Core
 	a.h.mu.Unlock()
-	return &testInstance{testAdapter: a, config: config, core: ctx.Core, menus: map[menuLocation][]adapter.CommandMenuEntry{}}, nil
+	return &testInstance{testAdapter: a, config: config, core: ctx.Core, menus: map[menuLocation][]menuapi.Item{}}, nil
 }
 
 type testInstance struct {
 	*testAdapter
 	config InstanceConfig
 	core   adapter.Core
-	menus  map[menuLocation][]adapter.CommandMenuEntry
+	menus  map[menuLocation][]menuapi.Item
 }
 
 // Account 返回固定的测试机器人账号。

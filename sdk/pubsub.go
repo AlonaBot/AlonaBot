@@ -317,5 +317,3 @@ func (s *subscriptionBuilder[T]) Handle(h func(*SubscriptionContext, T) error) {
 	s.handles++
 	s.handler = h
 }
-
-var _ Builder[func(*SubscriptionContext, int) error] = (*subscriptionBuilder[int])(nil)

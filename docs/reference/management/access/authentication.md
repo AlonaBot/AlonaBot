@@ -38,4 +38,6 @@ Core 运行且持有当前 token 时，可通过 `POST /api/auth/token/rotate` �
 
 ## 私有插件路由认证
 
-私有插件路由复用管理认证：有效管理 Cookie 或 Bearer token；Cookie 认证的非 GET/HEAD 请求还须携带 `X-Alonabot-CSRF` 与受控 Origin，校验失败返回 401。公开路由无需管理会话，由插件按其声明的回调来源校验规则处理。转发给插件前，Core 清除管理 Cookie、Authorization 与 CSRF 头。
+HTTP 默认使用 `request.OwnPage`，要求管理会话有效，且 WebUI 桥写入的唯一 `X-Alonabot-Page-Component` 与目标组件 ID 一致。`request.WebUI` 接受所有已登录管理会话，包括扩展页面。管理 Cookie 的非 GET/HEAD 请求还需受控 Origin 和 `X-Alonabot-CSRF`。Core 认证失败时返回 401 并设置 `X-Alonabot-Auth-Failure: 1`，登录有效但来源组件不符时返回 403，不带该标记。插件自己的 401 保留原状态且没有该标记。
+
+Core 在唤醒前对整棵树求值。明确拒绝时直接返回，通过时跳过回调，只有未定时才由 SDK 执行 `request.Check`。唤醒后按实际路由重新判断。只有依赖管理身份通过的请求才获得 `AdminGrant`。例如 `OwnPage.Or(Check)` 通过本页身份时有凭证，单靠回调通过时没有。`WebUI.And(Check)` 要求两项都通过。

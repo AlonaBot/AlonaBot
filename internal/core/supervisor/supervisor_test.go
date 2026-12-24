@@ -136,8 +136,7 @@ func rawPlugin(fault string) int {
 				Spec: &pb.RouteDescriptor_Schedule{Schedule: &pb.ScheduleSpec{JobId: "probe",
 					Trigger: &pb.ScheduleSpec_IntervalMs{IntervalMs: uint64(scheduleInterval.Milliseconds())}}}},
 			{RouteId: "http.probe", Kind: pb.RouteKind_ROUTE_KIND_HTTP,
-				Spec: &pb.RouteDescriptor_Http{Http: &pb.HttpRouteSpec{Method: http.MethodGet, Path: "/", IsPublic: true,
-					AuthMode: pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_SIGNATURE}}},
+				Spec: &pb.RouteDescriptor_Http{Http: &pb.HttpRouteSpec{Method: http.MethodGet, Path: "/"}}, Permission: &pb.Permission{Node: &pb.Permission_Anyone{Anyone: true}}},
 		}
 	}
 	reg, _ := wire.ControlEnvelope(sid, 0, id, pb.FrameKind_FRAME_KIND_REGISTER, registration)
@@ -231,7 +230,7 @@ func waitLifecycleFile(path string) error {
 // 缩短的阶段预算与停止预算。
 var (
 	fastLimits = host.Limits{Handshake: 2 * time.Second, Config: 2 * time.Second, Migration: 2 * time.Second,
-		OnStart: 2 * time.Second, OnReady: 2 * time.Second, StopTotal: time.Second,
+		OnStart: 2 * time.Second, OnReady: 2 * time.Second,
 		SessionMaxInflight: tune.Defaults().SessionMaxInflight, SessionMaxPayload: tune.Defaults().SessionMaxPayload, RequestTimeout: tune.Defaults().RequestTimeout}
 	fastStop = host.StopTiming{Drain: 200 * time.Millisecond, Total: 800 * time.Millisecond, OnStopAt: 400 * time.Millisecond}
 )

@@ -115,7 +115,7 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 		// go list -deps 按依赖优先输出；回引源码包的整条链共用同一份类型身份。
 		if !slices.ContainsFunc(pkg.Imports, func(path string) bool {
 			switch path {
-			case sdkPath, rpcPath, taskPath, webPath:
+			case sdkPath, rpcPath, taskPath, webPath, sdkPath + "/permission", sdkPath + "/permission/caller", sdkPath + "/permission/request":
 				return true
 			default:
 				_, source := s.syntax[path]
@@ -251,7 +251,7 @@ func (b *serviceBuilder) checkMessageDeclarations(info *types.Info, paths []stri
 	// 1. 收集本模块引用的 Task 类型，使依赖模块的对应声明进入同一检查范围。
 	s := b.scan
 	localFiles := make(map[string]bool)
-	for _, path := range append(slices.Clone(paths), sdkPath+"/llm", sdkPath+"/agent", sdkPath+"/agent/hook", sdkPath+"/agent/goal") {
+	for _, path := range append(slices.Clone(paths), sdkPath+"/ai/llm", sdkPath+"/ai/decide", sdkPath+"/ai/embed", sdkPath+"/ai/rerank", sdkPath+"/ai/speech", sdkPath+"/agent", sdkPath+"/agent/turn", sdkPath+"/agent/hook", sdkPath+"/agent/hook/compact") {
 		for _, file := range s.syntax[path] {
 			localFiles[s.files.Position(file.Pos()).Filename] = true
 		}
@@ -282,7 +282,7 @@ func (b *serviceBuilder) checkMessageDeclarations(info *types.Info, paths []stri
 		}
 		path := fn.Pkg().Path()
 		switch {
-		case path == taskPath && fn.Name() == "Task", path == pubsubPath && fn.Name() == "Topic":
+		case path == taskPath && fn.Name() == "New", path == pubsubPath && fn.Name() == "Topic":
 		default:
 			continue
 		}

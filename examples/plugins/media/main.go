@@ -37,7 +37,7 @@ func New() *sdk.Plugin {
 
 	p.Sub("captions").Permission(permissionapi.User).Command("caption").Menu().Handle(caption)
 	p.Command("render").Handle(renderCard)
-	edit := buttonapi.Button[string]("media.edit")
+	edit := buttonapi.New[string]("media.edit")
 	var mu sync.Mutex
 	sqlitedb.Migrate(p, func(ctx context.Context, db *sql.DB) error {
 		_, err := db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS messages (button_key TEXT PRIMARY KEY, ref TEXT NOT NULL)")

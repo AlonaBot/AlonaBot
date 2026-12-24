@@ -14,7 +14,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
-	"github.com/AlonaBot/AlonaBot/sdk"
+
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"google.golang.org/protobuf/proto"
@@ -78,7 +78,7 @@ func callConversation(ctx context.Context, target string, request, result proto.
 	}
 	encoded, err := proto.Marshal(request)
 	if err != nil {
-		return &sdk.Error{Code: errcode.InvalidArgument, Message: "encode conversation request: " + err.Error()}
+		return &errcode.Error{Code: errcode.InvalidArgument, Message: "encode conversation request: " + err.Error()}
 	}
 	out, callError := session.Call(ctx, wire.Request{Target: target,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: registry.SchemaVersion, Bytes: encoded}})
@@ -86,10 +86,10 @@ func callConversation(ctx context.Context, target string, request, result proto.
 	// 2. Expose Core's public error on failure or decode the successful result.
 	if callError != nil {
 		info := callError.(*wire.CallError).ErrorInfo
-		return &sdk.Error{Code: errcode.Code(validate.PublicCode(info.GetCode())), Message: info.GetSafeMessage()}
+		return &errcode.Error{Code: errcode.Code(validate.PublicCode(info.GetCode())), Message: info.GetSafeMessage()}
 	}
 	if err := registry.Decode(out.Payload, result); err != nil {
-		return &sdk.Error{Code: errcode.Internal, Message: err.Error()}
+		return &errcode.Error{Code: errcode.Internal, Message: err.Error()}
 	}
 	return nil
 }

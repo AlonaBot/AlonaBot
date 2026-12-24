@@ -7,13 +7,24 @@
 
 ### 命令策略端点
 
-`GET`/`PUT` `/api/v2/plugins/{id}/policies`。GET 返回在线或已提交休眠路由、策略与名称覆盖。
+`GET`/`PUT` `/api/v3/plugins/{id}/policies`。GET 返回在线或已提交休眠路由、策略与名称覆盖。
 
 ### 约束范围
 
 命令策略（含插件作用域）只约束命令路由。事件仍按全局禁止、会话访问、配置文件插件开关与路由声明的权限判断。
 
 ### 返回字段
+
+每条命令的 `declared_permission` 保存组件声明，`effective_permission` 表示应用覆盖后的条件。两者使用相同的递归 JSON 结构。`{"anyone":true}` 允许任何人，`{"user":"admin"}` 检查单个权限名。WebUI 按原分组把 `all.children` 显示为「且」，把 `any.children` 显示为「或」。例如下列声明要求用户同时拥有两项权限，生效条件允许其中任一项。
+
+```json
+{
+  "declared_permission": {"all":{"children":[{"user":"admin"},{"user":"chat_admin"}]}},
+  "effective_permission": {"any":{"children":[{"user":"admin"},{"user":"chat_admin"}]}}
+}
+```
+
+顶层 `overrides` 单独列出各作用域的覆盖。读写 `permissions` 时，`null` 继承上层，`[]` 允许任何人，非空列表要求任一项。编辑覆盖时只提交对应作用域的覆盖值，保留原声明树。
 
 命令策略查询始终为每条命令返回布尔字段 `dynamic_availability`，表示是否登记了 `AvailableWhen`。
 
@@ -23,9 +34,9 @@
 
 ### 工具策略端点
 
-`GET`/`PUT /api/v2/tools/policies`，写 `{"plugin_id":"demo","service":"echo","policy":"deny"}` 或原子批量 `{"items":[…]}`；allow/confirm/deny/inherit，inherit 删除覆盖。
+`GET`/`PUT /api/v3/tools/policies`，写 `{"plugin_id":"demo","service":"echo","policy":"deny"}` 或原子批量 `{"items":[…]}`；allow/confirm/deny/inherit，inherit 删除覆盖。
 
-`GET /api/v2/tools/policies` 列出在线及已提交休眠工具声明、当前代次托管操作和已保存覆盖。两类身份可共用 `plugin_id/name` 键。使用 `GET`/`PUT` `/api/v2/profiles/default/tools` 读取或增量更新同一份全局覆盖，`inherit` 删除给定键。
+`GET /api/v3/tools/policies` 列出在线及已提交休眠工具声明、当前代次托管操作和已保存覆盖。两类身份可共用 `plugin_id/name` 键。使用 `GET`/`PUT` `/api/v3/profiles/default/tools` 读取或增量更新同一份全局覆盖，`inherit` 删除给定键。
 
 ### 校验与事务
 

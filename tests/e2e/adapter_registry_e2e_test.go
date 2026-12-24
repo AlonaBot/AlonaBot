@@ -17,7 +17,7 @@ import (
 type registryReport struct {
 	Mention, Combined, Rejected *message.SendResult
 	Echo                        string
-	Formats                     []message.MessageFormat
+	Formats                     []message.Format
 	Code                        errcode.Code
 	Error                       string
 }
@@ -76,7 +76,7 @@ func TestAdapterRegistryAcrossProcesses(t *testing.T) {
 		{message.StandardImage, message.SupportSupported},
 		{message.StandardButtons, message.SupportUnsupported},
 	} {
-		if !slices.ContainsFunc(report.Formats, func(got message.MessageFormat) bool {
+		if !slices.ContainsFunc(report.Formats, func(got message.Format) bool {
 			return got.Name == string(want.name) && got.Status == want.status
 		}) {
 			t.Fatalf("missing format %s with status %s", want.name, want.status)
@@ -105,6 +105,8 @@ func TestAdapterRegistryAcrossProcesses(t *testing.T) {
 const registryProbe = `package plugin
 
 import (
+ "github.com/AlonaBot/AlonaBot/sdk/permission/request"
+
 	"encoding/json"
     "errors"
 	"net/http"
@@ -119,7 +121,7 @@ import (
 type report struct {
 	Mention, Combined, Rejected *message.SendResult
 	Echo                        string
-	Formats                     []message.MessageFormat
+	Formats                     []message.Format
 	Code                        errcode.Code
 	Error                       string
 }
@@ -127,9 +129,9 @@ type report struct {
 func New() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	reports := make(chan report, 1)
-	submit := button.Button[struct{}]("apply")
+	submit := button.New[struct{}]("apply")
 	p.OnButton(submit).Handle(func(*sdk.ButtonContext, struct{}) error { return nil })
-	p.BeforeSend().ID("rewrite").Handle(func(_ *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
+	p.BeforeSend().ID("rewrite").Handle(func(_ *sdk.SendContext, _ string, chain message.Chain) (message.Chain, error) {
 		if chain.Text() != "rewrite" {
 			return nil, nil
 		}
@@ -171,7 +173,7 @@ func New() *sdk.Plugin {
 			return err
 		}
 		r.Echo = echo.Text
-		desc, err := c.GetMessageFormats(c.Session())
+		desc, err := c.MessageFormats(c.Session())
 		if err != nil {
 			return err
 		}
@@ -180,7 +182,7 @@ func New() *sdk.Plugin {
 		r.Code = errcode.Of(err)
 		return nil
 	})
-	p.HTTP(http.MethodGet, "/registry-result").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.HTTP(http.MethodGet, "/registry-result").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case result := <-reports:
 			if err := json.NewEncoder(w).Encode(result); err != nil {

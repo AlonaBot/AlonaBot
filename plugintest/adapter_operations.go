@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	menuapi "github.com/AlonaBot/AlonaBot/sdk/command/menu"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
@@ -57,7 +57,7 @@ func (a *testInstance) ReadNodes(ctx context.Context, to string, segment message
 }
 
 // ReadPlatformFile 按真实媒体 RPC 从本实例 fixture 读取分块。
-func (a *testInstance) ReadPlatformFile(ctx context.Context, id string, offset uint64, length uint32) ([]byte, uint64, bool, error) {
+func (a *testInstance) ReadPlatformFile(ctx context.Context, id string, offset uint64, length uint32) (data []byte, next uint64, eof bool, err error) {
 	call := a.call(ctx, "media.read", "")
 	call.Name, call.Offset, call.Length = id, offset, length
 	a.h.mu.Lock()
@@ -73,16 +73,16 @@ func (a *testInstance) ReadPlatformFile(ctx context.Context, id string, offset u
 		a.h.recordCall(call)
 		return nil, 0, false, call.Err
 	}
-	next := min(offset+uint64(length), uint64(len(fixture.Data)))
-	data := slices.Clone(fixture.Data[offset:next])
-	eof := next == uint64(len(fixture.Data))
+	next = min(offset+uint64(length), uint64(len(fixture.Data)))
+	data = slices.Clone(fixture.Data[offset:next])
+	eof = next == uint64(len(fixture.Data))
 	call.Data, call.NextOffset, call.EOF = data, next, eof
 	a.h.recordCall(call)
 	return data, next, eof, nil
 }
 
 // SyncCommands 记录传统命令菜单同步。
-func (a *testInstance) SyncCommands(ctx context.Context, commands []adapter.CommandMenuItem) *errcode.Error {
+func (a *testInstance) SyncCommands(ctx context.Context, commands []menuapi.LocalizedItem) *errcode.Error {
 	call := a.call(ctx, "commands.sync", "")
 	call.Params, _ = json.Marshal(commands)
 	var safe *errcode.Error
@@ -95,18 +95,18 @@ func (a *testInstance) SyncCommands(ctx context.Context, commands []adapter.Comm
 }
 
 // CommandMenuConfig 返回该测试实例配置的菜单模式。
-func (a *testInstance) CommandMenuConfig() adapter.CommandMenuConfig { return a.config.MenuConfig }
+func (a *testInstance) CommandMenuConfig() menuapi.Config { return a.config.MenuConfig }
 
 type menuLocation struct {
-	scope    adapter.CommandMenuScope
+	scope    menuapi.Scope
 	language string
 }
 
 // menu 通过自定义行为或内存菜单执行操作，并记录调用与菜单位置。
-func (a *testInstance) menu(ctx context.Context, operation string, menu adapter.CommandMenu) ([]adapter.CommandMenuEntry, *errcode.Error) {
+func (a *testInstance) menu(ctx context.Context, operation string, menu menuapi.Spec) ([]menuapi.Item, *errcode.Error) {
 	call := a.call(ctx, "command.menu."+operation, "")
 	call.Menu = menu
-	var entries []adapter.CommandMenuEntry
+	var entries []menuapi.Item
 	var safe *errcode.Error
 	if a.config.Behavior.Menu != nil {
 		entries, safe = a.config.Behavior.Menu(ctx, call)
@@ -132,18 +132,18 @@ func (a *testInstance) menu(ctx context.Context, operation string, menu adapter.
 }
 
 // SetCommandMenu 通过 SDK 菜单串行化入口替换指定位置。
-func (a *testInstance) SetCommandMenu(ctx context.Context, menu adapter.CommandMenu) *errcode.Error {
+func (a *testInstance) SetCommandMenu(ctx context.Context, menu menuapi.Spec) *errcode.Error {
 	_, safe := a.menu(ctx, "set", menu)
 	return safe
 }
 
 // GetCommandMenu 查询指定位置，保留结果与错误。
-func (a *testInstance) GetCommandMenu(ctx context.Context, scope adapter.CommandMenuScope, language string) ([]adapter.CommandMenuEntry, *errcode.Error) {
-	return a.menu(ctx, "get", adapter.CommandMenu{Scope: scope, LanguageCode: language})
+func (a *testInstance) GetCommandMenu(ctx context.Context, scope menuapi.Scope, language string) ([]menuapi.Item, *errcode.Error) {
+	return a.menu(ctx, "get", menuapi.Spec{Scope: scope, LanguageCode: language})
 }
 
 // DeleteCommandMenu 撤销指定位置。
-func (a *testInstance) DeleteCommandMenu(ctx context.Context, scope adapter.CommandMenuScope, language string) *errcode.Error {
-	_, safe := a.menu(ctx, "delete", adapter.CommandMenu{Scope: scope, LanguageCode: language})
+func (a *testInstance) DeleteCommandMenu(ctx context.Context, scope menuapi.Scope, language string) *errcode.Error {
+	_, safe := a.menu(ctx, "delete", menuapi.Spec{Scope: scope, LanguageCode: language})
 	return safe
 }

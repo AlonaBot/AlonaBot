@@ -150,19 +150,27 @@ func (h *httpListener) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer h.runtime.callbacks.Done()
 	r.Header.Del(wire.HeaderProxyAuth)
-	selected.Handler.ServeHTTP(w, r.WithContext(a.l.runtime.context(r.Context())))
+	r = r.WithContext(a.l.runtime.context(r.Context()))
+	if mode := r.Header.Get(wire.HeaderRequestCheck); mode != "" {
+		r.RemoteAddr = r.Header.Get(wire.HeaderRequestRemote)
+		r.Header.Del(wire.HeaderRequestCheck)
+		r.Header.Del(wire.HeaderRequestRemote)
+		if !selected.Admit(w, r, mode == wire.RequestWebUI || mode == wire.RequestOwnPage, mode == wire.RequestOwnPage) {
+			return
+		}
+	}
+	selected.Handler.ServeHTTP(w, r)
 }
 
-// appendHTTPRoutes appends the registered routes to r.Routes, deriving the public flag from each auth mode.
+// appendHTTPRoutes appends the registered routes to r.Routes, preserving each request condition.
 func appendHTTPRoutes(r *pb.Register, routes []registry.HTTPRoute) {
 	for _, route := range routes {
 		r.Routes = append(r.Routes, &pb.RouteDescriptor{
 			RouteId:        "http." + route.Method + "." + hex.EncodeToString([]byte(route.Path)),
 			Kind:           pb.RouteKind_ROUTE_KIND_HTTP,
 			DefaultEnabled: true,
-			PageTitle:      route.PageTitle,
-			PagePurpose:    route.PagePurpose,
-			Spec:           &pb.RouteDescriptor_Http{Http: &pb.HttpRouteSpec{Method: route.Method, Path: route.Path, IsPublic: route.Auth != pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION, AuthMode: route.Auth}},
+			Spec:           &pb.RouteDescriptor_Http{Http: &pb.HttpRouteSpec{Method: route.Method, Path: route.Path}},
+			Permission:     route.Permission.Descriptor(),
 		})
 	}
 }
@@ -230,19 +238,14 @@ func (h *httpListener) activate(a *activation) { h.activation.Store(a) }
 
 // HTTP starts registering a route on the plugin's component prefix.
 //
-// Add an admin page to the page catalog.
-//
-//	p.HTTP(http.MethodGet, "/settings").PageTitle("Ticket settings").
-//		Handle(http.HandlerFunc(serveSettings))
-//
 // Expose a webhook whose handler verifies the provider's signature.
 //
-//	p.HTTP(http.MethodPost, "/webhook").Auth(web.AuthCallbackSignature).
+//	p.HTTP(http.MethodPost, "/webhook").Permission(request.Anyone).
 //		Handle(http.HandlerFunc(verifyAndAcceptWebhook))
 //
 // Serve a public asset with a standard HTTP handler.
 //
-//	p.HTTP(http.MethodGet, "/assets/").Auth(web.AuthStatic).
+//	p.HTTP(http.MethodGet, "/assets/").Permission(request.Anyone).
 //		Handle(http.StripPrefix("/assets/", http.FileServerFS(assets)))
 //
 // Use a standard uppercase method and a canonical path starting with /.

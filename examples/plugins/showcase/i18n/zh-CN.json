@@ -1,4 +1,5 @@
 {
+  "pages": {"showcase": "示例展示"},
   "messages": {
     "hello_message": "你好，{name}！"
   }

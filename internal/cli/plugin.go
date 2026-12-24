@@ -14,6 +14,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/spf13/cobra"
@@ -43,7 +44,7 @@ func newPluginCommand() *cobra.Command {
 		Short: "List installed components",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return options.call(cmd, http.MethodGet, "/api/v2/packages", nil)
+			return options.call(cmd, http.MethodGet, adminapi.Prefix+"/packages", nil)
 		},
 	})
 	group.AddCommand(packageActionCommands(options)...)
@@ -156,7 +157,7 @@ func packageActionCommands(options *managementOptions) []*cobra.Command {
 				}
 			}
 
-			return options.call(cmd, http.MethodPost, "/api/v2/packages/"+action, body)
+			return options.call(cmd, http.MethodPost, adminapi.Prefix+"/packages/"+action, body)
 		}
 
 		commands = append(commands, command)
@@ -199,7 +200,7 @@ func newPluginSleepCommand(options *managementOptions) *cobra.Command {
 		Args:  cobra.RangeArgs(0, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 2 {
-				path := "/api/v2/plugins/" + url.PathEscape(args[0]) + "/sleep-policy"
+				path := adminapi.Prefix + "/plugins/" + url.PathEscape(args[0]) + "/sleep-policy"
 				if args[1] == "auto" {
 					return options.call(cmd, http.MethodDelete, path, nil)
 				}
@@ -221,11 +222,11 @@ func newPluginSleepCommand(options *managementOptions) *cobra.Command {
 			}
 
 			// 全部请求成功后才输出，避免部分列表被误读为完整结果。
-			sleep, err := client.request(cmd.Context(), http.MethodGet, "/api/v2/core/sleep", nil)
+			sleep, err := client.request(cmd.Context(), http.MethodGet, adminapi.Prefix+"/core/sleep", nil)
 			if err != nil {
 				return fail(err)
 			}
-			raw, err := client.request(cmd.Context(), http.MethodGet, "/api/v2/packages", nil)
+			raw, err := client.request(cmd.Context(), http.MethodGet, adminapi.Prefix+"/packages", nil)
 			if err != nil {
 				return fail(err)
 			}
@@ -257,7 +258,7 @@ func newPluginSleepCommand(options *managementOptions) *cobra.Command {
 
 // sleepPlugin 获取目标组件的休眠策略及运行状态。
 func (c *managementClient) sleepPlugin(ctx context.Context, id string) (sleepPlugin, error) {
-	path := "/api/v2/plugins/" + url.PathEscape(id)
+	path := adminapi.Prefix + "/plugins/" + url.PathEscape(id)
 	policy, err := c.request(ctx, http.MethodGet, path+"/sleep-policy", nil)
 	if err != nil {
 		return sleepPlugin{}, err

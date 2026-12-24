@@ -1,7 +1,10 @@
-package message
+package format
 
 import (
 	"fmt"
+
+	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
 // CodecBinding shares a typed definition across the adapter registry and a
@@ -60,6 +63,10 @@ func (d Definition[T]) DecodeFrom[N any](key string, decode func(N) ([]T, error)
 //
 // key must be nonempty and distinct from this binding's other keys. A nil
 // decoder or conflicting key is rejected on registration, not on this call.
+//
+// See [Platform-specific events and segments].
+//
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
 func (b CodecBinding[T, N]) DecodeFrom(key string, decode func(N) ([]T, error)) CodecBinding[T, N] {
 	b.decoders = append(append([]nativeDecoder[T, N](nil), b.decoders...), nativeDecoder[T, N]{key, decode})
 	return b
@@ -70,14 +77,14 @@ func (b CodecBinding[T, N]) isMessageRegistration() {}
 
 // MessageRegistration validates the binding and describes it for the SDK
 // registry without installing any callbacks in a codec.
-func (b CodecBinding[T, N]) MessageRegistration() (FormatBinding, error) {
+func (b CodecBinding[T, N]) MessageRegistration() (convert.FormatBinding, error) {
 	if b.err != nil {
-		return FormatBinding{}, b.err
+		return convert.FormatBinding{}, b.err
 	}
 	seen := make(map[string]bool, len(b.decoders))
 	for _, declaration := range b.decoders {
 		if declaration.key == "" || declaration.decode == nil || seen[declaration.key] {
-			return FormatBinding{}, fmt.Errorf("extension %q has an invalid or duplicate native key %q", b.definition.key.Name, declaration.key)
+			return convert.FormatBinding{}, fmt.Errorf("extension %q has an invalid or duplicate native key %q", b.definition.key.Name, declaration.key)
 		}
 		seen[declaration.key] = true
 	}
@@ -87,20 +94,20 @@ func (b CodecBinding[T, N]) MessageRegistration() (FormatBinding, error) {
 // NativeBinding erases the payload type while keeping the native segment type.
 type NativeBinding[N any] interface {
 	Registration
-	addTo(*Codec[N], FormatBinding) error
+	addTo(*Codec[N], convert.FormatBinding) error
 }
 
 // addTo installs the encoder for this format version and the decoders for
 // each native key. If a decoder conflicts with an earlier one, some callbacks
 // may already have been installed. Use a new codec that callers cannot see
 // yet, and discard it if registration fails.
-func (b CodecBinding[T, N]) addTo(c *Codec[N], registration FormatBinding) error {
-	key := FormatKey{Name: registration.Format.Name, Version: registration.Format.Version}
+func (b CodecBinding[T, N]) addTo(c *Codec[N], registration convert.FormatBinding) error {
+	key := message.FormatKey{Name: registration.Format.Name, Version: registration.Format.Version}
 	if b.encoder != nil {
 		if c.encoders[key] != nil {
 			return fmt.Errorf("duplicate native encoder for extension %q version %d", key.Name, key.Version)
 		}
-		c.encoders[key] = func(s Segment) ([]N, error) {
+		c.encoders[key] = func(s message.Segment) ([]N, error) {
 			payload, err := b.definition.Decode(s)
 			if err != nil {
 				return nil, err
@@ -113,12 +120,12 @@ func (b CodecBinding[T, N]) addTo(c *Codec[N], registration FormatBinding) error
 		if c.decoders[decl.key] != nil {
 			return fmt.Errorf("duplicate native decoder %q", decl.key)
 		}
-		c.decoders[decl.key] = func(native N) (Chain, error) {
+		c.decoders[decl.key] = func(native N) (message.Chain, error) {
 			values, err := decl.decode(native)
 			if err != nil {
 				return nil, err
 			}
-			chain := make(Chain, 0, len(values))
+			chain := make(message.Chain, 0, len(values))
 			for _, value := range values {
 				chain = append(chain, b.definition.Segment(value))
 			}
@@ -145,15 +152,15 @@ type IndexedSegment[S any] struct {
 // validates those resources when the message enters or leaves the adapter.
 type Codec[N any] struct {
 	key      func(N) string
-	decoders map[string]func(N) (Chain, error)
-	encoders map[FormatKey]func(Segment) ([]N, error)
-	unknown  func(N) (Chain, error)
-	standard func(Segment) ([]N, error)
+	decoders map[string]func(N) (message.Chain, error)
+	encoders map[message.FormatKey]func(message.Segment) ([]N, error)
+	unknown  func(N) (message.Chain, error)
+	standard func(message.Segment) ([]N, error)
 }
 
 // NewCodec selects how the platform identifies each native segment.
 //
-//	codec := message.NewCodec(func(segment Native) string { return segment.Type })
+//	codec := format.NewCodec(func(segment Native) string { return segment.Type })
 //
 // key returns a native discriminator, not an SDK extension name. Supply a
 // non-nil function before attempting to register or decode any native inputs.
@@ -162,7 +169,7 @@ type Codec[N any] struct {
 //
 // [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
 func NewCodec[N any](key func(N) string) *Codec[N] {
-	return &Codec[N]{key: key, decoders: make(map[string]func(N) (Chain, error)), encoders: make(map[FormatKey]func(Segment) ([]N, error))}
+	return &Codec[N]{key: key, decoders: make(map[string]func(N) (message.Chain, error)), encoders: make(map[message.FormatKey]func(message.Segment) ([]N, error))}
 }
 
 // Register validates a group of native bindings before installing any of them.
@@ -172,6 +179,10 @@ func NewCodec[N any](key func(N) string) *Codec[N] {
 // An invalid binding, an existing encoder for the same format version, or a
 // duplicate native decoder key leaves the codec unchanged. Register does not
 // synchronize configuration with Encode or Decode.
+//
+// See [Platform-specific events and segments].
+//
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
 func (c *Codec[N]) Register(bindings ...NativeBinding[N]) error {
 	if c.key == nil {
 		return fmt.Errorf("native codec requires a discriminator")
@@ -207,7 +218,11 @@ func (c *Codec[N]) Register(bindings ...NativeBinding[N]) error {
 // decode handles only inputs without a registered discriminator. Passing nil
 // removes the callback and causes those inputs to fail. To expose raw platform
 // data, return an explicitly declared extension; Core still validates it.
-func (c *Codec[N]) OnUnknown(decode func(N) (Chain, error)) *Codec[N] {
+//
+// See [Platform-specific events and segments].
+//
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
+func (c *Codec[N]) OnUnknown(decode func(N) (message.Chain, error)) *Codec[N] {
 	c.unknown = decode
 	return c
 }
@@ -218,7 +233,11 @@ func (c *Codec[N]) OnUnknown(decode func(N) (Chain, error)) *Codec[N] {
 //
 // Passing nil removes the callback. Extensions use the encoder for their
 // declared format and version; an extension never falls back to encode.
-func (c *Codec[N]) OnStandard(encode func(Segment) ([]N, error)) *Codec[N] {
+//
+// See [Platform-specific events and segments].
+//
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
+func (c *Codec[N]) OnStandard(encode func(message.Segment) ([]N, error)) *Codec[N] {
 	c.standard = encode
 	return c
 }
@@ -231,8 +250,12 @@ func (c *Codec[N]) OnStandard(encode func(Segment) ([]N, error)) *Codec[N] {
 // each decoder's output. A decoder failure or missing discriminator handler
 // returns no partial chain and identifies the failing input index. Empty
 // input, or a batch whose decoders all emit nothing, returns a nil slice.
-func (c *Codec[N]) Decode(native []N) ([]IndexedSegment[Segment], error) {
-	var out []IndexedSegment[Segment]
+//
+// See [Platform-specific events and segments].
+//
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
+func (c *Codec[N]) Decode(native []N) ([]IndexedSegment[message.Segment], error) {
+	var out []IndexedSegment[message.Segment]
 	for index, segment := range native {
 		key := c.key(segment)
 		decode := c.decoders[key]
@@ -247,7 +270,7 @@ func (c *Codec[N]) Decode(native []N) ([]IndexedSegment[Segment], error) {
 			return nil, fmt.Errorf("native segment %d: %w", index, err)
 		}
 		for _, part := range parts {
-			out = append(out, IndexedSegment[Segment]{Index: index, Segment: part})
+			out = append(out, IndexedSegment[message.Segment]{Index: index, Segment: part})
 		}
 	}
 	return out, nil
@@ -260,12 +283,16 @@ func (c *Codec[N]) Decode(native []N) ([]IndexedSegment[Segment], error) {
 // An unsupported input or callback failure returns no partial output and
 // identifies the failing input index. An empty chain, or a chain whose
 // encoders emit nothing, returns a nil slice. Encode does not send messages.
-func (c *Codec[N]) Encode(chain Chain) ([]IndexedSegment[N], error) {
+//
+// See [Platform-specific events and segments].
+//
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
+func (c *Codec[N]) Encode(chain message.Chain) ([]IndexedSegment[N], error) {
 	var out []IndexedSegment[N]
 	for index, segment := range chain {
 		encode := c.standard
-		if ext, ok := segment.(ExtensionSegment); ok {
-			encode = c.encoders[FormatKey{Name: ext.Name, Version: ext.Version}]
+		if ext, ok := segment.(message.ExtensionSegment); ok {
+			encode = c.encoders[message.FormatKey{Name: ext.Name, Version: ext.Version}]
 		}
 		if encode == nil {
 			return nil, fmt.Errorf("message segment %d is not supported by the native codec", index)

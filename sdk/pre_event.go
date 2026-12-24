@@ -59,8 +59,8 @@ type preEventCallback[P, R, O, A any] interface {
 // See [Before processing].
 //
 // [Before processing]: https://alonabot.github.io/en/docs/advanced/hooks#before-processing-preevent
-func (p *Plugin) PreEvent[P, R, O, A any](event interceptedEvent[P, R, O, A]) *PreEventBuilder[P, R, O, A] {
-	return &PreEventBuilder[P, R, O, A]{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_PRE_EVENT, event)}
+func (p *Plugin) PreEvent[P, R, O, A any](event interceptedEvent[P, R, O, A]) *preEventBuilder[P, R, O, A] {
+	return &preEventBuilder[P, R, O, A]{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_PRE_EVENT, event)}
 }
 
 // PreEvent starts an incoming event hook in the subplugin's configuration scope.
@@ -72,12 +72,12 @@ func (p *Plugin) PreEvent[P, R, O, A any](event interceptedEvent[P, R, O, A]) *P
 //	})
 //
 // See [Plugin.PreEvent] for more examples.
-func (s *SubPlugin) PreEvent[P, R, O, A any](event interceptedEvent[P, R, O, A]) *PreEventBuilder[P, R, O, A] {
-	return &PreEventBuilder[P, R, O, A]{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_PRE_EVENT, event)}
+func (s *SubPlugin) PreEvent[P, R, O, A any](event interceptedEvent[P, R, O, A]) *preEventBuilder[P, R, O, A] {
+	return &preEventBuilder[P, R, O, A]{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_PRE_EVENT, event)}
 }
 
-// PreEventBuilder registers a typed incoming event hook.
-type PreEventBuilder[P, R, O, A any] struct{ route *hookRoute }
+// preEventBuilder registers a typed incoming event hook.
+type preEventBuilder[P, R, O, A any] struct{ route *hookRoute }
 
 // ID sets a stable hook ID. An empty or duplicate ID fails registration.
 //
@@ -87,7 +87,7 @@ type PreEventBuilder[P, R, O, A any] struct{ route *hookRoute }
 //			clean.Chain = message.Chain{message.Text("[redacted]")}
 //			return &clean, nil
 //		})
-func (b *PreEventBuilder[P, R, O, A]) ID(routeID string) *PreEventBuilder[P, R, O, A] {
+func (b *preEventBuilder[P, R, O, A]) ID(routeID string) *preEventBuilder[P, R, O, A] {
 	b.route.touch()
 	b.route.id, b.route.idSet = routeID, true
 	return b
@@ -101,7 +101,7 @@ func (b *PreEventBuilder[P, R, O, A]) ID(routeID string) *PreEventBuilder[P, R, 
 //			clean.Chain = message.Chain{message.Text("[redacted]")}
 //			return &clean, nil
 //		})
-func (b *PreEventBuilder[P, R, O, A]) Priority(priority int32) *PreEventBuilder[P, R, O, A] {
+func (b *preEventBuilder[P, R, O, A]) Priority(priority int32) *preEventBuilder[P, R, O, A] {
 	b.route.touch()
 	b.route.priority = priority
 	return b
@@ -117,7 +117,7 @@ func (b *PreEventBuilder[P, R, O, A]) Priority(priority int32) *PreEventBuilder[
 //	})
 //
 // A handler error interrupts dispatch. Registration requires exactly one non-nil handler.
-func (b *PreEventBuilder[P, R, O, A]) Handle[H preEventCallback[P, R, O, A]](h H) {
+func (b *preEventBuilder[P, R, O, A]) Handle[H preEventCallback[P, R, O, A]](h H) {
 	b.route.scope.plugin.checkRegistration()
 	b.route.handles++
 	b.route.preEvent = nil

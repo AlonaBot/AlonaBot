@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/configenv"
 	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
@@ -101,7 +102,7 @@ type renderTestResult struct {
 
 // renderRoutes 登记渲染设置、服务状态与真实试渲染的管理入口，凭据只返回设置状态。
 func (s *Service) renderRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/core/render", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/core/render", func(w http.ResponseWriter, r *http.Request) {
 		enabled, endpoint, token := s.opt.Settings.RenderSettings()
 		w.Header().Set("Cache-Control", "no-store")
 		respond(w, struct {
@@ -110,7 +111,7 @@ func (s *Service) renderRoutes(mux *http.ServeMux) {
 			Token    map[string]bool `json:"token"`
 		}{enabled, endpoint, secretState(token)}, nil)
 	})
-	mux.HandleFunc("PUT /api/v2/core/render", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/core/render", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Enabled  *bool           `json:"enabled"`
 			Endpoint *string         `json:"endpoint"`
@@ -122,11 +123,11 @@ func (s *Service) renderRoutes(mux *http.ServeMux) {
 		}
 		respond(w, struct{}{}, s.updateRender(request.Enabled, request.Endpoint, request.Token))
 	})
-	mux.HandleFunc("GET /api/v2/core/render/status", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/core/render/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		respond(w, s.renderServiceState(r.Context()), nil)
 	})
-	mux.HandleFunc("POST /api/v2/core/render/test", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+adminapi.Prefix+"/core/render/test", func(w http.ResponseWriter, r *http.Request) {
 		var request struct{}
 		if err := decodeOptional(r, &request); err != nil {
 			respond(w, nil, err)

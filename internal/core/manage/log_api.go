@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 )
@@ -79,12 +80,12 @@ func (f logFilter) match(record logging.Record) bool {
 
 // logRoutes 注册近期、历史与实时日志，以及日志级别、消息摘要和执行记录设置。
 func (s *Service) logRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/logs/execution-settings", func(w http.ResponseWriter, r *http.Request) { respond(w, s.executionSettings(), nil) })
-	mux.HandleFunc("PUT /api/v2/logs/execution-settings", s.updateExecutionSettings)
-	mux.HandleFunc("GET /api/v2/logs/message-content", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/logs/execution-settings", func(w http.ResponseWriter, r *http.Request) { respond(w, s.executionSettings(), nil) })
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/logs/execution-settings", s.updateExecutionSettings)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/logs/message-content", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, map[string]bool{"message_content": s.opt.Settings.Settings().LogMessageContent}, nil)
 	})
-	mux.HandleFunc("PUT /api/v2/logs/message-content", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/logs/message-content", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			MessageContent *bool `json:"message_content"`
 		}
@@ -106,18 +107,18 @@ func (s *Service) logRoutes(mux *http.ServeMux) {
 		respond(w, map[string]bool{"message_content": current}, err)
 	})
 
-	mux.HandleFunc("GET /api/v2/logs/recent", s.recentLogs)
-	mux.HandleFunc("GET /api/v2/logs/history", s.historyLogs)
-	mux.HandleFunc("GET /api/v2/logs/stream", s.selectLogStream)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/logs/recent", s.recentLogs)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/logs/history", s.historyLogs)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/logs/stream", s.selectLogStream)
 
-	mux.HandleFunc("GET /api/v2/logs/levels", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/logs/levels", func(w http.ResponseWriter, r *http.Request) {
 		s.logs.Lock()
 		result := s.logLevels()
 		s.logs.Unlock()
 		respond(w, result, nil)
 	})
 
-	mux.HandleFunc("PUT /api/v2/logs/levels", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/logs/levels", func(w http.ResponseWriter, r *http.Request) {
 		var request logLevelUpdate
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)

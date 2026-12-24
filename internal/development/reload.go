@@ -218,13 +218,21 @@ func developmentSources(dir, dataDir string) (map[string]string, error) {
 	// 1. 枚举工程文件并收集 go:embed 模式，为后续保留非 Go 资源建立依据。
 	files := make(map[string]string)
 	var embeds []string
+	// 清单写到一半时按无页面处理，由随后的构建报告一次错误，避免每轮扫描重复记录。
+	var pages, pageDir string
+	if m, err := authorManifest(dir); err == nil && m.Pages != nil {
+		pages = m.Pages.Dir + "/"
+		pageDir = filepath.Join(dir, filepath.FromSlash(m.Pages.Dir))
+	}
+
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		name := entry.Name()
+		inPages := pageDir != "" && (path == pageDir || strings.HasPrefix(path, pageDir+string(filepath.Separator)) || strings.HasPrefix(pageDir, path+string(filepath.Separator)))
 		if entry.IsDir() {
-			if path != dir && (path == dataDir || name == "vendor" || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+			if path != dir && (path == dataDir || !inPages && (name == "vendor" || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_"))) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -233,6 +241,9 @@ func developmentSources(dir, dataDir string) (map[string]string, error) {
 		relative, err := filepath.Rel(dir, path)
 		if err != nil {
 			return err
+		}
+		if inPages && entry.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("page resource %q is a symbolic link", relative)
 		}
 		files[filepath.ToSlash(relative)] = path
 
@@ -294,7 +305,7 @@ func developmentSources(dir, dataDir string) (map[string]string, error) {
 
 	// 2. 只读取参与构建或嵌入的文件内容，用于比较源码快照。
 	for name := range files {
-		keep := strings.HasSuffix(name, ".go") || name == "go.mod" || name == "go.sum" || name == "plugin.yaml" || name == "plugin_config_schema.json" || name == "adapter_config_schema.json" || strings.HasPrefix(name, "i18n/")
+		keep := pages != "" && strings.HasPrefix(name, pages) || strings.HasSuffix(name, ".go") || name == "go.mod" || name == "go.sum" || name == "plugin.yaml" || name == "plugin_config_schema.json" || name == "adapter_config_schema.json" || strings.HasPrefix(name, "i18n/")
 		for _, pattern := range embeds {
 			for path := name; path != "."; path = filepath.ToSlash(filepath.Dir(path)) {
 				matched, err := filepath.Match(pattern, path)

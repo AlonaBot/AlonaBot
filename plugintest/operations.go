@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	menuapi "github.com/AlonaBot/AlonaBot/sdk/command/menu"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
@@ -24,7 +25,7 @@ type Call struct {
 	Name                                                     string
 	Version                                                  uint32
 	Params                                                   json.RawMessage
-	Menu                                                     adapter.CommandMenu
+	Menu                                                     menuapi.Spec
 	SendResult                                               *message.SendResult
 	DeleteResult                                             *message.DeleteResult
 	Nodes                                                    []message.ForwardItem
@@ -47,7 +48,7 @@ type Behavior struct {
 	Action func(context.Context, Call) (json.RawMessage, *errcode.Error)
 	Delete func(context.Context, Call) (*message.DeleteResult, *errcode.Error)
 	Nodes  func(context.Context, Call) ([]message.ForwardItem, *errcode.Error)
-	Menu   func(context.Context, Call) ([]adapter.CommandMenuEntry, *errcode.Error)
+	Menu   func(context.Context, Call) ([]menuapi.Item, *errcode.Error)
 }
 
 // InstanceConfig 声明一个测试账号；同平台实例共用声明，分别选择启用的能力。
@@ -56,7 +57,7 @@ type InstanceConfig struct {
 	Descriptor                       adapter.Descriptor // 同平台实例共用的静态声明。
 	Capabilities                     []string           // 实际启用的能力名称；nil 沿用 Harness 的 Capabilities 选项。
 	Behavior                         Behavior
-	MenuConfig                       adapter.CommandMenuConfig
+	MenuConfig                       menuapi.Config
 }
 
 // Instance 添加一个测试实例；未调用时沿用单实例默认设置。

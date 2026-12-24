@@ -1,5 +1,5 @@
 // Package rule builds and combines Handler conditions that run in the plugin process.
-// For Core-side new-message filtering, use [sdk.MessageBuilder.Filter].
+// For Core-side new-message filtering, use Filter on the route returned by [sdk.Plugin.OnMessage].
 //
 // See [Rules].
 //

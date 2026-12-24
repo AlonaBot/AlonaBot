@@ -39,7 +39,7 @@ func TestPluginHarness(t *testing.T) {
 			t.Fatalf("user without chat_admin received reply: %+v", result)
 		}
 		moderator := user
-		moderator.Permissions = []permissionapi.Permission{permissionapi.PermissionName("plugintest.moderator")}
+		moderator.Permissions = []permissionapi.Permission{permissionapi.Named("plugintest.moderator")}
 		h.Text(group, moderator, "/mod").RequireReply(t, "mod")
 		h.Text(chat, user, "/ping").RequireReply(t, "pong")
 	})

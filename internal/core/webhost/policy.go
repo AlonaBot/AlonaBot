@@ -9,7 +9,8 @@ import (
 )
 
 const (
-	sandboxCSP         = "sandbox allow-scripts allow-forms allow-popups"
+	// SandboxCSP 隔离组件响应和 Core 提供的页面文件。
+	SandboxCSP         = "sandbox allow-scripts allow-forms allow-popups"
 	untypedContentType = "application/octet-stream"
 )
 
@@ -73,7 +74,7 @@ func publicRoute(path string) bool {
 // pluginHeaders 清理插件响应头，再设置沙箱策略、类型嗅探保护和默认类型。
 func (h *Host) pluginHeaders(header http.Header, pluginID string) {
 	h.stripPluginHeaders(header, pluginID)
-	header.Set("Content-Security-Policy", sandboxCSP)
+	header.Set("Content-Security-Policy", SandboxCSP)
 	header.Set("X-Content-Type-Options", "nosniff")
 	if header.Get("Content-Type") == "" {
 		// 阻止公开 Listener 将缺失 MIME 的正文重新嗅探成 HTML。
@@ -86,12 +87,13 @@ func (h *Host) stripPluginHeaders(header http.Header, pluginID string) {
 	// 遍历原始键，同时清除插件直接写入 map 的非规范大小写。
 	for key, values := range header {
 		name := strings.TrimPrefix(strings.ToLower(key), strings.ToLower(http.TrailerPrefix))
+		if strings.HasPrefix(name, "access-control-allow-") {
+			delete(header, key)
+			continue
+		}
 		switch name {
 		case "content-security-policy", "x-content-type-options":
 			delete(header, key)
-		case "access-control-allow-credentials":
-			delete(header, key)
-			slog.Warn(fmt.Sprintf("Removed a credential CORS header from the response of component %s", pluginID), "plugin_id", pluginID)
 		case "set-cookie":
 			delete(header, key)
 			for _, value := range values {

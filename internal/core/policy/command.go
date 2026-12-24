@@ -9,7 +9,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/permission"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 )
 
@@ -181,8 +181,8 @@ func (p *Policy) CheckCommand(ctx context.Context, pluginID string, route *pb.Ro
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "command is disabled"}
 	}
 
-	// 3. 最近的显式权限集合按交集判定；空集合也允许无 Actor 的命令。
-	if router.HasRequiredPermission(permissions, actor.GetPermissions()) {
+	// 3. 按生效条件检查可信用户权限。
+	if route.GetEvent().GetAccount() || permission.User(permissions, actor.GetPermissions()) {
 		return nil
 	}
 	return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "command permission is required"}
@@ -192,19 +192,19 @@ func (p *Policy) CheckCommand(ctx context.Context, pluginID string, route *pb.Ro
 func (p *Policy) SetCommandsChanged(fn func()) { p.commandsChanged = fn }
 
 // CommandState 返回逐层启用状态与最近显式权限，读取失败保留原错误。
-func (p *Policy) CommandState(ctx context.Context, pluginID string, route *pb.RouteDescriptor) (enabled bool, permissions []string, err error) {
+func (p *Policy) CommandState(ctx context.Context, pluginID string, route *pb.RouteDescriptor) (enabled bool, permissions *pb.Permission, err error) {
 	rows, _, err := p.store.Policy.CommandSnapshot(ctx, pluginID, nil)
 	if err != nil {
 		return false, nil, err
 	}
 	enabled, permissions = commandState(rows, route)
-	return enabled, slices.Clone(permissions), nil
+	return enabled, permissions, nil
 }
 
 // commandState 按插件、命令组和路由的顺序计算命令启用状态与权限覆盖。
-func commandState(rows []policy.Command, route *pb.RouteDescriptor) (bool, []string) {
+func commandState(rows []policy.Command, route *pb.RouteDescriptor) (bool, *pb.Permission) {
 	if route.GetKind() != pb.RouteKind_ROUTE_KIND_COMMAND {
-		return route.GetDefaultEnabled(), route.GetRequiredPermissions()
+		return route.GetDefaultEnabled(), route.GetPermission()
 	}
 
 	overrides := make(map[string]policy.Command, len(rows))
@@ -220,7 +220,7 @@ func commandState(rows []policy.Command, route *pb.RouteDescriptor) (bool, []str
 	}
 	routeKey := scopeKey(Scope{Kind: ScopeRoute, RouteID: route.GetRouteId()})
 	keys = append(keys, routeKey)
-	permissions := route.GetRequiredPermissions()
+	permissions := route.GetPermission()
 	enabled := true
 	for _, key := range keys {
 		override := overrides[key]
@@ -228,7 +228,7 @@ func commandState(rows []policy.Command, route *pb.RouteDescriptor) (bool, []str
 			enabled = false
 		}
 		if override.Permissions != nil {
-			permissions = override.Permissions
+			permissions = permission.Override(override.Permissions)
 		}
 	}
 	if overrides[routeKey].Enabled == nil && !route.GetDefaultEnabled() {

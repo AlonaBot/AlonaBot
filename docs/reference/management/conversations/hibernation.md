@@ -31,7 +31,7 @@ HTTP 等待只占条数，正文在交付后流式读取；唤醒失败分别映
 
 ## 手动休眠
 
-`POST /api/v2/plugins/{id}/suspend` 让空闲的插件或 Agent 立即休眠，休眠策略保持不变。请求不需要正文，也不检查空闲时长、最短运行时间和冷启动冷却。
+`POST /api/v3/plugins/{id}/suspend` 让空闲的插件或 Agent 立即休眠，休眠策略保持不变。请求不需要正文，也不检查空闲时长、最短运行时间和冷启动冷却。
 
 成功返回 200。组件带有常驻路由时，响应附 `warnings`，没有警告时为 `{}`。组件已经休眠时同样返回成功：
 
@@ -52,7 +52,7 @@ HTTP 等待只占条数，正文在交付后流式读取；唤醒失败分别映
 | `policy_never` | 逐插件策略为 `never` |
 | `route_snapshot_unavailable` | 没有有效的已提交路由快照，例如安装后从未启用 |
 
-`suspension` 不反映当前是否正在运行或忙碌，运行状态由 `GET /api/v2/plugins/{id}/runtime` 提供。
+`suspension` 不反映当前是否正在运行或忙碌，运行状态由 `GET /api/v3/plugins/{id}/runtime` 提供。
 
 ### 错误
 
@@ -96,7 +96,7 @@ Core 重启后，已启用且处于 SUSPENDED 的已安装组件先校验安装�
 
 ## 查询和调整休眠策略
 
-休眠使用 `GET`/`PUT /api/v2/core/sleep`、`GET`/`PUT`/`DELETE /api/v2/plugins/{id}/sleep-policy` 及 `GET /api/v2/plugins/{id}/runtime`。立即休眠见[手动休眠](#手动休眠)。
+休眠使用 `GET`/`PUT /api/v3/core/sleep`、`GET`/`PUT`/`DELETE /api/v3/plugins/{id}/sleep-policy` 及 `GET /api/v3/plugins/{id}/runtime`。立即休眠见[手动休眠](#手动休眠)。
 
 逐插件 PUT 为 `{"policy":"never"}` 或正时长，DELETE 恢复自动策略；读取保持休眠。
 
@@ -109,7 +109,7 @@ alonabot plugin sleep my-plugin 15m
 alonabot plugin sleep my-plugin auto
 ```
 
-无参数返回全局设置与全部已安装 plugin/agent 的策略和运行状态；单 ID 返回对应对象。`auto` 删除覆盖，`never` 与正时长立即写回设置并生效。全局模式与时长通过 `PUT /api/v2/core/sleep` 修改，两项必填。
+无参数返回全局设置与全部已安装 plugin/agent 的策略和运行状态；单 ID 返回对应对象。`auto` 删除覆盖，`never` 与正时长立即写回设置并生效。全局模式与时长通过 `PUT /api/v3/core/sleep` 修改，两项必填。
 
 管理读取保持休眠；自动准入需要路由而尚无有效已提交快照时，策略查询返回 412 / `FAILED_PRECONDITION`，全局设置与 runtime 可独立读取。保存后的恢复失败保留实际错误；重新 GET 核对已保存设置。
 

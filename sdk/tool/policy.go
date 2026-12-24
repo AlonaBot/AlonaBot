@@ -31,15 +31,3 @@ const (
 	// DefaultConfirm requires user confirmation before execution.
 	DefaultConfirm
 )
-
-// Access controls direct tool access. The zero value is AccessPrivate.
-type Access int
-
-const (
-	// AccessPrivate permits the owning plugin.
-	AccessPrivate Access = iota
-	// AccessAllowlist also permits explicitly listed plugins.
-	AccessAllowlist
-	// AccessPublic permits enabled plugins.
-	AccessPublic
-)

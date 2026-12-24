@@ -17,7 +17,7 @@
 | 独立 Bot | 由 `adapter.NewBot` 在宿主进程中直接启动的单个 Adapter 实例。 |
 | Session | Core 与一个插件进程之间的一次认证连接 |
 | 工具常驻可见（Always-visible tool） | Agent 在本轮直接向模型提供完整工具定义。延后可见的工具可通过 ToolSearch 按需加载，两者都受工具访问范围和管理员策略约束。 |
-| 对话轮次（Turn） | Agent 在目标聊天会话内排队、执行和自动交付的一次对话，沿用 RunID 标识。`TurnRequest.Session` 指聊天 SID。 |
+| 对话轮次（Turn） | Agent 在目标聊天会话内排队、执行和自动交付的一次对话，沿用 RunID 标识。`turn.Request.Session` 指聊天 SID。 |
 | 轮次句柄（Turn handle） | 插件按 RunID 查询和控制轮次的入口。FollowUp 排队新轮次，Steer 向当前轮次追加输入。 |
 | 生效配置 | Core 当前确认的完整基础配置及其秘密路径、校正记录，普通重启和休眠唤醒继续使用。 |
 | 修订号（配置） | 标识生效配置的版本，供并发编辑检查与配置发布核对；独立于程序代次。 |
@@ -66,7 +66,7 @@
 
 ### 命令动态可用性（Command availability）
 
-路径命令通过静态策略后，提供方在 `AvailableWhen` 中结合 `AvailabilityContext` 提供的可信身份、会话和当前业务状态，判断命令是否可见、可执行。
+路径命令通过静态策略后，提供方在 `AvailableWhen` 中结合 `CheckContext` 提供的可信身份、会话和当前业务状态，判断命令是否可见、可执行。
 
 ### 休眠水合（Suspended Hydration）
 

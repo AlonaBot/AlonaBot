@@ -156,6 +156,16 @@ func (c *Runtime) ForgetInstance(ctx context.Context, id, instance string) error
 	})
 }
 
+// ForgetInstanceFailure 在配置保存后清除旧失败诊断，保留运行期停用选择。
+func (c *Runtime) ForgetInstanceFailure(ctx context.Context, id, instance string) error {
+	return c.Do(ctx, func(context.Context) error {
+		if running := c.current(id); running != nil && running.bound && running.remote != nil {
+			running.remote.ForgetFailure(instance)
+		}
+		return nil
+	})
+}
+
 // RestartInstance 重新核对开发 Adapter 设置后替换指定实例。
 func (c *Runtime) RestartInstance(ctx context.Context, id, instanceID string) error {
 	entry, _ := c.Development(id)

@@ -23,16 +23,6 @@ enum ToolEffect {
   TOOL_EFFECT_DESTRUCTIVE = 3;
 }
 
-// ToolAccess 列出工具的访问范围。
-enum ToolAccess {
-  TOOL_ACCESS_UNSPECIFIED = 0;
-  // 只允许本插件调用。
-  TOOL_ACCESS_PRIVATE = 1;
-  // 允许本插件及 allowlist_plugin_ids 中的插件调用。
-  TOOL_ACCESS_ALLOWLIST = 2;
-  // 允许已启用的插件调用。
-  TOOL_ACCESS_PUBLIC = 3;
-}
 
 // ToolVisibility 声明模型何时直接看到工具定义，未指定时延后加载。
 enum ToolVisibility {
@@ -52,10 +42,8 @@ message ToolSpec {
   ToolEffect effect = 4;
   // 插件内稳定的工具短名。
   string name = 5;
-  // 注册时显式声明访问范围。
-  ToolAccess access = 6;
-  // ALLOWLIST 时额外允许调用的插件。
-  repeated string allowlist_plugin_ids = 7;
+  reserved 6, 7;
+  reserved "access", "allowlist_plugin_ids";
   // 显式允许受控回调重入。
   bool reentrant = 8;
   ToolVisibility visibility = 9;

@@ -9,8 +9,11 @@ type Declaration struct {
 	LabelKey string
 }
 
-// Reference supplies the names that another permission may imply.
-type Reference interface{ Names() []string }
+// singleName restricts implication targets to user permissions and definitions.
+type singleName interface{ permissionName() string }
+
+// permissionName leaves composite targets invalid for registration.
+func (p Permission) permissionName() string { return p.Name() }
 
 // Definition builds a platform permission declaration. Register it on the adapter and use [Definition.Permission] when applying it to a plugin route.
 type Definition struct{ declaration Declaration }
@@ -30,12 +33,13 @@ func Platform(name string) Definition {
 //
 //	moderator = moderator.Implies(permission.ChatAdmin)
 //
-// Each name must be declared in the same adapter descriptor or be
-// [ChatAdmin]. Registration rejects self-references and cycles.
-func (d Definition) Implies(permissions ...Reference) Definition {
+// Use a named built-in or another permission declared by this adapter.
+// Core determines User and Admin from trusted identity. Registration rejects
+// groups, Anyone, self-references and cycles.
+func (d Definition) Implies(permissions ...singleName) Definition {
 	d.declaration.Implies = slices.Clone(d.declaration.Implies)
 	for _, permission := range permissions {
-		d.declaration.Implies = append(d.declaration.Implies, permission.Names()...)
+		d.declaration.Implies = append(d.declaration.Implies, permission.permissionName())
 	}
 	return d
 }
@@ -50,8 +54,8 @@ func (d Definition) LabelKey(key string) Definition {
 	return d
 }
 
-// Names returns a fresh slice containing the platform permission name.
-func (d Definition) Names() []string { return []string{d.declaration.Name} }
+// permissionName supplies a definition as an implication target.
+func (d Definition) permissionName() string { return d.declaration.Name }
 
 // Permission returns a route requirement for this platform permission.
 //
@@ -59,7 +63,7 @@ func (d Definition) Names() []string { return []string{d.declaration.Name} }
 //	p.Command("review").Permission(moderator.Permission()).Handle(func(c *sdk.CommandContext) error {
 //		return c.Reply("No pending reports.")
 //	})
-func (d Definition) Permission() Permission { return PermissionName(d.declaration.Name) }
+func (d Definition) Permission() Permission { return Named(d.declaration.Name) }
 
 // Declaration returns an independent copy for adapter registration.
 func (d Definition) Declaration() Declaration {

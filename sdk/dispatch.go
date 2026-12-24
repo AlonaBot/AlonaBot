@@ -10,6 +10,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -161,10 +162,10 @@ func toolVisibility(ctx context.Context, in *wire.Inbound, plugin *Plugin, route
 			defer leave()
 			c, finish := rpcInvocation(scope, in, plugin, route.SubID, request.GetContext())
 			defer finish()
-			return route.visibleWhen(&VisibilityContext{serviceView{callContext{c}, sessionView{c}}})
+			return route.visibleWhen(&CheckContext{serviceView{callContext{c}, sessionView{c}}})
 		}()
 		if err != nil {
-			var public *Error
+			var public *errcode.Error
 			if errors.As(err, &public) {
 				return dispatchError(pb.ErrorCode(public.Code), public.Message)
 			}
@@ -214,10 +215,10 @@ func commandAvailability(ctx context.Context, in *wire.Inbound, plugin *Plugin, 
 			defer leave()
 			c, finish := rpcInvocation(scope, in, plugin, route.subID, request.GetContext())
 			defer finish()
-			return route.availableWhen(&AvailabilityContext{serviceView{callContext{c}, sessionView{c}}})
+			return route.availableWhen(&CheckContext{serviceView{callContext{c}, sessionView{c}}})
 		}()
 		if err != nil {
-			var public *Error
+			var public *errcode.Error
 			if errors.As(err, &public) {
 				return dispatchError(pb.ErrorCode(public.Code), public.Message)
 			}
@@ -323,7 +324,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 	}
 	finish()
 	if err != nil {
-		var public *Error
+		var public *errcode.Error
 		if errors.As(err, &public) {
 			response.Err = &pb.ErrorInfo{Code: pb.ErrorCode(public.Code), SafeMessage: public.Message}
 		} else {
@@ -334,7 +335,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 	if err == nil && autoReply && len(convert.ContentChain(chain)) != 0 {
 		encoded, err := convert.ContentToProto(chain, event.GetTarget())
 		if err != nil {
-			var failure *Error
+			var failure *errcode.Error
 			if !errors.As(err, &failure) {
 				panic(err) // recover conversion failures at the handler boundary when there is no SDK error
 			}

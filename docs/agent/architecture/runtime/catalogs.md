@@ -5,7 +5,7 @@
 
 ## 命令菜单同步
 
-菜单协议见[命令菜单](../../../reference/protocol/builtin-services.md#命令菜单)。
+命令菜单按仅拥有 `user` 的普通用户求值生效条件。工具目录保留调用方限制，将用户叶子视为可能满足，执行时再按可信身份检查完整条件。菜单协议见[命令菜单](../../../reference/protocol/builtin-services.md#命令菜单)。
 
 ### 刷新触发
 

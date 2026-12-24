@@ -63,7 +63,7 @@ type PermissionDeclaration = permission.Declaration
 // Descriptor collects the declarations that the adapter package sends to Core.
 type Descriptor struct {
 	AdapterID    string
-	Formats      []message.MessageFormat
+	Formats      []message.Format
 	Combinations []message.CombinationRule
 	Capabilities []message.Capability
 	Extensions   []ExtensionDeclaration
@@ -98,7 +98,7 @@ func declare[T any](name string, version uint32) declaration {
 // DeclareExtensionFrom snapshots the format identity, JSON and directions
 // from one registration. The supplied error travels with the declaration;
 // descriptor conversion must fail rather than publish a partial format.
-func DeclareExtensionFrom(binding message.FormatBinding, err error) ExtensionDeclaration {
+func DeclareExtensionFrom(binding FormatBinding, err error) ExtensionDeclaration {
 	format := binding.Format
 	return ExtensionDeclaration{
 		declaration: declaration{name: format.Name, version: format.Version, schema: string(format.SchemaJSON), err: err},

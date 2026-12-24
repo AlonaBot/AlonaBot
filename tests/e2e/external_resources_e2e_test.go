@@ -345,11 +345,12 @@ const externalStreamWrapper = `package streamwrapper
 import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
+ "github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 )
 
 func Register[In, Delta, Out any](p *sdk.Plugin, handler func(*sdk.RPCContext, In, func(Delta) error) (Out, error)) {
 	decl := rpc.StreamJSON[In, Delta, Out]("/probe")
-	p.RPCStream(decl).Access(rpc.AccessPublic).Reentrant().Handle(handler)
+	p.RPCStream(decl).Permission(caller.Any).Reentrant().Handle(handler)
 }
 `
 

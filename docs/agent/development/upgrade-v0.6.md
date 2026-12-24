@@ -227,7 +227,7 @@ Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动
 
 ## 管理 API v1→v2
 
-把客户端管理路径的版本段从 `v1` 改为 `v2`。Core 只注册 v2 管理端点。认证路径继续使用 `/api/auth/`。下表的路径省略版本前缀。
+把客户端管理路径的版本段从 `v1` 改为 `v2`。v0.6 的 Core 只注册 v2 管理端点。当前版本见[管理 API](../../reference/management/api.md)。认证路径继续使用 `/api/auth/`。下表的路径省略版本前缀。
 
 | 请求 | 旧写法（v1） | 新写法（v2） |
 | --- | --- | --- |
@@ -238,8 +238,8 @@ Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动
 | DELETE `/chats` | `?session=<sid>&instance=<实例>` | `?session=<sid>` |
 | POST `/debug/adapters/call` | 会话调用分别传 `instance` 和 `to` 的 Target 对象 | 会话调用传 `"to":"tg1:group:-100123#45"`，账号调用传 `"instance":"tg1"` |
 | POST `/debug/events` | 响应 `replies[].to` 为 Target 对象 | 回复用 `replies[].session`，另返回 `adapter_id` 和 `account_id` |
-| `/core/admins` | 读取和修改管理员名单 | `GET /api/v2/admins`，修改按身份调用 `add` 或 `remove` |
-| `/api/v2/core/command-prefixes` | 按账号区分前缀 | 为实例指定缺省配置文件，再经平台 API 保存前缀覆盖 |
+| `/core/admins` | 读取和修改管理员名单 | `GET /admins`，修改按身份调用 `add` 或 `remove` |
+| `/core/command-prefixes` | 按账号区分前缀 | 为实例指定缺省配置文件，再经平台 API 保存前缀覆盖 |
 
 - `/profiles/assignments`：`instances` 映射保留。设 `profile:null` 解除会话指派；实例缺省仍向 `/profiles/assignments/instances/{instance}` 提交 `{"profile":"work"}`。
 - GET `/chats`：查询和响应字段保留，`instance_id` 与 `chat_type` 可用于展示；`adapter_id`（例如 `telegram`）让实例从配置移除后仍能得知会话所属平台。

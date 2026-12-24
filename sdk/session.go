@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/expr"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
@@ -138,7 +139,7 @@ func clientHandshake(conn *wire.Conn, l launch) (*pb.HelloAck, error) {
 		}
 		return m, nil
 	case *pb.SessionError:
-		return nil, &Error{Code: errcode.Code(validate.PublicCode(env.GetError().GetCode())), Message: "Core rejected the handshake: " + env.GetError().GetSafeMessage()}
+		return nil, &errcode.Error{Code: errcode.Code(validate.PublicCode(env.GetError().GetCode())), Message: "Core rejected the handshake: " + env.GetError().GetSafeMessage()}
 	}
 	return nil, fmt.Errorf("unexpected %s during handshake", env.GetKind())
 }
@@ -167,12 +168,16 @@ func buildRegister(reg *registration, configJSON string, schemaHash []byte) *pb.
 		spec := c.spec
 		spec.Rule = &pb.RuleDescriptor{HasCustomRule: len(c.rules) != 0}
 		r.Routes = append(r.Routes, &pb.RouteDescriptor{RouteId: commandRouteID(c), Priority: c.Priority, Kind: pb.RouteKind_ROUTE_KIND_COMMAND,
-			DefaultEnabled: true, RequiredPermissions: c.permission.Names(), Spec: &pb.RouteDescriptor_Command{Command: spec}})
+			DefaultEnabled: true, Permission: expr.Tree(c.permission), Spec: &pb.RouteDescriptor_Command{Command: spec}})
 	}
 	for _, event := range reg.Events {
+		var required *pb.Permission
+		if !event.account {
+			required = expr.Tree(event.permission)
+		}
 		r.Routes = append(r.Routes, &pb.RouteDescriptor{RouteId: event.RouteID, Priority: event.Priority, Kind: pb.RouteKind_ROUTE_KIND_EVENT,
-			DefaultEnabled: true, RequiredPermissions: event.permission.Names(),
-			Spec: &pb.RouteDescriptor_Event{Event: &pb.EventSpec{EventTypeFilter: []string{event.EventType.Name()}, ActionId: event.actionID, ActionSchemaVersion: event.actionVersion, HandlerMode: pb.HandlerMode_HANDLER_MODE_MANUAL, Rule: &pb.RuleDescriptor{HasCustomRule: len(event.rules) != 0}, MessageFilter: messageFilterProto(event.filter)}}})
+			DefaultEnabled: true, Permission: required,
+			Spec: &pb.RouteDescriptor_Event{Event: &pb.EventSpec{Account: event.account, EventTypeFilter: []string{event.EventType.Name()}, ActionId: event.actionID, ActionSchemaVersion: event.actionVersion, HandlerMode: pb.HandlerMode_HANDLER_MODE_MANUAL, Rule: &pb.RuleDescriptor{HasCustomRule: len(event.rules) != 0}, MessageFilter: messageFilterProto(event.filter)}}})
 	}
 	for _, job := range reg.Schedules {
 		spec := &pb.ScheduleSpec{JobId: job.JobID, Timezone: job.Timezone}
@@ -197,9 +202,9 @@ func buildRegister(reg *registration, configJSON string, schemaHash []byte) *pb.
 
 // prepare validates startup configuration and runs migrations and OnStart before sending REGISTER.
 // Business RPCs are unavailable during preparation. Core can reject the submitted registration.
-func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *registration) (prepared *pb.Prepared, err error) {
+func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *registration) (err error) {
 	if err := checkServiceCapabilities(ack, reg); err != nil {
-		return nil, err
+		return err
 	}
 	sid, boot, minor := ack.GetSessionId(), ack.GetBootstrap(), ack.GetChosenMinor()
 	l.runtime.Translations.Store(&registry.Translations{Messages: reg.messages, DefaultLocale: boot.GetDefaultLocale()})
@@ -207,22 +212,21 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 
 	// 1. Require Core's phase budgets before starting the preparation watchdog.
 	if limits == nil || limits.GetConfigMs() == 0 || limits.GetMigrationMs() == 0 || limits.GetOnStartMs() == 0 || boot.GetPreparationDeadlineUnixMs() == 0 {
-		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK,
+		return sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK,
 			pb.ErrorCode_ERROR_CODE_PROTOCOL_ERROR, "Bootstrap is missing phase limits or the preparation deadline", nil)
 	}
 
 	sessionLimits := boot.GetSessionLimits()
 	if sessionLimits.GetMaxInflight() == 0 || sessionLimits.GetMaxPayloadBytes() == 0 || sessionLimits.GetRequestTimeoutMs() == 0 {
-		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK,
+		return sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK,
 			pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Bootstrap is missing valid session limits", nil)
 	}
 
 	// Read only the preparation result here. Leave the following ACTIVATE frame for the activation loop.
-	var received *pb.Prepared
 	var readErr error
 	readDone := make(chan struct{})
 	go func() {
-		received, readErr = readPrepared(conn, l, ack)
+		readErr = readPrepared(conn, ack)
 		if readErr != nil {
 			readErr = &preparationInterrupted{cause: readErr}
 			l.runtime.cancel()
@@ -244,13 +248,13 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 	preparedConfig, err := prepareComponentConfig(l, boot, root)
 	if err != nil {
 		failure := err.(*validate.Error) // configuration preparation supplies a protocol code and safe message
-		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
+		return sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
 			failure.Code, failure.Message, err)
 	}
 	root.setConfig(preparedConfig, boot.GetConfigRevision())
 	l.runtime.BindProfiles(&root.configState)
 	if err := root.setProfileOverrides(l.runtime.ctx, boot.GetProfileOverridesJson()); err != nil {
-		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK,
+		return sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK,
 			pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid profile overrides", err)
 	}
 
@@ -274,12 +278,12 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 			code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
 		}
 		registry.ComponentLogger(l.runtime.ctx).Error(fmt.Sprintf("Plugin database migration failed: %v", migrationError), "err", migrationError)
-		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_MIGRATION, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
+		return sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_MIGRATION, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
 			code, "database migration failed", migrationError)
 	}
 
 	if err := l.startHTTP(boot); err != nil {
-		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER, pb.ErrorCode_ERROR_CODE_INTERNAL, "prepare HTTP listener failed", err)
+		return sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER, pb.ErrorCode_ERROR_CODE_INTERNAL, "prepare HTTP listener failed", err)
 	}
 
 	// 4. Run OnStart within its own budget. The watchdog limits the wait even when the callback ignores ctx.
@@ -301,20 +305,20 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 		if err != nil {
 			// Log the local callback error. Send only the safe message to Core.
 			registry.ComponentLogger(l.runtime.ctx).Error(fmt.Sprintf("Lifecycle callback OnStart failed: %v", err), "err", err)
-			return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_ON_START, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
+			return sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_ON_START, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
 				pb.ErrorCode_ERROR_CODE_INTERNAL, "OnStart returned an error", err)
 		}
 	case <-timer.C:
 		registry.Logger(ctx).Debug(fmt.Sprintf("Lifecycle callback %s exceeded its execution deadline", phase), "phase", phase, "outcome", "timeout",
 			"observed_ns", time.Since(observedAt).Nanoseconds(), "lifecycle_session_id", hex.EncodeToString(sid))
 		cancel()
-		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_ON_START, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
+		return sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_ON_START, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
 			pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED, "OnStart exceeded its budget", nil)
 	}
 
 	// 5. Send the complete REGISTER within the frame limit.
 	if err := checkServiceTargets(root, l.pluginID); err != nil {
-		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER,
+		return sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER,
 			pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error(), err)
 	}
 	registration := buildRegister(reg, string(preparedConfig.JSON), root.configSchemaHash())
@@ -328,14 +332,14 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 	l.reportHTTP(registration)
 	regEnv, err := wire.ControlEnvelope(sid, minor, l.pluginID, pb.FrameKind_FRAME_KIND_REGISTER, registration)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	err = conn.WriteFrame(regEnv)
 	if errors.Is(err, wire.ErrFrameTooLarge) {
-		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER,
+		return sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER,
 			pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, "registration exceeds 4 MiB", err)
 	} else if err != nil {
-		return nil, fmt.Errorf("send REGISTER: %w", err)
+		return fmt.Errorf("send REGISTER: %w", err)
 	}
 
 	// 6. Wait for Core's preparation result within the remaining budget.
@@ -343,7 +347,7 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 	stop := withWatchdog(conn, time.Until(deadline))
 	defer stop()
 	<-readDone
-	return received, nil
+	return nil
 }
 
 // runLifecycleCallback measures actual user callback time and logs its outcome in the executing goroutine.
@@ -391,28 +395,28 @@ func (e *preparationInterrupted) Unwrap() error { return e.cause }
 // Is lets callers recognize the interruption as context.Canceled.
 func (e *preparationInterrupted) Is(target error) bool { return target == context.Canceled }
 
-// readPrepared verifies Core's identity and returns PREPARED. It closes conn on peer mismatch or explicit rejection.
-func readPrepared(conn *wire.Conn, l launch, ack *pb.HelloAck) (*pb.Prepared, error) {
+// readPrepared verifies Core's identity and waits for PREPARED. It closes conn on peer mismatch or explicit rejection.
+func readPrepared(conn *wire.Conn, ack *pb.HelloAck) error {
 	env, err := conn.ReadFrame()
 	if err != nil {
-		return nil, fmt.Errorf("wait for PREPARED: %w", err)
+		return fmt.Errorf("wait for PREPARED: %w", err)
 	}
 	if err := wire.CheckPeer(env, ack.GetSessionId(), ack.GetChosenMinor(), ""); err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("invalid frame during preparation: %w", err)
+		return fmt.Errorf("invalid frame during preparation: %w", err)
 	}
 	msg, err := validate.DecodeControl(env)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	switch m := msg.(type) {
+	switch msg.(type) {
 	case *pb.Prepared:
-		return m, nil
+		return nil
 	case *pb.SessionError:
 		_ = conn.Close()
-		return nil, &Error{Code: errcode.Code(validate.PublicCode(env.GetError().GetCode())), Message: "Core rejected the registration: " + env.GetError().GetSafeMessage()}
+		return &errcode.Error{Code: errcode.Code(validate.PublicCode(env.GetError().GetCode())), Message: "Core rejected the registration: " + env.GetError().GetSafeMessage()}
 	}
-	return nil, fmt.Errorf("unexpected %s during preparation", env.GetKind())
+	return fmt.Errorf("unexpected %s during preparation", env.GetKind())
 }
 
 // prepareMigrations returns the migration state or a failure. A timed-out callback stays tracked until it returns.
@@ -458,9 +462,9 @@ func prepareMigrations(ctx context.Context, runtime *componentSession, root *Plu
 			return
 		}
 
-		// 3. Reuse the recorded migration IDs on resume or run the declared migrator.
+		// 3. Report only the migration mode on resume or run the declared migrator.
 		if descriptor.GetActivationReason() == pb.ActivationReason_ACTIVATION_REASON_RESUME {
-			completed <- result{state: &pb.MigrationState{Mode: mode, CompletedMigrationIds: append([]uint32(nil), descriptor.GetAppliedMigrationIds()...)}}
+			completed <- result{state: &pb.MigrationState{Mode: mode}}
 			return
 		}
 		if len(migrators) == 0 {

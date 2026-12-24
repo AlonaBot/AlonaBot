@@ -398,128 +398,57 @@ func (HookPhase) EnumDescriptor() ([]byte, []int) {
 	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{5}
 }
 
-// ServiceAccess 列出服务的访问范围。
-type ServiceAccess int32
+// RequestPermission 的 CHECK 交给提供方执行。
+type RequestPermission int32
 
 const (
-	ServiceAccess_SERVICE_ACCESS_UNSPECIFIED ServiceAccess = 0
-	// 只允许 Core 与本插件。
-	ServiceAccess_SERVICE_ACCESS_PRIVATE ServiceAccess = 1
-	// 只允许 allowlist_plugin_ids 中的插件。
-	ServiceAccess_SERVICE_ACCESS_ALLOWLIST ServiceAccess = 2
-	// 所有已启用插件可调用，不赋予用户 Admin。
-	ServiceAccess_SERVICE_ACCESS_PUBLIC ServiceAccess = 3
+	RequestPermission_REQUEST_PERMISSION_UNSPECIFIED RequestPermission = 0
+	RequestPermission_REQUEST_PERMISSION_OWN_PAGE    RequestPermission = 1
+	RequestPermission_REQUEST_PERMISSION_WEB_UI      RequestPermission = 2
+	RequestPermission_REQUEST_PERMISSION_CHECK       RequestPermission = 3
 )
 
-// Enum value maps for ServiceAccess.
+// Enum value maps for RequestPermission.
 var (
-	ServiceAccess_name = map[int32]string{
-		0: "SERVICE_ACCESS_UNSPECIFIED",
-		1: "SERVICE_ACCESS_PRIVATE",
-		2: "SERVICE_ACCESS_ALLOWLIST",
-		3: "SERVICE_ACCESS_PUBLIC",
+	RequestPermission_name = map[int32]string{
+		0: "REQUEST_PERMISSION_UNSPECIFIED",
+		1: "REQUEST_PERMISSION_OWN_PAGE",
+		2: "REQUEST_PERMISSION_WEB_UI",
+		3: "REQUEST_PERMISSION_CHECK",
 	}
-	ServiceAccess_value = map[string]int32{
-		"SERVICE_ACCESS_UNSPECIFIED": 0,
-		"SERVICE_ACCESS_PRIVATE":     1,
-		"SERVICE_ACCESS_ALLOWLIST":   2,
-		"SERVICE_ACCESS_PUBLIC":      3,
+	RequestPermission_value = map[string]int32{
+		"REQUEST_PERMISSION_UNSPECIFIED": 0,
+		"REQUEST_PERMISSION_OWN_PAGE":    1,
+		"REQUEST_PERMISSION_WEB_UI":      2,
+		"REQUEST_PERMISSION_CHECK":       3,
 	}
 )
 
-func (x ServiceAccess) Enum() *ServiceAccess {
-	p := new(ServiceAccess)
+func (x RequestPermission) Enum() *RequestPermission {
+	p := new(RequestPermission)
 	*p = x
 	return p
 }
 
-func (x ServiceAccess) String() string {
+func (x RequestPermission) String() string {
 	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
 }
 
-func (ServiceAccess) Descriptor() protoreflect.EnumDescriptor {
+func (RequestPermission) Descriptor() protoreflect.EnumDescriptor {
 	return file_alonabot_v1_route_proto_enumTypes[6].Descriptor()
 }
 
-func (ServiceAccess) Type() protoreflect.EnumType {
+func (RequestPermission) Type() protoreflect.EnumType {
 	return &file_alonabot_v1_route_proto_enumTypes[6]
 }
 
-func (x ServiceAccess) Number() protoreflect.EnumNumber {
+func (x RequestPermission) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
-// Deprecated: Use ServiceAccess.Descriptor instead.
-func (ServiceAccess) EnumDescriptor() ([]byte, []int) {
+// Deprecated: Use RequestPermission.Descriptor instead.
+func (RequestPermission) EnumDescriptor() ([]byte, []int) {
 	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{6}
-}
-
-// HttpAuthMode 列出 HTTP 路由的认证方式。
-type HttpAuthMode int32
-
-const (
-	HttpAuthMode_HTTP_AUTH_MODE_UNSPECIFIED HttpAuthMode = 0
-	// 私有：要求 Core 授权会话。
-	HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION HttpAuthMode = 1
-	// 公开回调，由插件验证 OAuth state。
-	HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_STATE HttpAuthMode = 2
-	// 公开回调，由插件验证签名。
-	HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_SIGNATURE HttpAuthMode = 3
-	// 公开回调，由插件验证 nonce。
-	HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_NONCE HttpAuthMode = 4
-	// Adapter 校验平台传入的凭证。
-	HttpAuthMode_HTTP_AUTH_MODE_PLATFORM_TOKEN HttpAuthMode = 5
-	// 公开静态资源：只限 GET 与 HEAD，Core 不校验会话，插件不做额外验证。
-	HttpAuthMode_HTTP_AUTH_MODE_STATIC HttpAuthMode = 6
-)
-
-// Enum value maps for HttpAuthMode.
-var (
-	HttpAuthMode_name = map[int32]string{
-		0: "HTTP_AUTH_MODE_UNSPECIFIED",
-		1: "HTTP_AUTH_MODE_CORE_SESSION",
-		2: "HTTP_AUTH_MODE_CALLBACK_STATE",
-		3: "HTTP_AUTH_MODE_CALLBACK_SIGNATURE",
-		4: "HTTP_AUTH_MODE_CALLBACK_NONCE",
-		5: "HTTP_AUTH_MODE_PLATFORM_TOKEN",
-		6: "HTTP_AUTH_MODE_STATIC",
-	}
-	HttpAuthMode_value = map[string]int32{
-		"HTTP_AUTH_MODE_UNSPECIFIED":        0,
-		"HTTP_AUTH_MODE_CORE_SESSION":       1,
-		"HTTP_AUTH_MODE_CALLBACK_STATE":     2,
-		"HTTP_AUTH_MODE_CALLBACK_SIGNATURE": 3,
-		"HTTP_AUTH_MODE_CALLBACK_NONCE":     4,
-		"HTTP_AUTH_MODE_PLATFORM_TOKEN":     5,
-		"HTTP_AUTH_MODE_STATIC":             6,
-	}
-)
-
-func (x HttpAuthMode) Enum() *HttpAuthMode {
-	p := new(HttpAuthMode)
-	*p = x
-	return p
-}
-
-func (x HttpAuthMode) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (HttpAuthMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_alonabot_v1_route_proto_enumTypes[7].Descriptor()
-}
-
-func (HttpAuthMode) Type() protoreflect.EnumType {
-	return &file_alonabot_v1_route_proto_enumTypes[7]
-}
-
-func (x HttpAuthMode) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use HttpAuthMode.Descriptor instead.
-func (HttpAuthMode) EnumDescriptor() ([]byte, []int) {
-	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{7}
 }
 
 // Register 承载 REGISTER（Plugin→Core）的载荷，配置准备与 OnStart 完成后仅发送一次；Core 原子校验整份注册集。
@@ -533,7 +462,7 @@ type Register struct {
 	CandidateConfigJson string `protobuf:"bytes,3,opt,name=candidate_config_json,json=candidateConfigJson,proto3" json:"candidate_config_json,omitempty"`
 	// 仅在声明 HTTP 路由时设置。
 	HttpListener *HttpListener `protobuf:"bytes,5,opt,name=http_listener,json=httpListener,proto3" json:"http_listener,omitempty"`
-	// 本次准备阶段的迁移结果。
+	// 本次准备阶段的迁移模式。
 	Migration *MigrationState `protobuf:"bytes,6,opt,name=migration,proto3" json:"migration,omitempty"`
 	// 仅 Adapter 角色设置。
 	Adapter *AdapterDescriptor `protobuf:"bytes,7,opt,name=adapter,proto3" json:"adapter,omitempty"`
@@ -686,17 +615,13 @@ func (x *ConfigCorrection) GetOriginalJson() string {
 	return ""
 }
 
-// MigrationState 描述本次准备阶段的迁移完成信息。
+// MigrationState 描述本次准备阶段的迁移模式。
 type MigrationState struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 插件采用的迁移方式。
-	Mode MigrationMode `protobuf:"varint,1,opt,name=mode,proto3,enum=alonabot.v1.MigrationMode" json:"mode,omitempty"`
-	// versioned：本次准备结束时账本中已完成的全部 ID（升序）。
-	CompletedMigrationIds []uint32 `protobuf:"varint,2,rep,packed,name=completed_migration_ids,json=completedMigrationIds,proto3" json:"completed_migration_ids,omitempty"`
-	// self：Migrate 已成功返回。
-	SelfMigrateCompleted bool `protobuf:"varint,3,opt,name=self_migrate_completed,json=selfMigrateCompleted,proto3" json:"self_migrate_completed,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	Mode          MigrationMode `protobuf:"varint,1,opt,name=mode,proto3,enum=alonabot.v1.MigrationMode" json:"mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MigrationState) Reset() {
@@ -736,20 +661,6 @@ func (x *MigrationState) GetMode() MigrationMode {
 	return MigrationMode_MIGRATION_MODE_UNSPECIFIED
 }
 
-func (x *MigrationState) GetCompletedMigrationIds() []uint32 {
-	if x != nil {
-		return x.CompletedMigrationIds
-	}
-	return nil
-}
-
-func (x *MigrationState) GetSelfMigrateCompleted() bool {
-	if x != nil {
-		return x.SelfMigrateCompleted
-	}
-	return false
-}
-
 // RouteDescriptor 描述一条路由的公共描述；target 为 plugin_id/route_id，kind 必须与 spec 分支一致。
 type RouteDescriptor struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -783,12 +694,8 @@ type RouteDescriptor struct {
 	//	*RouteDescriptor_Task
 	//	*RouteDescriptor_Tool
 	Spec isRouteDescriptor_Spec `protobuf_oneof:"spec"`
-	// 触发者满足其中任一权限即可；空集合不要求 Actor。
-	RequiredPermissions []string `protobuf:"bytes,17,rep,name=required_permissions,json=requiredPermissions,proto3" json:"required_permissions,omitempty"`
-	// HTTP 路由的英文页面标题；非空表示组件页面。
-	PageTitle string `protobuf:"bytes,19,opt,name=page_title,json=pageTitle,proto3" json:"page_title,omitempty"`
-	// 空串表示普通页面；instance_config 表示 Adapter 账号配置页面。
-	PagePurpose   string `protobuf:"bytes,20,opt,name=page_purpose,json=pagePurpose,proto3" json:"page_purpose,omitempty"`
+	// 按路由类别校验的完整准入条件。
+	Permission    *Permission `protobuf:"bytes,22,opt,name=permission,proto3" json:"permission,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -967,25 +874,11 @@ func (x *RouteDescriptor) GetTool() *ToolSpec {
 	return nil
 }
 
-func (x *RouteDescriptor) GetRequiredPermissions() []string {
+func (x *RouteDescriptor) GetPermission() *Permission {
 	if x != nil {
-		return x.RequiredPermissions
+		return x.Permission
 	}
 	return nil
-}
-
-func (x *RouteDescriptor) GetPageTitle() string {
-	if x != nil {
-		return x.PageTitle
-	}
-	return ""
-}
-
-func (x *RouteDescriptor) GetPagePurpose() string {
-	if x != nil {
-		return x.PagePurpose
-	}
-	return ""
 }
 
 type isRouteDescriptor_Spec interface {
@@ -1407,6 +1300,8 @@ type EventSpec struct {
 	ActionSchemaVersion uint32 `protobuf:"varint,5,opt,name=action_schema_version,json=actionSchemaVersion,proto3" json:"action_schema_version,omitempty"`
 	// Core 在交付标准消息事件前匹配的条件；缺省时按事件类型交付。
 	MessageFilter *MessageFilter `protobuf:"bytes,6,opt,name=message_filter,json=messageFilter,proto3" json:"message_filter,omitempty"`
+	// 账号事件没有会话用户。
+	Account       bool `protobuf:"varint,7,opt,name=account,proto3" json:"account,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1481,6 +1376,13 @@ func (x *EventSpec) GetMessageFilter() *MessageFilter {
 		return x.MessageFilter
 	}
 	return nil
+}
+
+func (x *EventSpec) GetAccount() bool {
+	if x != nil {
+		return x.Account
+	}
+	return false
 }
 
 // MessageFilter 声明按 OR 匹配的消息条件；配置引用只携带字段路径。
@@ -1611,15 +1513,302 @@ func (x *HookSpec) GetEventTypeFilter() []string {
 	return nil
 }
 
+// Permission 保留条件组合的顺序和分组。
+type Permission struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Node:
+	//
+	//	*Permission_Anyone
+	//	*Permission_User
+	//	*Permission_Caller
+	//	*Permission_Request
+	//	*Permission_All
+	//	*Permission_Any
+	Node          isPermission_Node `protobuf_oneof:"node"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Permission) Reset() {
+	*x = Permission{}
+	mi := &file_alonabot_v1_route_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Permission) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Permission) ProtoMessage() {}
+
+func (x *Permission) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_route_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Permission.ProtoReflect.Descriptor instead.
+func (*Permission) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *Permission) GetNode() isPermission_Node {
+	if x != nil {
+		return x.Node
+	}
+	return nil
+}
+
+func (x *Permission) GetAnyone() bool {
+	if x != nil {
+		if x, ok := x.Node.(*Permission_Anyone); ok {
+			return x.Anyone
+		}
+	}
+	return false
+}
+
+func (x *Permission) GetUser() string {
+	if x != nil {
+		if x, ok := x.Node.(*Permission_User); ok {
+			return x.User
+		}
+	}
+	return ""
+}
+
+func (x *Permission) GetCaller() *CallerPermission {
+	if x != nil {
+		if x, ok := x.Node.(*Permission_Caller); ok {
+			return x.Caller
+		}
+	}
+	return nil
+}
+
+func (x *Permission) GetRequest() RequestPermission {
+	if x != nil {
+		if x, ok := x.Node.(*Permission_Request); ok {
+			return x.Request
+		}
+	}
+	return RequestPermission_REQUEST_PERMISSION_UNSPECIFIED
+}
+
+func (x *Permission) GetAll() *PermissionGroup {
+	if x != nil {
+		if x, ok := x.Node.(*Permission_All); ok {
+			return x.All
+		}
+	}
+	return nil
+}
+
+func (x *Permission) GetAny() *PermissionGroup {
+	if x != nil {
+		if x, ok := x.Node.(*Permission_Any); ok {
+			return x.Any
+		}
+	}
+	return nil
+}
+
+type isPermission_Node interface {
+	isPermission_Node()
+}
+
+type Permission_Anyone struct {
+	Anyone bool `protobuf:"varint,1,opt,name=anyone,proto3,oneof"`
+}
+
+type Permission_User struct {
+	User string `protobuf:"bytes,2,opt,name=user,proto3,oneof"`
+}
+
+type Permission_Caller struct {
+	Caller *CallerPermission `protobuf:"bytes,3,opt,name=caller,proto3,oneof"`
+}
+
+type Permission_Request struct {
+	Request RequestPermission `protobuf:"varint,4,opt,name=request,proto3,enum=alonabot.v1.RequestPermission,oneof"`
+}
+
+type Permission_All struct {
+	All *PermissionGroup `protobuf:"bytes,5,opt,name=all,proto3,oneof"`
+}
+
+type Permission_Any struct {
+	Any *PermissionGroup `protobuf:"bytes,6,opt,name=any,proto3,oneof"`
+}
+
+func (*Permission_Anyone) isPermission_Node() {}
+
+func (*Permission_User) isPermission_Node() {}
+
+func (*Permission_Caller) isPermission_Node() {}
+
+func (*Permission_Request) isPermission_Node() {}
+
+func (*Permission_All) isPermission_Node() {}
+
+func (*Permission_Any) isPermission_Node() {}
+
+// PermissionGroup 至少包含一个条件。
+type PermissionGroup struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Children      []*Permission          `protobuf:"bytes,1,rep,name=children,proto3" json:"children,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PermissionGroup) Reset() {
+	*x = PermissionGroup{}
+	mi := &file_alonabot_v1_route_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PermissionGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PermissionGroup) ProtoMessage() {}
+
+func (x *PermissionGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_route_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PermissionGroup.ProtoReflect.Descriptor instead.
+func (*PermissionGroup) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *PermissionGroup) GetChildren() []*Permission {
+	if x != nil {
+		return x.Children
+	}
+	return nil
+}
+
+// CallerPermission 由 Core 按直接调用者身份判断。
+type CallerPermission struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Match:
+	//
+	//	*CallerPermission_Self
+	//	*CallerPermission_Any
+	//	*CallerPermission_Id
+	Match         isCallerPermission_Match `protobuf_oneof:"match"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CallerPermission) Reset() {
+	*x = CallerPermission{}
+	mi := &file_alonabot_v1_route_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CallerPermission) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CallerPermission) ProtoMessage() {}
+
+func (x *CallerPermission) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_route_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CallerPermission.ProtoReflect.Descriptor instead.
+func (*CallerPermission) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *CallerPermission) GetMatch() isCallerPermission_Match {
+	if x != nil {
+		return x.Match
+	}
+	return nil
+}
+
+func (x *CallerPermission) GetSelf() bool {
+	if x != nil {
+		if x, ok := x.Match.(*CallerPermission_Self); ok {
+			return x.Self
+		}
+	}
+	return false
+}
+
+func (x *CallerPermission) GetAny() bool {
+	if x != nil {
+		if x, ok := x.Match.(*CallerPermission_Any); ok {
+			return x.Any
+		}
+	}
+	return false
+}
+
+func (x *CallerPermission) GetId() string {
+	if x != nil {
+		if x, ok := x.Match.(*CallerPermission_Id); ok {
+			return x.Id
+		}
+	}
+	return ""
+}
+
+type isCallerPermission_Match interface {
+	isCallerPermission_Match()
+}
+
+type CallerPermission_Self struct {
+	Self bool `protobuf:"varint,1,opt,name=self,proto3,oneof"`
+}
+
+type CallerPermission_Any struct {
+	Any bool `protobuf:"varint,2,opt,name=any,proto3,oneof"`
+}
+
+type CallerPermission_Id struct {
+	Id string `protobuf:"bytes,3,opt,name=id,proto3,oneof"`
+}
+
+func (*CallerPermission_Self) isCallerPermission_Match() {}
+
+func (*CallerPermission_Any) isCallerPermission_Match() {}
+
+func (*CallerPermission_Id) isCallerPermission_Match() {}
+
 // ServiceSpec 描述服务路由的专属描述；请求/响应 Schema 使用公共字段 input_*/output_*。
 type ServiceSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 对外公布的服务名。
 	ServiceName string `protobuf:"bytes,1,opt,name=service_name,json=serviceName,proto3" json:"service_name,omitempty"`
-	// 访问范围。
-	Access ServiceAccess `protobuf:"varint,2,opt,name=access,proto3,enum=alonabot.v1.ServiceAccess" json:"access,omitempty"`
-	// ALLOWLIST 时允许调用的插件。
-	AllowlistPluginIds []string `protobuf:"bytes,3,rep,name=allowlist_plugin_ids,json=allowlistPluginIds,proto3" json:"allowlist_plugin_ids,omitempty"`
 	// 请求与响应载荷的编码。
 	Encoding PayloadEncoding `protobuf:"varint,4,opt,name=encoding,proto3,enum=alonabot.v1.PayloadEncoding" json:"encoding,omitempty"`
 	// 固定 Schema、仅 Core 与本组件可调用的配置选项来源。
@@ -1637,7 +1826,7 @@ type ServiceSpec struct {
 
 func (x *ServiceSpec) Reset() {
 	*x = ServiceSpec{}
-	mi := &file_alonabot_v1_route_proto_msgTypes[11]
+	mi := &file_alonabot_v1_route_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1649,7 +1838,7 @@ func (x *ServiceSpec) String() string {
 func (*ServiceSpec) ProtoMessage() {}
 
 func (x *ServiceSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_route_proto_msgTypes[11]
+	mi := &file_alonabot_v1_route_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1662,7 +1851,7 @@ func (x *ServiceSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceSpec.ProtoReflect.Descriptor instead.
 func (*ServiceSpec) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{11}
+	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ServiceSpec) GetServiceName() string {
@@ -1670,20 +1859,6 @@ func (x *ServiceSpec) GetServiceName() string {
 		return x.ServiceName
 	}
 	return ""
-}
-
-func (x *ServiceSpec) GetAccess() ServiceAccess {
-	if x != nil {
-		return x.Access
-	}
-	return ServiceAccess_SERVICE_ACCESS_UNSPECIFIED
-}
-
-func (x *ServiceSpec) GetAllowlistPluginIds() []string {
-	if x != nil {
-		return x.AllowlistPluginIds
-	}
-	return nil
 }
 
 func (x *ServiceSpec) GetEncoding() PayloadEncoding {
@@ -1741,16 +1916,14 @@ type ScheduleSpec struct {
 	//	*ScheduleSpec_IntervalMs
 	Trigger isScheduleSpec_Trigger `protobuf_oneof:"trigger"`
 	// cron 使用的 IANA 时区。
-	Timezone string `protobuf:"bytes,4,opt,name=timezone,proto3" json:"timezone,omitempty"`
-	// 单次运行的期限（毫秒）。
-	JobDeadlineMs uint32 `protobuf:"varint,5,opt,name=job_deadline_ms,json=jobDeadlineMs,proto3" json:"job_deadline_ms,omitempty"`
+	Timezone      string `protobuf:"bytes,4,opt,name=timezone,proto3" json:"timezone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ScheduleSpec) Reset() {
 	*x = ScheduleSpec{}
-	mi := &file_alonabot_v1_route_proto_msgTypes[12]
+	mi := &file_alonabot_v1_route_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1762,7 +1935,7 @@ func (x *ScheduleSpec) String() string {
 func (*ScheduleSpec) ProtoMessage() {}
 
 func (x *ScheduleSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_route_proto_msgTypes[12]
+	mi := &file_alonabot_v1_route_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1775,7 +1948,7 @@ func (x *ScheduleSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScheduleSpec.ProtoReflect.Descriptor instead.
 func (*ScheduleSpec) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{12}
+	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ScheduleSpec) GetJobId() string {
@@ -1817,13 +1990,6 @@ func (x *ScheduleSpec) GetTimezone() string {
 	return ""
 }
 
-func (x *ScheduleSpec) GetJobDeadlineMs() uint32 {
-	if x != nil {
-		return x.JobDeadlineMs
-	}
-	return 0
-}
-
 type isScheduleSpec_Trigger interface {
 	isScheduleSpec_Trigger()
 }
@@ -1848,18 +2014,14 @@ type HttpRouteSpec struct {
 	// HTTP 方法。
 	Method string `protobuf:"bytes,1,opt,name=method,proto3" json:"method,omitempty"`
 	// 插件相对路径，以 / 开头，不含 /plugins/{id} 前缀。
-	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	// 是否无需 Core 会话即可访问。
-	IsPublic bool `protobuf:"varint,3,opt,name=is_public,json=isPublic,proto3" json:"is_public,omitempty"`
-	// 认证方式。
-	AuthMode      HttpAuthMode `protobuf:"varint,4,opt,name=auth_mode,json=authMode,proto3,enum=alonabot.v1.HttpAuthMode" json:"auth_mode,omitempty"`
+	Path          string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HttpRouteSpec) Reset() {
 	*x = HttpRouteSpec{}
-	mi := &file_alonabot_v1_route_proto_msgTypes[13]
+	mi := &file_alonabot_v1_route_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1871,7 +2033,7 @@ func (x *HttpRouteSpec) String() string {
 func (*HttpRouteSpec) ProtoMessage() {}
 
 func (x *HttpRouteSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_route_proto_msgTypes[13]
+	mi := &file_alonabot_v1_route_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1884,7 +2046,7 @@ func (x *HttpRouteSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpRouteSpec.ProtoReflect.Descriptor instead.
 func (*HttpRouteSpec) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{13}
+	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *HttpRouteSpec) GetMethod() string {
@@ -1899,20 +2061,6 @@ func (x *HttpRouteSpec) GetPath() string {
 		return x.Path
 	}
 	return ""
-}
-
-func (x *HttpRouteSpec) GetIsPublic() bool {
-	if x != nil {
-		return x.IsPublic
-	}
-	return false
-}
-
-func (x *HttpRouteSpec) GetAuthMode() HttpAuthMode {
-	if x != nil {
-		return x.AuthMode
-	}
-	return HttpAuthMode_HTTP_AUTH_MODE_UNSPECIFIED
 }
 
 // BusSubscriptionSpec 描述 Event Bus 订阅的专属描述。
@@ -1932,7 +2080,7 @@ type BusSubscriptionSpec struct {
 
 func (x *BusSubscriptionSpec) Reset() {
 	*x = BusSubscriptionSpec{}
-	mi := &file_alonabot_v1_route_proto_msgTypes[14]
+	mi := &file_alonabot_v1_route_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1944,7 +2092,7 @@ func (x *BusSubscriptionSpec) String() string {
 func (*BusSubscriptionSpec) ProtoMessage() {}
 
 func (x *BusSubscriptionSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_route_proto_msgTypes[14]
+	mi := &file_alonabot_v1_route_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1957,7 +2105,7 @@ func (x *BusSubscriptionSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BusSubscriptionSpec.ProtoReflect.Descriptor instead.
 func (*BusSubscriptionSpec) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{14}
+	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *BusSubscriptionSpec) GetEventName() string {
@@ -1999,7 +2147,7 @@ type TaskSpec struct {
 
 func (x *TaskSpec) Reset() {
 	*x = TaskSpec{}
-	mi := &file_alonabot_v1_route_proto_msgTypes[15]
+	mi := &file_alonabot_v1_route_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2011,7 +2159,7 @@ func (x *TaskSpec) String() string {
 func (*TaskSpec) ProtoMessage() {}
 
 func (x *TaskSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_route_proto_msgTypes[15]
+	mi := &file_alonabot_v1_route_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2024,7 +2172,7 @@ func (x *TaskSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskSpec.ProtoReflect.Descriptor instead.
 func (*TaskSpec) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{15}
+	return file_alonabot_v1_route_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *TaskSpec) GetName() string {
@@ -2050,11 +2198,9 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x10ConfigCorrection\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12#\n" +
-	"\roriginal_json\x18\x03 \x01(\tR\foriginalJson\"\xae\x01\n" +
+	"\roriginal_json\x18\x03 \x01(\tR\foriginalJson\"}\n" +
 	"\x0eMigrationState\x12.\n" +
-	"\x04mode\x18\x01 \x01(\x0e2\x1a.alonabot.v1.MigrationModeR\x04mode\x126\n" +
-	"\x17completed_migration_ids\x18\x02 \x03(\rR\x15completedMigrationIds\x124\n" +
-	"\x16self_migrate_completed\x18\x03 \x01(\bR\x14selfMigrateCompleted\"\xca\a\n" +
+	"\x04mode\x18\x01 \x01(\x0e2\x1a.alonabot.v1.MigrationModeR\x04modeJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\x17completed_migration_idsR\x16self_migrate_completed\"\xd0\a\n" +
 	"\x0fRouteDescriptor\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x12*\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x16.alonabot.v1.RouteKindR\x04kind\x12\x1a\n" +
@@ -2073,12 +2219,12 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x04http\x18\x0f \x01(\v2\x1a.alonabot.v1.HttpRouteSpecH\x00R\x04http\x12M\n" +
 	"\x10bus_subscription\x18\x10 \x01(\v2 .alonabot.v1.BusSubscriptionSpecH\x00R\x0fbusSubscription\x12+\n" +
 	"\x04task\x18\x12 \x01(\v2\x15.alonabot.v1.TaskSpecH\x00R\x04task\x12+\n" +
-	"\x04tool\x18\x15 \x01(\v2\x15.alonabot.v1.ToolSpecH\x00R\x04tool\x121\n" +
-	"\x14required_permissions\x18\x11 \x03(\tR\x13requiredPermissions\x12\x1d\n" +
+	"\x04tool\x18\x15 \x01(\v2\x15.alonabot.v1.ToolSpecH\x00R\x04tool\x127\n" +
 	"\n" +
-	"page_title\x18\x13 \x01(\tR\tpageTitle\x12!\n" +
-	"\fpage_purpose\x18\x14 \x01(\tR\vpagePurposeB\x06\n" +
-	"\x04specJ\x04\b\x05\x10\x06R\x13required_permission\"R\n" +
+	"permission\x18\x16 \x01(\v2\x17.alonabot.v1.PermissionR\n" +
+	"permissionB\x06\n" +
+	"\x04specJ\x04\b\x05\x10\x06J\x04\b\x11\x10\x12J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15R\x13required_permissionR\x14required_permissionsR\n" +
+	"page_titleR\fpage_purpose\"R\n" +
 	"\x0eRuleDescriptor\x12&\n" +
 	"\x0fhas_custom_rule\x18\x01 \x01(\bR\rhasCustomRuleJ\x04\b\x02\x10\x03R\x12require_chat_admin\"\xe1\x04\n" +
 	"\vCommandSpec\x12/\n" +
@@ -2109,14 +2255,15 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\brequired\x18\x03 \x01(\bR\brequired\x12(\n" +
 	"\rdefault_value\x18\x04 \x01(\tH\x00R\fdefaultValue\x88\x01\x01\x12\x10\n" +
 	"\x03raw\x18\x05 \x01(\bR\x03rawB\x10\n" +
-	"\x0e_default_value\"\xb9\x02\n" +
+	"\x0e_default_value\"\xd3\x02\n" +
 	"\tEventSpec\x12*\n" +
 	"\x11event_type_filter\x18\x01 \x03(\tR\x0feventTypeFilter\x12;\n" +
 	"\fhandler_mode\x18\x02 \x01(\x0e2\x18.alonabot.v1.HandlerModeR\vhandlerMode\x12/\n" +
 	"\x04rule\x18\x03 \x01(\v2\x1b.alonabot.v1.RuleDescriptorR\x04rule\x12\x1b\n" +
 	"\taction_id\x18\x04 \x01(\tR\bactionId\x122\n" +
 	"\x15action_schema_version\x18\x05 \x01(\rR\x13actionSchemaVersion\x12A\n" +
-	"\x0emessage_filter\x18\x06 \x01(\v2\x1a.alonabot.v1.MessageFilterR\rmessageFilter\"\xaf\x01\n" +
+	"\x0emessage_filter\x18\x06 \x01(\v2\x1a.alonabot.v1.MessageFilterR\rmessageFilter\x12\x18\n" +
+	"\aaccount\x18\a \x01(\bR\aaccount\"\xaf\x01\n" +
 	"\rMessageFilter\x12\x13\n" +
 	"\x05to_me\x18\x01 \x01(\bR\x04toMe\x124\n" +
 	"\n" +
@@ -2125,31 +2272,42 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x0ftriggers_config\x18\x04 \x01(\tR\x0etriggersConfig\"d\n" +
 	"\bHookSpec\x12,\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x16.alonabot.v1.HookPhaseR\x05phase\x12*\n" +
-	"\x11event_type_filter\x18\x02 \x03(\tR\x0feventTypeFilter\"\x97\x03\n" +
+	"\x11event_type_filter\x18\x02 \x03(\tR\x0feventTypeFilter\"\x9d\x02\n" +
+	"\n" +
+	"Permission\x12\x18\n" +
+	"\x06anyone\x18\x01 \x01(\bH\x00R\x06anyone\x12\x14\n" +
+	"\x04user\x18\x02 \x01(\tH\x00R\x04user\x127\n" +
+	"\x06caller\x18\x03 \x01(\v2\x1d.alonabot.v1.CallerPermissionH\x00R\x06caller\x12:\n" +
+	"\arequest\x18\x04 \x01(\x0e2\x1e.alonabot.v1.RequestPermissionH\x00R\arequest\x120\n" +
+	"\x03all\x18\x05 \x01(\v2\x1c.alonabot.v1.PermissionGroupH\x00R\x03all\x120\n" +
+	"\x03any\x18\x06 \x01(\v2\x1c.alonabot.v1.PermissionGroupH\x00R\x03anyB\x06\n" +
+	"\x04node\"F\n" +
+	"\x0fPermissionGroup\x123\n" +
+	"\bchildren\x18\x01 \x03(\v2\x17.alonabot.v1.PermissionR\bchildren\"W\n" +
+	"\x10CallerPermission\x12\x14\n" +
+	"\x04self\x18\x01 \x01(\bH\x00R\x04self\x12\x12\n" +
+	"\x03any\x18\x02 \x01(\bH\x00R\x03any\x12\x10\n" +
+	"\x02id\x18\x03 \x01(\tH\x00R\x02idB\a\n" +
+	"\x05match\"\xdb\x02\n" +
 	"\vServiceSpec\x12!\n" +
-	"\fservice_name\x18\x01 \x01(\tR\vserviceName\x122\n" +
-	"\x06access\x18\x02 \x01(\x0e2\x1a.alonabot.v1.ServiceAccessR\x06access\x120\n" +
-	"\x14allowlist_plugin_ids\x18\x03 \x03(\tR\x12allowlistPluginIds\x128\n" +
+	"\fservice_name\x18\x01 \x01(\tR\vserviceName\x128\n" +
 	"\bencoding\x18\x04 \x01(\x0e2\x1c.alonabot.v1.PayloadEncodingR\bencoding\x12%\n" +
 	"\x0eoptions_source\x18\x06 \x01(\bR\roptionsSource\x12\x1c\n" +
 	"\treentrant\x18\a \x01(\bR\treentrant\x12&\n" +
 	"\x0fdelta_schema_id\x18\b \x01(\tR\rdeltaSchemaId\x120\n" +
 	"\x14delta_schema_version\x18\t \x01(\rR\x12deltaSchemaVersion\x12\x1a\n" +
 	"\boptional\x18\n" +
-	" \x01(\bR\boptionalJ\x04\b\x05\x10\x06R\x04tool\"\xad\x01\n" +
+	" \x01(\bR\boptionalJ\x04\b\x05\x10\x06J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\x04toolR\x06accessR\x14allowlist_plugin_ids\"\x9c\x01\n" +
 	"\fScheduleSpec\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x04cron\x18\x02 \x01(\tH\x00R\x04cron\x12!\n" +
 	"\vinterval_ms\x18\x03 \x01(\x04H\x00R\n" +
 	"intervalMs\x12\x1a\n" +
-	"\btimezone\x18\x04 \x01(\tR\btimezone\x12&\n" +
-	"\x0fjob_deadline_ms\x18\x05 \x01(\rR\rjobDeadlineMsB\t\n" +
-	"\atrigger\"\x90\x01\n" +
+	"\btimezone\x18\x04 \x01(\tR\btimezoneB\t\n" +
+	"\atriggerJ\x04\b\x05\x10\x06R\x0fjob_deadline_ms\"]\n" +
 	"\rHttpRouteSpec\x12\x16\n" +
 	"\x06method\x18\x01 \x01(\tR\x06method\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1b\n" +
-	"\tis_public\x18\x03 \x01(\bR\bisPublic\x126\n" +
-	"\tauth_mode\x18\x04 \x01(\x0e2\x19.alonabot.v1.HttpAuthModeR\bauthMode\"\xa4\x01\n" +
+	"\x04path\x18\x02 \x01(\tR\x04pathJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\tis_publicR\tauth_mode\"\xa4\x01\n" +
 	"\x13BusSubscriptionSpec\x12\x1d\n" +
 	"\n" +
 	"event_name\x18\x01 \x01(\tR\teventName\x12\x1b\n" +
@@ -2200,20 +2358,12 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x16HOOK_PHASE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14HOOK_PHASE_PRE_EVENT\x10\x01\x12\x1a\n" +
 	"\x16HOOK_PHASE_BEFORE_SEND\x10\x02\x12\x19\n" +
-	"\x15HOOK_PHASE_AFTER_SEND\x10\x03*\x84\x01\n" +
-	"\rServiceAccess\x12\x1e\n" +
-	"\x1aSERVICE_ACCESS_UNSPECIFIED\x10\x00\x12\x1a\n" +
-	"\x16SERVICE_ACCESS_PRIVATE\x10\x01\x12\x1c\n" +
-	"\x18SERVICE_ACCESS_ALLOWLIST\x10\x02\x12\x19\n" +
-	"\x15SERVICE_ACCESS_PUBLIC\x10\x03*\xfa\x01\n" +
-	"\fHttpAuthMode\x12\x1e\n" +
-	"\x1aHTTP_AUTH_MODE_UNSPECIFIED\x10\x00\x12\x1f\n" +
-	"\x1bHTTP_AUTH_MODE_CORE_SESSION\x10\x01\x12!\n" +
-	"\x1dHTTP_AUTH_MODE_CALLBACK_STATE\x10\x02\x12%\n" +
-	"!HTTP_AUTH_MODE_CALLBACK_SIGNATURE\x10\x03\x12!\n" +
-	"\x1dHTTP_AUTH_MODE_CALLBACK_NONCE\x10\x04\x12!\n" +
-	"\x1dHTTP_AUTH_MODE_PLATFORM_TOKEN\x10\x05\x12\x19\n" +
-	"\x15HTTP_AUTH_MODE_STATIC\x10\x06B6Z4github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1b\x06proto3"
+	"\x15HOOK_PHASE_AFTER_SEND\x10\x03*\x95\x01\n" +
+	"\x11RequestPermission\x12\"\n" +
+	"\x1eREQUEST_PERMISSION_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bREQUEST_PERMISSION_OWN_PAGE\x10\x01\x12\x1d\n" +
+	"\x19REQUEST_PERMISSION_WEB_UI\x10\x02\x12\x1c\n" +
+	"\x18REQUEST_PERMISSION_CHECK\x10\x03B6Z4github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1b\x06proto3"
 
 var (
 	file_alonabot_v1_route_proto_rawDescOnce sync.Once
@@ -2227,8 +2377,8 @@ func file_alonabot_v1_route_proto_rawDescGZIP() []byte {
 	return file_alonabot_v1_route_proto_rawDescData
 }
 
-var file_alonabot_v1_route_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_alonabot_v1_route_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_alonabot_v1_route_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_alonabot_v1_route_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_alonabot_v1_route_proto_goTypes = []any{
 	(RouteKind)(0),              // 0: alonabot.v1.RouteKind
 	(HandlerMode)(0),            // 1: alonabot.v1.HandlerMode
@@ -2236,68 +2386,74 @@ var file_alonabot_v1_route_proto_goTypes = []any{
 	(UsageMode)(0),              // 3: alonabot.v1.UsageMode
 	(ParamType)(0),              // 4: alonabot.v1.ParamType
 	(HookPhase)(0),              // 5: alonabot.v1.HookPhase
-	(ServiceAccess)(0),          // 6: alonabot.v1.ServiceAccess
-	(HttpAuthMode)(0),           // 7: alonabot.v1.HttpAuthMode
-	(*Register)(nil),            // 8: alonabot.v1.Register
-	(*ConfigCorrection)(nil),    // 9: alonabot.v1.ConfigCorrection
-	(*MigrationState)(nil),      // 10: alonabot.v1.MigrationState
-	(*RouteDescriptor)(nil),     // 11: alonabot.v1.RouteDescriptor
-	(*RuleDescriptor)(nil),      // 12: alonabot.v1.RuleDescriptor
-	(*CommandSpec)(nil),         // 13: alonabot.v1.CommandSpec
-	(*CommandAlias)(nil),        // 14: alonabot.v1.CommandAlias
-	(*CommandParam)(nil),        // 15: alonabot.v1.CommandParam
-	(*EventSpec)(nil),           // 16: alonabot.v1.EventSpec
-	(*MessageFilter)(nil),       // 17: alonabot.v1.MessageFilter
-	(*HookSpec)(nil),            // 18: alonabot.v1.HookSpec
-	(*ServiceSpec)(nil),         // 19: alonabot.v1.ServiceSpec
-	(*ScheduleSpec)(nil),        // 20: alonabot.v1.ScheduleSpec
-	(*HttpRouteSpec)(nil),       // 21: alonabot.v1.HttpRouteSpec
-	(*BusSubscriptionSpec)(nil), // 22: alonabot.v1.BusSubscriptionSpec
-	(*TaskSpec)(nil),            // 23: alonabot.v1.TaskSpec
-	(*HttpListener)(nil),        // 24: alonabot.v1.HttpListener
-	(*AdapterDescriptor)(nil),   // 25: alonabot.v1.AdapterDescriptor
-	(MigrationMode)(0),          // 26: alonabot.v1.MigrationMode
-	(*ToolSpec)(nil),            // 27: alonabot.v1.ToolSpec
-	(ChatType)(0),               // 28: alonabot.v1.ChatType
-	(PayloadEncoding)(0),        // 29: alonabot.v1.PayloadEncoding
+	(RequestPermission)(0),      // 6: alonabot.v1.RequestPermission
+	(*Register)(nil),            // 7: alonabot.v1.Register
+	(*ConfigCorrection)(nil),    // 8: alonabot.v1.ConfigCorrection
+	(*MigrationState)(nil),      // 9: alonabot.v1.MigrationState
+	(*RouteDescriptor)(nil),     // 10: alonabot.v1.RouteDescriptor
+	(*RuleDescriptor)(nil),      // 11: alonabot.v1.RuleDescriptor
+	(*CommandSpec)(nil),         // 12: alonabot.v1.CommandSpec
+	(*CommandAlias)(nil),        // 13: alonabot.v1.CommandAlias
+	(*CommandParam)(nil),        // 14: alonabot.v1.CommandParam
+	(*EventSpec)(nil),           // 15: alonabot.v1.EventSpec
+	(*MessageFilter)(nil),       // 16: alonabot.v1.MessageFilter
+	(*HookSpec)(nil),            // 17: alonabot.v1.HookSpec
+	(*Permission)(nil),          // 18: alonabot.v1.Permission
+	(*PermissionGroup)(nil),     // 19: alonabot.v1.PermissionGroup
+	(*CallerPermission)(nil),    // 20: alonabot.v1.CallerPermission
+	(*ServiceSpec)(nil),         // 21: alonabot.v1.ServiceSpec
+	(*ScheduleSpec)(nil),        // 22: alonabot.v1.ScheduleSpec
+	(*HttpRouteSpec)(nil),       // 23: alonabot.v1.HttpRouteSpec
+	(*BusSubscriptionSpec)(nil), // 24: alonabot.v1.BusSubscriptionSpec
+	(*TaskSpec)(nil),            // 25: alonabot.v1.TaskSpec
+	(*HttpListener)(nil),        // 26: alonabot.v1.HttpListener
+	(*AdapterDescriptor)(nil),   // 27: alonabot.v1.AdapterDescriptor
+	(MigrationMode)(0),          // 28: alonabot.v1.MigrationMode
+	(*ToolSpec)(nil),            // 29: alonabot.v1.ToolSpec
+	(ChatType)(0),               // 30: alonabot.v1.ChatType
+	(PayloadEncoding)(0),        // 31: alonabot.v1.PayloadEncoding
 }
 var file_alonabot_v1_route_proto_depIdxs = []int32{
-	11, // 0: alonabot.v1.Register.routes:type_name -> alonabot.v1.RouteDescriptor
-	24, // 1: alonabot.v1.Register.http_listener:type_name -> alonabot.v1.HttpListener
-	10, // 2: alonabot.v1.Register.migration:type_name -> alonabot.v1.MigrationState
-	25, // 3: alonabot.v1.Register.adapter:type_name -> alonabot.v1.AdapterDescriptor
-	9,  // 4: alonabot.v1.Register.config_corrections:type_name -> alonabot.v1.ConfigCorrection
-	26, // 5: alonabot.v1.MigrationState.mode:type_name -> alonabot.v1.MigrationMode
+	10, // 0: alonabot.v1.Register.routes:type_name -> alonabot.v1.RouteDescriptor
+	26, // 1: alonabot.v1.Register.http_listener:type_name -> alonabot.v1.HttpListener
+	9,  // 2: alonabot.v1.Register.migration:type_name -> alonabot.v1.MigrationState
+	27, // 3: alonabot.v1.Register.adapter:type_name -> alonabot.v1.AdapterDescriptor
+	8,  // 4: alonabot.v1.Register.config_corrections:type_name -> alonabot.v1.ConfigCorrection
+	28, // 5: alonabot.v1.MigrationState.mode:type_name -> alonabot.v1.MigrationMode
 	0,  // 6: alonabot.v1.RouteDescriptor.kind:type_name -> alonabot.v1.RouteKind
-	13, // 7: alonabot.v1.RouteDescriptor.command:type_name -> alonabot.v1.CommandSpec
-	16, // 8: alonabot.v1.RouteDescriptor.event:type_name -> alonabot.v1.EventSpec
-	18, // 9: alonabot.v1.RouteDescriptor.hook:type_name -> alonabot.v1.HookSpec
-	19, // 10: alonabot.v1.RouteDescriptor.service:type_name -> alonabot.v1.ServiceSpec
-	20, // 11: alonabot.v1.RouteDescriptor.schedule:type_name -> alonabot.v1.ScheduleSpec
-	21, // 12: alonabot.v1.RouteDescriptor.http:type_name -> alonabot.v1.HttpRouteSpec
-	22, // 13: alonabot.v1.RouteDescriptor.bus_subscription:type_name -> alonabot.v1.BusSubscriptionSpec
-	23, // 14: alonabot.v1.RouteDescriptor.task:type_name -> alonabot.v1.TaskSpec
-	27, // 15: alonabot.v1.RouteDescriptor.tool:type_name -> alonabot.v1.ToolSpec
-	2,  // 16: alonabot.v1.CommandSpec.match:type_name -> alonabot.v1.CommandMatch
-	14, // 17: alonabot.v1.CommandSpec.aliases:type_name -> alonabot.v1.CommandAlias
-	15, // 18: alonabot.v1.CommandSpec.params:type_name -> alonabot.v1.CommandParam
-	1,  // 19: alonabot.v1.CommandSpec.handler_mode:type_name -> alonabot.v1.HandlerMode
-	12, // 20: alonabot.v1.CommandSpec.rule:type_name -> alonabot.v1.RuleDescriptor
-	3,  // 21: alonabot.v1.CommandSpec.usage_mode:type_name -> alonabot.v1.UsageMode
-	4,  // 22: alonabot.v1.CommandParam.type:type_name -> alonabot.v1.ParamType
-	1,  // 23: alonabot.v1.EventSpec.handler_mode:type_name -> alonabot.v1.HandlerMode
-	12, // 24: alonabot.v1.EventSpec.rule:type_name -> alonabot.v1.RuleDescriptor
-	17, // 25: alonabot.v1.EventSpec.message_filter:type_name -> alonabot.v1.MessageFilter
-	28, // 26: alonabot.v1.MessageFilter.chat_types:type_name -> alonabot.v1.ChatType
-	5,  // 27: alonabot.v1.HookSpec.phase:type_name -> alonabot.v1.HookPhase
-	6,  // 28: alonabot.v1.ServiceSpec.access:type_name -> alonabot.v1.ServiceAccess
-	29, // 29: alonabot.v1.ServiceSpec.encoding:type_name -> alonabot.v1.PayloadEncoding
-	7,  // 30: alonabot.v1.HttpRouteSpec.auth_mode:type_name -> alonabot.v1.HttpAuthMode
-	31, // [31:31] is the sub-list for method output_type
-	31, // [31:31] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	12, // 7: alonabot.v1.RouteDescriptor.command:type_name -> alonabot.v1.CommandSpec
+	15, // 8: alonabot.v1.RouteDescriptor.event:type_name -> alonabot.v1.EventSpec
+	17, // 9: alonabot.v1.RouteDescriptor.hook:type_name -> alonabot.v1.HookSpec
+	21, // 10: alonabot.v1.RouteDescriptor.service:type_name -> alonabot.v1.ServiceSpec
+	22, // 11: alonabot.v1.RouteDescriptor.schedule:type_name -> alonabot.v1.ScheduleSpec
+	23, // 12: alonabot.v1.RouteDescriptor.http:type_name -> alonabot.v1.HttpRouteSpec
+	24, // 13: alonabot.v1.RouteDescriptor.bus_subscription:type_name -> alonabot.v1.BusSubscriptionSpec
+	25, // 14: alonabot.v1.RouteDescriptor.task:type_name -> alonabot.v1.TaskSpec
+	29, // 15: alonabot.v1.RouteDescriptor.tool:type_name -> alonabot.v1.ToolSpec
+	18, // 16: alonabot.v1.RouteDescriptor.permission:type_name -> alonabot.v1.Permission
+	2,  // 17: alonabot.v1.CommandSpec.match:type_name -> alonabot.v1.CommandMatch
+	13, // 18: alonabot.v1.CommandSpec.aliases:type_name -> alonabot.v1.CommandAlias
+	14, // 19: alonabot.v1.CommandSpec.params:type_name -> alonabot.v1.CommandParam
+	1,  // 20: alonabot.v1.CommandSpec.handler_mode:type_name -> alonabot.v1.HandlerMode
+	11, // 21: alonabot.v1.CommandSpec.rule:type_name -> alonabot.v1.RuleDescriptor
+	3,  // 22: alonabot.v1.CommandSpec.usage_mode:type_name -> alonabot.v1.UsageMode
+	4,  // 23: alonabot.v1.CommandParam.type:type_name -> alonabot.v1.ParamType
+	1,  // 24: alonabot.v1.EventSpec.handler_mode:type_name -> alonabot.v1.HandlerMode
+	11, // 25: alonabot.v1.EventSpec.rule:type_name -> alonabot.v1.RuleDescriptor
+	16, // 26: alonabot.v1.EventSpec.message_filter:type_name -> alonabot.v1.MessageFilter
+	30, // 27: alonabot.v1.MessageFilter.chat_types:type_name -> alonabot.v1.ChatType
+	5,  // 28: alonabot.v1.HookSpec.phase:type_name -> alonabot.v1.HookPhase
+	20, // 29: alonabot.v1.Permission.caller:type_name -> alonabot.v1.CallerPermission
+	6,  // 30: alonabot.v1.Permission.request:type_name -> alonabot.v1.RequestPermission
+	19, // 31: alonabot.v1.Permission.all:type_name -> alonabot.v1.PermissionGroup
+	19, // 32: alonabot.v1.Permission.any:type_name -> alonabot.v1.PermissionGroup
+	18, // 33: alonabot.v1.PermissionGroup.children:type_name -> alonabot.v1.Permission
+	31, // 34: alonabot.v1.ServiceSpec.encoding:type_name -> alonabot.v1.PayloadEncoding
+	35, // [35:35] is the sub-list for method output_type
+	35, // [35:35] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_route_proto_init() }
@@ -2323,7 +2479,20 @@ func file_alonabot_v1_route_proto_init() {
 	}
 	file_alonabot_v1_route_proto_msgTypes[5].OneofWrappers = []any{}
 	file_alonabot_v1_route_proto_msgTypes[7].OneofWrappers = []any{}
-	file_alonabot_v1_route_proto_msgTypes[12].OneofWrappers = []any{
+	file_alonabot_v1_route_proto_msgTypes[11].OneofWrappers = []any{
+		(*Permission_Anyone)(nil),
+		(*Permission_User)(nil),
+		(*Permission_Caller)(nil),
+		(*Permission_Request)(nil),
+		(*Permission_All)(nil),
+		(*Permission_Any)(nil),
+	}
+	file_alonabot_v1_route_proto_msgTypes[13].OneofWrappers = []any{
+		(*CallerPermission_Self)(nil),
+		(*CallerPermission_Any)(nil),
+		(*CallerPermission_Id)(nil),
+	}
+	file_alonabot_v1_route_proto_msgTypes[15].OneofWrappers = []any{
 		(*ScheduleSpec_Cron)(nil),
 		(*ScheduleSpec_IntervalMs)(nil),
 	}
@@ -2332,8 +2501,8 @@ func file_alonabot_v1_route_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_route_proto_rawDesc), len(file_alonabot_v1_route_proto_rawDesc)),
-			NumEnums:      8,
-			NumMessages:   16,
+			NumEnums:      7,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

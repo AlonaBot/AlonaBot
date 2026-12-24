@@ -22,6 +22,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -149,6 +150,7 @@ type scan struct {
 	adapterProject            bool
 	requireAdapterConstructor bool
 	projectManifest           []byte
+	pageRoot                  fs.FS
 	instanceJSON              []byte
 	paramNames                map[string][]string
 	serviceSchemas            map[string][]byte
@@ -297,7 +299,7 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 			entry = "main"
 		}
 		s.result.Binding = &componentresources.Binding{Entry: entry, Resources: componentresources.Resources{
-			Manifest: s.projectManifest, ConfigSchema: s.result.ConfigSchema, AdapterConfigSchema: s.instanceJSON,
+			Manifest: s.projectManifest, PageRoot: s.pageRoot, ConfigSchema: s.result.ConfigSchema, AdapterConfigSchema: s.instanceJSON,
 			ServiceSchemas: s.serviceSchemas, I18n: s.i18nFiles, ParamNames: s.paramNames,
 		}}
 	}

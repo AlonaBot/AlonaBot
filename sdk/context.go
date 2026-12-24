@@ -9,6 +9,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	"github.com/AlonaBot/AlonaBot/sdk/platform"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
@@ -109,17 +110,11 @@ type serviceView struct {
 type RPCContext struct{ serviceView }
 
 // AgentHookContext exposes the caller and inherited chat identity to Agent
-// hooks, goal checkers and observers.
+// hooks and observers.
 type AgentHookContext struct{ serviceView }
 
-// AvailabilityContext exposes caller and session identity when Core lists
-// commands and rechecks availability before dispatch. Checks should be read-only.
-type AvailabilityContext struct{ serviceView }
-
-// VisibilityContext exposes the current caller and session identity when Core
-// lists tools to decide whether the model should see a full definition up front.
-// Checks should be read-only.
-type VisibilityContext struct{ serviceView }
+// CheckContext exposes caller and session identity for read-only command availability and tool visibility checks.
+type CheckContext struct{ serviceView }
 
 // ToolContext exposes caller identity and any inherited chat during a tool callback.
 type ToolContext struct{ conversationContext }
@@ -136,11 +131,8 @@ type PreEventContext struct {
 	incomingMessage
 }
 
-// BeforeSendContext exposes the outbound call's identity and any message reference being edited.
-type BeforeSendContext struct{ outboundContext }
-
-// AfterSendContext exposes the completed outbound call's identity and any message reference edited.
-type AfterSendContext struct{ outboundContext }
+// SendContext exposes the outbound call's identity and any message reference being edited.
+type SendContext struct{ outboundContext }
 
 // ContinuationContext exposes replies and the event in a continuation, which may wait for another message.
 // A continuation started by [RPCContext.Continue] has no event, so Event returns nil.
@@ -158,16 +150,14 @@ var (
 	_ context.Context = (*AccountContext)(nil)
 	_ context.Context = (*AccountPreEventContext)(nil)
 	_ context.Context = (*RuleContext)(nil)
-	_ context.Context = (*AvailabilityContext)(nil)
-	_ context.Context = (*VisibilityContext)(nil)
+	_ context.Context = (*CheckContext)(nil)
 	_ context.Context = (*RPCContext)(nil)
 	_ context.Context = (*AgentHookContext)(nil)
 	_ context.Context = (*ToolContext)(nil)
 	_ context.Context = (*TaskContext)(nil)
 	_ context.Context = (*SubscriptionContext)(nil)
 	_ context.Context = (*PreEventContext)(nil)
-	_ context.Context = (*BeforeSendContext)(nil)
-	_ context.Context = (*AfterSendContext)(nil)
+	_ context.Context = (*SendContext)(nil)
 	_ context.Context = (*ContinuationContext)(nil)
 )
 
@@ -380,14 +370,14 @@ func (c conversationContext) Stream(next func(context.Context) (string, error)) 
 	return c.call.Stream(next)
 }
 
-// GetMessageFormats queries the formats the target chat can receive.
+// MessageFormats queries the formats the target chat can receive.
 //
-//	description, err := c.GetMessageFormats(c.Session())
+//	description, err := c.MessageFormats(c.Session())
 //
 // Pass a chat SID. The result includes platform extensions and combination
 // rules. The query uses the current call's permissions and returns
 // [errcode.InvalidArgument] for an invalid SID.
-func (c conversationContext) GetMessageFormats(sid string) (*message.OutboundDescription, error) {
+func (c conversationContext) MessageFormats(sid string) (*message.OutboundDescription, error) {
 	return c.call.getMessageFormats(sid)
 }
 
@@ -398,7 +388,7 @@ func (c conversationContext) GetMessageFormats(sid string) (*message.OutboundDes
 // Use the client within this callback. An absent adapter, instance or account
 // ID returns [errcode.NoDefaultTarget]. An expired handler returns
 // [errcode.FailedPrecondition].
-func (c conversationContext) Adapter() (*AdapterClient, error) { return c.call.Adapter() }
+func (c conversationContext) Adapter() (*platform.Client, error) { return c.call.Adapter() }
 
 // User returns the trusted user ID, or an empty string when the call has no actor.
 //
@@ -436,7 +426,7 @@ func (c sessionView) IsPrivate() bool { return c.source.IsPrivate() }
 //	group := c.IsGroup()
 func (c sessionView) IsGroup() bool { return c.source.IsGroup() }
 
-// Has reports whether the trusted actor has any permission in p.
+// Has reports whether the trusted actor satisfies the entire permission condition p.
 //
 // Use an actor permission to control which help text to show.
 //

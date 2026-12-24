@@ -8,6 +8,8 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | 模块（路径） | 负责 | 不负责 |
 | --- | --- | --- |
 | `contracts/` | `.proto` 源（`proto/`）与生成类型（`pb/alonabotv1`）、manifest/release/消息结构校验、原生消息资源模型与编解码（`message`）、定义 Schema 校验与资源定位（`validate`）、调度触发计算（`schedule`）、通用 Markdown 解析（`markdown`，Goldmark）、兼容 fixture；生成工具 `contracts/internal/protocgen`（只由 go:generate 运行） | 任何运行时 I/O、会话状态、平台/GORM 依赖 |
+| `internal/core/permission/` | 按可信身份求值，返回通过、拒绝或等待 HTTP 回调 | 执行组件回调 |
+| `sdk/internal/expr/` | 构造权限树，求值用户条件和 HTTP 回调 | 认证管理会话 |
 | `internal/wire/` | 帧编解码、TCP/stdio 传输、Session 调用表、准入预算、优先通道、取消，以及 Adapter 交付的标准事件类型与载荷匹配 | 业务路由、权限、插件生命周期决策 |
 | `internal/tune/` | 调优参数表：名称、缺省值、单位、约束与 `--args` 解析 | 参数的业务含义（由使用方实现） |
 | `internal/clock/` | Scheduler 与 continuation 共用的真实时钟、手动时钟及当前时间/定时器/取消语义 | 协议帧的真实绝对期限、其他 Core 子系统的时间 |
@@ -16,7 +18,7 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/logscope/` | 保存当前 goroutine 的日志上下文，嵌套登记结束后恢复外层，共用已绑定调用的日志标记 | 组件身份、调用编号和日志出口由调用方提供 |
 | `internal/pluginkit/` | 只读资源检查、构建、组件归档打包；通过临时模块视图选择 SDK 并链接内部资源 | 开发运行编排（归 `internal/development`）、安装与预检（归 `internal/core/packages`） |
 | `sdk/internal/registry/` | SDK 运行时登记与状态：按上下文选择组件或独立进程默认 Session，持有激活信息、父调用、日志绑定、翻译目录和 Profile 快照读取入口，执行协议调用与能力检查；准备配置并提供配置视图；共享注册状态、HTTP 路由、Adapter 分派、RPC 流关联和固定服务客户端 | 连接与回调的生命周期、Session 的发布与撤销时机（归根 SDK）；公开 API（归各分类包） |
-| `sdk/`（含 `sdk/message`、`sdk/sqlitedb`、`sdk/gormdb`、`sdk/llm`、`sdk/agent` 等子包） | 组件侧 API：根包只放插件对象、按回调分类的 Context/Send、注册 builder、生命周期 Hook 与运行入口，动态任务、类型化 RPC、Event Bus、按钮、媒体、会话历史、工具、平台动作、选项来源、命令目录、包管理与 HTTP 路由按类别放在 `sdk/task`、`sdk/rpc`、`sdk/pubsub`、`sdk/button`、`sdk/media`、`sdk/conversation`、`sdk/tool`、`sdk/action`、`sdk/options`、`sdk/command`、`sdk/packages`、`sdk/web`，Rule、工具可见性判断、权限、事件声明、独立消息操作、翻译、组件目录与 Profile 覆盖分别归 `sdk/rule`、`sdk/visible`、`sdk/permission`、`sdk/event`、`sdk/send`、`sdk/i18n`、`sdk/component`、`sdk/config`；根包负责 Session 生命周期和 runtime.lock；公开消息与事件 API 使用 `sdk/message` 的消息、事件、`SendResult` 与媒体类型，会话字符串、消息句柄与用户字符串是 string，由 `sdk/message` 的 `SID`/`ParseSID`、`Ref`/`ParseRef`、`UID`/`ParseUID` 拼接与拆分，错误使用 `sdk/errcode`；受管 SQLite 的 `database/sql` 与 GORM 两个按需入口；`sdk/llm` 提供 Generate/GenerateStream、Embed、Transcribe、Synthesize、Rerank 和 Decide，`sdk/agent` 提供 Run/RunStream，`sdk/agent/hook` 与 `sdk/agent/goal` 提供 Agent 钩子声明和持久目标契约 | Core 状态库、管理凭证、其他插件 |
+| `sdk/`（含 `sdk/message`、`sdk/sqlitedb`、`sdk/gormdb`、`sdk/ai`、`sdk/agent` 等子包） | 组件侧 API：根包只放插件对象、按回调分类的 Context/Send、注册 builder、生命周期 Hook 与运行入口，动态任务、类型化 RPC、Event Bus、按钮、媒体、会话历史、工具、平台动作、选项来源、命令目录、包管理与 HTTP 路由按类别放在 `sdk/task`、`sdk/rpc`、`sdk/pubsub`、`sdk/button`、`sdk/media`、`sdk/conversation`、`sdk/tool`、`sdk/action`、`sdk/options`、`sdk/command`、`sdk/packages`、`sdk/web`，Rule、工具可见性判断、权限、事件声明、独立消息操作、翻译、组件目录与 Profile 覆盖分别归 `sdk/rule`、`sdk/visible`、`sdk/permission`、`sdk/event`、`sdk/send`、`sdk/i18n`、`sdk/component`、`sdk/config`；根包负责 Session 生命周期和 runtime.lock；公开消息与事件 API 使用 `sdk/message` 的消息、事件、`SendResult` 与媒体类型，会话字符串、消息句柄与用户字符串是 string，由 `sdk/message` 的 `SID`/`ParseSID`、`Ref`/`ParseRef`、`UID`/`ParseUID` 拼接与拆分，错误使用 `sdk/errcode`；受管 SQLite 的 `database/sql` 与 GORM 两个按需入口；`sdk/ai` 的子包提供文本生成、向量、语音、重排与决策服务，`sdk/agent` 提供 Run/RunStream，`sdk/agent/turn` 管理主动对话，`sdk/command/menu` 管理平台菜单，`sdk/platform` 负责实例发现与调用，`sdk/adapter/format` 声明和编解码扩展格式 | Core 状态库、管理凭证、其他插件 |
 | `internal/core/` | 状态库与 core.lock、进程、RPC 编排、路由、权限、媒体、服务、调度、HTTP、配置、管理 | 平台协议细节（交 adapters）、插件进程内逻辑 |
 | `internal/core/tracing/`、`internal/core/logging/` | 执行入口登记所属 Core、调用和当前步骤，日志出口恢复关联并统一写入。步骤采集和日志持久化随文件开关启用 | 业务结果由入口从原始返回值读取，组件日志由 SDK 提供调用身份 |
 | `internal/core/diagnostics/` | 诊断数据收集、脱敏与 zip 写入，见[诊断包采集](observability.md#诊断包采集) | 认证、HTTP 响应与 CLI 输出替换（归各入口） |
@@ -32,7 +34,7 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/console/` | 终端 Adapter、终端识别和输入输出协调，CLI 与 `embedded.New().Run()` 共用 | 通用 Core 装配 |
 | `embedded/` | 库模式建造者及 Start、Run、Wait、Handler；从 development 取得 SDK 描述，交由 app 装配 Core | Core 装配和开发 CLI |
 | `sdk/adapter` | 冻结平台声明和发送分发；`NewBot` 在宿主进程中管理单个 Adapter 实例、游标文件、事件回调和 HTTP | Core 的插件、策略、媒体存储和命令路由 |
-| [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 官方 Agent 组件（`role: agent`）：对话循环、Provider、工具与 MCP、记忆、技能、定时任务与 `llm.generate`；只经 SDK 与 Core 通信，可被社区 Agent 替换 | Core 的工具策略、确认与会话存储（归 Core） |
+| [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 官方 Agent 组件（`role: agent`）：对话循环、Provider、工具与 MCP、记忆、技能、定时任务与 `ai.generate`；只经 SDK 与 Core 通信，可被社区 Agent 替换 | Core 的工具策略、确认与会话存储（归 Core） |
 | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) | 官方 Telegram Adapter 程序：接收、标准化、发送计划、能力与平台映射 | Core 策略、命令路由、游标持久化与按钮 token（归 Core） |
 | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) | 官方 OneBot 11 Adapter 程序：正向与反向（经 Core 统一端口）WebSocket 连接、接收、标准化、发送计划、能力与平台映射，以及本地模拟服务 | Core 策略、命令路由与按钮 token（归 Core） |
 | `plugintest/` | 插件测试套件：从 `plugintest.New(t)` 链式设置后调用 `Start()`，在 `go test` 中启动真实 Core、测试 Adapter 与被测插件，每个 Harness 在自身范围按入口复用扫描结果，将绑定和测试 Adapter 的显式资源交给本次 Core。配置多平台账号与操作结果，按 trace 归属并行事件和媒体取件记录；Connect 经 sdk/debug 连接运行中的 Core | Core 的检查与派发（照常由 Core 执行，不另建路径） |
@@ -42,6 +44,6 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | [alonabot-webui](https://github.com/AlonaBot/alonabot-webui) | 官方 WebUI 组件（`role: webui`，）：Vite + TypeScript + React 19 管理界面及 Go 后台进程；进程与同一份 `dist` 按平台同包发行 | Core 管理数据的所有权与写入规则（经 Admin API 操作） |
 | `Dockerfile`、`docker-compose.yml`、`deploy/` | 官方容器镜像、compose 整合包入口与 `install.sh` | Core 行为（镜像与脚本只安装发行归档的内容） |
 
-## Agent Hook 与 Goal
+## Agent Hook 与主动对话
 
-Agent Hook 和 Checker 由根 SDK 登记，`sdk/agent/hook` 与 `sdk/agent/goal` 保留阶段和服务声明。Goal 的记录与调度归 Agent；通用增量关联与身份校验归 Core 通信层，当前能力状态见 [Agent API](../../reference/agent/README.md)。
+根 SDK 登记 Agent 钩子，`sdk/agent/hook` 声明运行和模型请求阶段，`sdk/agent/hook/compact` 声明压缩阶段。`sdk/agent/turn` 提交和控制轮次，Agent 负责执行和投递；通用增量关联与身份校验归 Core 通信层，当前能力状态见 [Agent API](../../reference/agent/README.md)。

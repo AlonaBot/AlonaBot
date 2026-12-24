@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/options"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -55,7 +56,7 @@ func (s *SubPlugin) ConfigOptions(name string, fn func(context.Context, options.
 // registerConfigOptions adds a private service with fixed query and page schemas.
 func registerConfigOptions(scope *pluginScope, serviceName string, fn func(context.Context, options.Query) (options.Page, error)) {
 	scope.plugin.checkRegistration()
-	b := &serviceRegistration{Scope: scope, Name: serviceName, Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, Access: registry.AccessPrivate, Handles: 1}
+	b := &serviceRegistration{Scope: scope, Name: serviceName, Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, Permission: caller.Self, Handles: 1}
 	b.Prepare = func() (serviceRoute, error) {
 		if fn == nil {
 			return serviceRoute{}, fmt.Errorf("options handler is nil")

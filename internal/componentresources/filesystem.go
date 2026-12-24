@@ -10,6 +10,7 @@ import (
 
 // PrivateMetadata 保留工程清单原文、Adapter 的插件配置 Schema 和延后报告的读取错误。
 type PrivateMetadata struct {
+	pageRoot     fs.FS
 	project      []byte
 	pluginSchema []byte
 	readError    error
@@ -36,6 +37,9 @@ func MetadataFromFS(files fs.FS) (Metadata, PrivateMetadata) {
 			m := parsed.Manifest
 			metadata.ID, metadata.Name, metadata.Version = m.ID, m.Name, m.Version
 			hidden.project, role = raw, m.Role
+			if m.Pages != nil {
+				hidden.pageRoot = files
+			}
 		}
 	}
 	if err != nil {
@@ -73,6 +77,31 @@ func readOptional(files fs.FS, name string) ([]byte, error) {
 // WithPrivateMetadata 把当前公开声明与原始文件系统读取状态合并为完整的 Metadata。
 func WithPrivateMetadata(source interface{ privateMetadata() PrivateMetadata }, m Metadata) Metadata {
 	p := source.privateMetadata()
-	m.Project, m.PluginSchema, m.Err = p.project, p.pluginSchema, p.readError
+	m.Project, m.PluginSchema, m.Err, m.PageRoot = p.project, p.pluginSchema, p.readError, p.pageRoot
 	return m
+}
+
+// ErrStaticSymlink 表示资源路径中的任一级是符号链接。
+var ErrStaticSymlink = errors.New("static path is a symbolic link")
+
+// StaticStat 在打开文件前逐级拒绝链接，保留实际 I/O 错误供响应层记录。
+func StaticStat(fsys fs.FS, name string) (fs.FileInfo, error) {
+	if err := manifest.ValidateRelPath(name); err != nil {
+		return nil, err
+	}
+	var info fs.FileInfo
+	for i := 0; i <= len(name); i++ {
+		if i < len(name) && name[i] != '/' {
+			continue
+		}
+		var err error
+		info, err = fs.Lstat(fsys, name[:i])
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return nil, fmt.Errorf("%w: %q", ErrStaticSymlink, name[:i])
+		}
+	}
+	return info, nil
 }

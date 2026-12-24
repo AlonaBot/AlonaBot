@@ -3,29 +3,28 @@ package registry
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path"
-	"slices"
 	"strings"
 	"sync"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/expr"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/request"
 )
-
-// PageInstanceConfig identifies an adapter's account configuration page.
-const PageInstanceConfig = "instance_config"
 
 // PluginRegistrationClosed is the common panic message for registration after plugin startup.
 const PluginRegistrationClosed = "plugin registration is closed after Run starts"
 
-// HTTPRoute describes a handler at a path relative to the component URL prefix, with optional page metadata.
+// HTTPRoute describes a handler at a path relative to the component URL prefix.
 type HTTPRoute struct {
-	Method      string
-	Path        string
-	Handler     http.Handler
-	Auth        pb.HttpAuthMode // Registration uses Core Session authentication for the zero value.
-	PageTitle   string
-	PagePurpose string
+	Method     string
+	Path       string
+	Handler    http.Handler
+	Permission expr.HTTP
 }
 
 // HTTPOwner identifies the plugin, subplugin or adapter startup state that owns route registration.
@@ -70,7 +69,7 @@ func RegisterHTTP(owner HTTPOwner, method, path string) *HTTPRegistration {
 	defer s.mu.Unlock()
 	s.checkOpen()
 
-	pending := &HTTPRegistration{state: s, route: HTTPRoute{Method: method, Path: path}}
+	pending := &HTTPRegistration{state: s, route: HTTPRoute{Method: method, Path: path, Permission: expr.RequestTree(request.OwnPage)}}
 	s.pending = append(s.pending, pending)
 	return pending
 }
@@ -115,17 +114,14 @@ func CollectHTTP(owner HTTPOwner) ([]HTTPRoute, error) {
 	var routes []HTTPRoute
 	var errs []error
 	for _, pending := range s.pending {
-		// 1. Validate builder completion and apply the default authentication mode.
+		// 1. Validate builder completion before collecting routes.
 		route := pending.route
 		if pending.handles != 1 || pending.afterHandle {
 			errs = append(errs, fmt.Errorf("http route %s %q requires exactly one Handle as the last registration step", route.Method, route.Path))
 			continue
 		}
-		if route.Auth == pb.HttpAuthMode_HTTP_AUTH_MODE_UNSPECIFIED {
-			route.Auth = pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION
-		}
 
-		// 2. A route reserves its method, path and page purpose only after validation.
+		// 2. A route reserves its method and path only after validation.
 		if err := s.checkRoute(route, routes); err != nil {
 			errs = append(errs, fmt.Errorf("http route %s %q: %w", route.Method, route.Path, err))
 			continue
@@ -135,7 +131,7 @@ func CollectHTTP(owner HTTPOwner) ([]HTTPRoute, error) {
 	return routes, errors.Join(errs...)
 }
 
-// checkRoute validates a route's handler, authentication, page role and uniqueness. The caller holds mu.
+// checkRoute validates a route's handler, authentication and uniqueness. The caller holds mu.
 func (s *HTTPState) checkRoute(route HTTPRoute, routes []HTTPRoute) error {
 	// 1. Check the handler and public path using the caller's original method and path.
 	handlerFunc, isFunc := route.Handler.(http.HandlerFunc)
@@ -148,38 +144,9 @@ func (s *HTTPState) checkRoute(route HTTPRoute, routes []HTTPRoute) error {
 		return errors.New("path must start with / and be canonical")
 	}
 
-	// 2. Check authentication and page purpose against the component's role.
-	switch route.Auth {
-	case pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION:
-	case pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_STATE, pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_SIGNATURE, pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_NONCE:
-		if s.adapter {
-			return fmt.Errorf("invalid adapter authentication mode %d", route.Auth)
-		}
-	case pb.HttpAuthMode_HTTP_AUTH_MODE_PLATFORM_TOKEN:
-		if !s.adapter {
-			return errors.New("platform token authentication is only available to adapters")
-		}
-	case pb.HttpAuthMode_HTTP_AUTH_MODE_STATIC:
-		if route.Method != http.MethodGet && route.Method != http.MethodHead {
-			return errors.New("static routes only allow GET and HEAD")
-		}
-	default:
-		return fmt.Errorf("invalid authentication mode %d", route.Auth)
-	}
-	switch route.PagePurpose {
-	case "":
-	case PageInstanceConfig:
-		if !s.adapter {
-			return errors.New("instance_config pages require an adapter component")
-		}
-		if strings.TrimSpace(route.PageTitle) == "" || route.Method != http.MethodGet || route.Auth != pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION {
-			return errors.New("instance_config page requires a title, GET, and Core session authentication")
-		}
-		if slices.ContainsFunc(routes, func(existing HTTPRoute) bool { return existing.PagePurpose == PageInstanceConfig }) {
-			return errors.New("an adapter can declare only one instance_config page")
-		}
-	default:
-		return fmt.Errorf("unknown page purpose %q", route.PagePurpose)
+	// 2. Check the admission condition.
+	if err := validate.RoutePermission(&pb.RouteDescriptor{Kind: pb.RouteKind_ROUTE_KIND_HTTP, Permission: route.Permission.Descriptor()}); err != nil {
+		return err
 	}
 
 	// 3. Reject duplicate methods and paths within the component, including its subplugins.
@@ -225,4 +192,22 @@ func MatchHTTP(routes []HTTPRoute, method, path string) (*HTTPRoute, bool) {
 		}
 	}
 	return selected, pathExists
+}
+
+// Admit runs pending checks before exposing a grant to the handler.
+func (route HTTPRoute) Admit(w http.ResponseWriter, r *http.Request, webUI, own bool) bool {
+	decision, grant, err := route.Permission.Authorize(r, webUI, own)
+	if err != nil {
+		slog.Error("HTTP permission check failed", "error", err)
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return false
+	}
+	if !decision.Allowed {
+		http.Error(w, http.StatusText(decision.Status), decision.Status)
+		return false
+	}
+	if !grant {
+		r.Header.Del(wire.HeaderAdminGrant)
+	}
+	return true
 }

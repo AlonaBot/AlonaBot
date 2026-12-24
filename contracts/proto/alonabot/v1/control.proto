@@ -59,7 +59,7 @@ message Bootstrap {
   DatabaseDescriptor database_descriptor = 6;
   // 本 Session 的内部 HTTP 代理认证材料；仅在插件声明 HTTP 能力时设置。
   HttpProxyAuth http_proxy_auth = 7;
-  // 各阶段预算，由 Core 填写。
+  // Core 下发的配置、迁移和 OnStart 预算。
   PhaseLimits phase_limits = 8;
   // 准备阶段（配置、迁移、OnStart）的绝对截止，UTC 毫秒。
   int64 preparation_deadline_unix_ms = 9;
@@ -144,12 +144,12 @@ message DatabaseDescriptor {
   reserved "postgres";
   // 插件声明的迁移方式。
   MigrationMode migration_mode = 4;
-  // versioned 模式下已完成的迁移 ID（升序）。
-  repeated uint32 applied_migration_ids = 5;
+  reserved 5;
+  reserved "applied_migration_ids";
   // 本次激活的原因。
   ActivationReason activation_reason = 6;
-  // 仅当管理员对本次 Session/Generation/DB 显式给出维护许可时为 true。
-  bool manual_migration_approved = 7;
+  reserved 7;
+  reserved "manual_migration_approved";
 }
 // HttpProxyAuth 描述本 Session 独立的内部 HTTP 代理认证材料，不复用 Admin 凭证。
 message HttpProxyAuth {
@@ -157,20 +157,20 @@ message HttpProxyAuth {
   bytes token = 1;
 }
 
-// PhaseLimits 描述启动与停止阶段的预算（毫秒）。
+// PhaseLimits 描述配置、迁移和 OnStart 的预算（毫秒）。
 message PhaseLimits {
-  // 握手预算。
-  uint32 handshake_ms = 1;
+  reserved 1;
+  reserved "handshake_ms";
   // 配置转换与校验预算。
   uint32 config_ms = 2;
   // 数据库迁移预算，独立于普通业务期限。
   uint32 migration_ms = 3;
   // OnStart 预算。
   uint32 on_start_ms = 4;
-  // OnReady 预算。
-  uint32 on_ready_ms = 5;
-  // 一次停用的总预算。
-  uint32 stop_total_ms = 6;
+  reserved 5;
+  reserved "on_ready_ms";
+  reserved 6;
+  reserved "stop_total_ms";
 }
 
 // HttpListener 描述 SDK 已实际绑定的 loopback Listener；只接受 127.0.0.1 或 ::1 与非零端口。
@@ -181,20 +181,20 @@ message HttpListener {
   uint32 port = 2;
 }
 
-// Prepared 承载 PREPARED（Core→Plugin）的载荷。digest 由 Core 对持久化快照计算，SDK 只作不透明确认值。
+// Prepared 是 Core 接受注册后发给插件的空确认消息。
 message Prepared {
-  // 按顺序拼接各 RouteDescriptor 确定性编码后的 SHA256。
-  bytes route_descriptor_hash = 1;
-  // 候选配置快照的 SHA256。
-  bytes candidate_config_digest = 2;
+  reserved 1;
+  reserved "route_descriptor_hash";
+  reserved 2;
+  reserved "candidate_config_digest";
 }
 
 // Activate 承载 ACTIVATE（Core→Plugin）的载荷，在 Core 状态库提交唯一 ActiveGeneration 之后发送。
 message Activate {
   // 已提交的代次 ID。
   string generation_id = 1;
-  // 代次、注册描述与候选配置的绑定摘要，SDK 只作不透明确认值。
-  bytes commit_marker = 2;
+  reserved 2;
+  reserved "commit_marker";
   // OnReady 的绝对截止，UTC 毫秒。
   int64 on_ready_deadline_unix_ms = 3;
 }

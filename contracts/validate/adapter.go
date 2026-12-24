@@ -23,7 +23,7 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 	if descriptor == nil || descriptor.GetAdapterId() != adapterID {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter descriptor does not match installation")
 	}
-	if r.GetMigration().GetMode() != pb.MigrationMode_MIGRATION_MODE_NONE || len(r.GetMigration().GetCompletedMigrationIds()) != 0 || r.GetMigration().GetSelfMigrateCompleted() {
+	if r.GetMigration().GetMode() != pb.MigrationMode_MIGRATION_MODE_NONE {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter registration contains migration")
 	}
 	for _, route := range r.GetRoutes() {
@@ -182,11 +182,12 @@ func AdapterPermissions(descriptor *pb.AdapterDescriptor) error {
 	implies := make(map[string][]string)
 	for _, permission := range descriptor.GetPermissions() {
 		for _, implied := range permission.GetImplies() {
-			if implied == permission.GetName() || (implied != "chat_admin" && !permissions[implied]) {
+			builtin := implied == "user" || implied == "admin" || implied == "chat_admin"
+			if implied == permission.GetName() || (!builtin && !permissions[implied]) {
 				failures = append(failures, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter permission %q implies invalid permission %q", permission.GetName(), implied))
 				continue
 			}
-			if implied != "chat_admin" {
+			if !builtin {
 				implies[permission.GetName()] = append(implies[permission.GetName()], implied)
 			}
 		}

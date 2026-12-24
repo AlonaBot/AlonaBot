@@ -166,7 +166,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 			return result, err
 		}
 	}
-	result, err = s.describe(ctx, m.ID)
+	result, err = s.describe(ctx, m.ID, pageRequest{})
 	result.Affected = confirmation
 	result.Warnings = staged.Warnings
 	return result, err

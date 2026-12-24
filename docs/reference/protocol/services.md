@@ -56,6 +56,10 @@ rpc.Discover(ctx, rpc.Filter{InputSchemaID: inputID})
 
 `Descriptor` 返回 Target、PluginID、RouteID、Priority、Encoding、InputSchemaID/Version、OutputSchemaID/Version、DeltaSchemaID/Version、Reentrant 与 Optional。delta Schema 为空表示普通服务。
 
+`RouteDescriptor.permission` 用 `anyone`、`user`、`caller`、`request` 叶子和 `all`、`any` 分组表达条件。注册和休眠恢复均拒绝缺失的必填条件、未知字段或节点、空组、空名称及错误维度。RPC 和工具的每条成功路径都须检查调用方。`all` 至少一个子项覆盖调用方，`any` 每个子项都要覆盖。
+
+Core 与服务提供方自身满足调用方叶子。发现服务和列出工具时，具名用户条件视为可能满足。实际调用按可信父调用提供的用户权限检查全部条件，缺少可信用户时所有具名用户条件均为假。
+
 发现结果限定为当前调用身份可访问的有效服务，并覆盖可被按需唤醒的注册快照；排除停用或未安装插件，发现过程不唤醒插件。结果按 `(priority, plugin_id, route_id)` 排序。
 
 调用方应按已知输入与输出 Schema 选择服务，并用匹配该服务契约的 `rpc.JSON` 或 `rpc.Proto` 声明调用。
@@ -74,7 +78,7 @@ RPCContext.Reentrant() bool
 - 服务显式声明可重入。
 - 重入调用继续检查直接调用方、权限、调用深度、期限和有效 Session。
 - 普通服务保留原有调用环检查。
-- allowlist 支持已有角色别名 `@agent`，由 Core 按当前安装身份解析。
+- `caller.ID` 支持角色别名 `@agent`，由 Core 按当前安装身份解析。
 - `c.Reentrant()` 在本次调用的祖先插件链已包含接收方自身 ID 时返回 true。
 - `Optional()` 声明允许调用方在调用级错误时跳过本服务，缺省为 required；`Descriptor.Optional` 返回该声明。Core 只保存和回传 optional，跳过策略由调用方执行。
 
@@ -92,7 +96,7 @@ RPCContext.Continue(func(*ContinuationContext) error) error
 - 定时任务等没有真实入站事件的调用，`actor` 与 `default_target` 为空，延续照常登记。工具仍按访问策略、Actor 权限与确认条件检查，需要用户权限或交互确认的工具会被拒绝；回调不能回复默认会话，也不能 `Wait`。
 - 延续与事件 Handler 的延续共用 `CONTINUATION_MAX` 名额与 `CONTINUATION_TIMEOUT` 期限，延续内不能再次请求延续。
 - Core 在登记响应 `ContinuationStartResponse.timeout_ms` 中返回取整毫秒的 `CONTINUATION_TIMEOUT`。原 Handler 期限加上这段时长是两端共用的保留截止时刻：Core 的延续执行期限不晚于该时刻；重发因预算不足等原因没有送达时，SDK 过了该时刻就丢弃登记的回调，Session 结束时也一并清空。事件与服务延续相同。
-- 同步 RPC 仍把结果交给调用方，由调用方发送受理回执。约定异步交付的服务（例如 `agent.RunTurn`）可以由延续发送最终消息；双方需约定谁发送最终消息，避免重复回复。
+- 同步 RPC 仍把结果交给调用方，由调用方发送受理回执。约定异步交付的服务（例如 `turn.Run`）可以由延续发送最终消息；双方需约定谁发送最终消息，避免重复回复。
 
 ## 通用流式服务
 
@@ -124,11 +128,11 @@ func(c *sdk.RPCContext, in In, emit func(Delta) error) (Out, error)
 
 ## 能力协商与调用错误
 
-Core 广告服务发现、角色别名授权、重入和流式传输四项 capability：能力名 `service_discover`、`service_role_access`、`service_reentrant`、`service_stream` 的版本均为 1，使用 HELLO/HELLO_ACK 的 supported/required/intersection 精确协商。Core 与 SDK 均广告支持，Core 按调用方认证 Session 的实际交集检查发现与流式请求。SDK 在登记和调用时协商所需的访问与重入能力。
+Core 广告服务发现、重入和流式传输三项 capability：能力名 `service_discover`、`service_reentrant`、`service_stream` 的版本均为 1，使用 HELLO/HELLO_ACK 的 supported/required/intersection 精确协商。Core 与 SDK 均广告支持，Core 按调用方认证 Session 的实际交集检查发现与流式请求。SDK 在登记和调用时协商所需的发现、重入和流式能力。
 
-流式调用和发现缺能力返回 `Unsupported`；声明角色授权、重入或流式服务的插件在激活前同样明确返回 `Unsupported`。
+流式调用和发现缺能力返回 `Unsupported`；声明重入或流式服务的插件在激活前同样明确返回 `Unsupported`。
 
-普通 `agent.run` 与 Goal 调用沿用真实服务查找的错误，服务缺失为 `NotFound`；当前 Agent 角色不可用时保留原有 `Unavailable`。完整 `llm.Generate` 复用已存在的生成服务。
+`agent.run` 与 `agent.turn.*` 调用沿用真实服务查找的错误，服务缺失为 `NotFound`；当前 Agent 角色不可用时保留原有 `Unavailable`。完整 `llm.Generate` 调用 `@agent/ai.generate`。
 
 ## 协议字段
 

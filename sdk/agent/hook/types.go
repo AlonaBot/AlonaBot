@@ -22,15 +22,15 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 )
 
 // Meta links a hook input to its run and request. RunID is empty for standalone generation and manual compaction. Iteration starts at 1 in a run.
 type Meta struct {
-	RunID      string `json:"run_id"`
-	RequestID  string `json:"request_id"`
-	Iteration  int    `json:"iteration"`
-	GoalID     string `json:"goal_id"`
+	RunID     string `json:"run_id"`
+	RequestID string `json:"request_id"`
+	Iteration int    `json:"iteration"`
+
 	Session    string `json:"session,omitempty"`     // Chat SID, present for conversation turns and scheduled jobs.
 	HistoryKey string `json:"history_key,omitempty"` // Agent history key, present for conversation turns.
 	Persona    string `json:"persona,omitempty"`     // Persona name, empty for the built-in prompt.
@@ -144,10 +144,21 @@ type RunInput struct {
 	Inputs     []TurnInput       `json:"inputs,omitempty"` // In arrival order, empty for a run without user input.
 }
 
+// RunRequestPatch replaces only the supplied fields before the tool loop starts.
+// Nil fields preserve the original request. An empty tool selection disables tools.
+type RunRequestPatch struct {
+	Messages        *[]llm.Message       `json:"messages,omitempty"`
+	System          *string              `json:"system,omitempty"`
+	Model           *string              `json:"model,omitempty"`
+	MaxOutputTokens *int                 `json:"max_output_tokens,omitempty"`
+	Fallback        *bool                `json:"fallback,omitempty"`
+	Tools           *agent.ToolSelection `json:"tools,omitempty"`
+}
+
 // RunPatch leaves pointer fields unchanged when nil. A non-nil pointer can replace a value with its zero value.
 type RunPatch struct {
 	Skip       bool              `json:"skip,omitempty"` // End a conversation turn silently before model execution.
-	Request    *agent.RunRequest `json:"request,omitempty"`
+	Request    *RunRequestPatch  `json:"request,omitempty"`
 	Injections []InjectionChange `json:"injections"`
 }
 
@@ -193,69 +204,7 @@ type RequestPatch struct {
 	Injections      []InjectionChange `json:"injections"`
 }
 
-// ResponseInput supplies the model response in non-streaming mode.
-type ResponseInput struct {
-	Meta     Meta         `json:"meta"`
-	Response llm.Response `json:"response"`
-}
-
-// ResponsePatch replaces response text and preserves the model and usage metadata.
-type ResponsePatch struct {
-	Text *string `json:"text,omitempty"`
-}
-
-// StreamPhase identifies a stage of streaming text transformation.
-type StreamPhase string
-
-const (
-	// Start initializes state for this hook and request.
-	Start StreamPhase = "start"
-	// Delta presents a text chunk before delivery.
-	Delta StreamPhase = "delta"
-	// End lets the hook flush any remaining text.
-	End StreamPhase = "end"
-	// Abort lets the hook release state after a failed request.
-	Abort StreamPhase = "abort"
-)
-
-// StreamInput supplies text and state scoped to this hook and RequestID. Abort carries Failure.
-type StreamInput struct {
-	Meta    Meta            `json:"meta"`
-	Phase   StreamPhase     `json:"phase"`
-	Text    string          `json:"text"`
-	State   json.RawMessage `json:"state"`
-	Failure *agent.Failure  `json:"failure,omitempty"`
-}
-
-// StreamPatch supplies zero or more output chunks. Nil State clears saved state.
-type StreamPatch struct {
-	Texts []string        `json:"texts"`
-	State json.RawMessage `json:"state"`
-}
-
-// ToolCallInput supplies the complete tool call before execution.
-type ToolCallInput struct {
-	Meta Meta           `json:"meta"`
-	Call agent.ToolCall `json:"call"`
-}
-
-// ToolCallPatch replaces arguments only. The Agent checks the final arguments against the schema and policy.
-type ToolCallPatch struct {
-	Arguments *json.RawMessage `json:"arguments,omitempty"`
-}
-
-// ToolResultInput supplies the execution result and text visible to the model.
-type ToolResultInput struct {
-	Meta   Meta             `json:"meta"`
-	Result agent.ToolResult `json:"result"`
-}
-
-// ToolResultPatch replaces only the text shown to the model.
-type ToolResultPatch struct {
-	Text *string `json:"text,omitempty"`
-}
-
-// ResponseOutcome holds the rewritten response, including partial output and an error if present.
+// ResponseOutcome holds the model response, including partial output and an error if present.
 type ResponseOutcome struct {
 	Meta     Meta           `json:"meta"`
 	Response llm.Response   `json:"response"`

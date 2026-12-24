@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/expr"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
-	"github.com/AlonaBot/AlonaBot/sdk/permission"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/AlonaBot/AlonaBot/sdk/tool"
 )
 
@@ -19,7 +19,7 @@ import (
 //
 // Expose your read-only lookup as a tool.
 //
-//	p.Tool("lookup_ticket").Description("Look up a support ticket").
+//	p.Tool("lookup_ticket").Permission(caller.Any).Description("Look up a support ticket").
 //		Effect(tool.ReadOnly).Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
@@ -27,8 +27,7 @@ import (
 // Declare a write tool that asks for confirmation and accepts calls from one other plugin.
 //
 //	p.Tool("close_ticket").Description("Close a support ticket").Effect(tool.Write).
-//		DefaultPolicy(tool.DefaultConfirm).Permission(permission.ChatAdmin).
-//		Access(tool.AccessAllowlist, "support-ui").Handle(func(c *sdk.ToolContext, req TicketQuery) (TicketStatus, error) {
+//		DefaultPolicy(tool.DefaultConfirm).Permission(caller.ID("support-ui").And(permission.ChatAdmin)).Handle(func(c *sdk.ToolContext, req TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
 //
@@ -55,7 +54,7 @@ func (p *Plugin) Tool(name string) *toolBuilder {
 
 // Tool starts registering an AI tool with the subplugin's configuration scope.
 //
-//	sub.Tool("lookup").Description("Look up a record").
+//	sub.Tool("lookup").Permission(caller.Any).Description("Look up a record").
 //		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
@@ -72,12 +71,10 @@ type toolBuilder struct {
 	description       string
 	effect            tool.Effect
 	defaultPolicy     tool.Default
-	access            tool.Access
-	allowlist         []string
-	permission        permission.Permission
+	permission        caller.Condition
 	reentrant         bool
 	visibility        pb.ToolVisibility
-	visibleWhen       VisibilityCheck
+	visibleWhen       Check
 	invalidVisibility bool
 	handles           int
 	afterHandle       bool
@@ -94,7 +91,7 @@ func registerTool(scope *pluginScope, name string) *toolBuilder {
 
 // Description sets the text shown in the tool catalog.
 //
-//	p.Tool("lookup").Description("Look up a record").
+//	p.Tool("lookup").Permission(caller.Any).Description("Look up a record").
 //		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
@@ -108,7 +105,7 @@ func (b *toolBuilder) Description(description string) *toolBuilder {
 
 // Effect declares the possible side effects.
 //
-//	p.Tool("lookup").Description("Look up a record").Effect(tool.ReadOnly).
+//	p.Tool("lookup").Permission(caller.Any).Description("Look up a record").Effect(tool.ReadOnly).
 //		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
@@ -122,7 +119,7 @@ func (b *toolBuilder) Effect(effect tool.Effect) *toolBuilder {
 
 // DefaultPolicy sets the policy Core uses when there is no override.
 //
-//	p.Tool("lookup").Description("Look up a record").DefaultPolicy(tool.DefaultConfirm).
+//	p.Tool("lookup").Permission(caller.Any).Description("Look up a record").DefaultPolicy(tool.DefaultConfirm).
 //		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
@@ -134,38 +131,20 @@ func (b *toolBuilder) DefaultPolicy(policy tool.Default) *toolBuilder {
 	return b
 }
 
-// Access sets the tool access level and copies the allowlist.
+// Permission sets the required caller and user condition. Registration fails if omitted.
 //
-//	p.Tool("lookup").Description("Look up a record").Access(tool.AccessAllowlist, "support-ui").
+//	p.Tool("lookup").Description("Look up a record").Permission(caller.Any.And(permission.ChatAdmin)).
 //		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
-//
-// tool.AccessAllowlist requires at least one ID. Other levels must omit IDs.
-// Tool registration rejects repeated IDs. RPC registration accepts them.
-// See [Plugin.Tool].
-func (b *toolBuilder) Access(access tool.Access, ids ...string) *toolBuilder {
-	b.checkChange()
-	b.access, b.allowlist = access, slices.Clone(ids)
-	return b
-}
-
-// Permission requires the trusted actor to hold any of the listed permissions.
-//
-//	p.Tool("lookup").Description("Look up a record").Permission(permission.ChatAdmin).
-//		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
-//			return TicketStatus{}, nil
-//		})
-//
-// A zero permission clears the requirement. See [Plugin.Tool].
-func (b *toolBuilder) Permission(required permission.Permission) *toolBuilder {
+func (b *toolBuilder) Permission(required caller.Condition) *toolBuilder {
 	b.checkChange()
 	b.permission = required
 	return b
 }
 
-// VisibilityCheck decides whether a tool's full definition is shown to the model up front.
-type VisibilityCheck func(*VisibilityContext) (bool, error)
+// Check evaluates command availability or tool visibility for the current caller. Checks should be read-only.
+type Check func(*CheckContext) (bool, error)
 
 // Visible shows the full tool definition up front, always with no argument
 // or only when a read-only check returns true. Omit Visible to defer loading.
@@ -174,15 +153,15 @@ type VisibilityCheck func(*VisibilityContext) (bool, error)
 // Run rejects multiple checks or a nil check.
 // See [github.com/AlonaBot/AlonaBot/sdk/visible] for ready-made checks.
 //
-//	p.Tool("lookup").Description("Look up a record").
-//		Visible(func(c *sdk.VisibilityContext) (bool, error) {
+//	p.Tool("lookup").Permission(caller.Any).Description("Look up a record").
+//		Visible(func(c *sdk.CheckContext) (bool, error) {
 //			return c.AdapterID() == "telegram", nil
 //		}).Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
 //
 // See [Plugin.Tool].
-func (b *toolBuilder) Visible(check ...VisibilityCheck) *toolBuilder {
+func (b *toolBuilder) Visible(check ...Check) *toolBuilder {
 	b.checkChange()
 	switch {
 	case len(check) == 0:
@@ -197,7 +176,7 @@ func (b *toolBuilder) Visible(check ...VisibilityCheck) *toolBuilder {
 
 // Reentrant permits reentry subject to Core access and depth checks.
 //
-//	p.Tool("lookup").Description("Look up a record").Reentrant().
+//	p.Tool("lookup").Permission(caller.Any).Description("Look up a record").Reentrant().
 //		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
@@ -233,7 +212,7 @@ func (b *toolBuilder) collect(schemas map[string][]byte) (toolRoute, error) {
 
 // Handle binds the tool callback and infers both JSON types from its signature.
 //
-//	p.Tool("lookup").Description("Look up a record").
+//	p.Tool("lookup").Permission(caller.Any).Description("Look up a record").
 //		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
@@ -251,7 +230,7 @@ func (b *toolBuilder) Handle[In, Out any](handler func(*ToolContext, In) (Out, e
 		if b.effect < tool.Unspecified || b.effect > tool.Destructive {
 			return toolRoute{}, errcode.InvalidArgument.Errorf("unknown tool effect %d", b.effect)
 		}
-		return prepareTool(b.scope.plugin, schemas, b.scope.subID, b.spec(), b.permission.Names(), handler)
+		return prepareTool(b.scope.plugin, schemas, b.scope.subID, b.spec(), expr.Tree(b.permission), handler)
 	}
 }
 
@@ -259,7 +238,7 @@ func (b *toolBuilder) Handle[In, Out any](handler func(*ToolContext, In) (Out, e
 func (b *toolBuilder) spec() *pb.ToolSpec {
 	spec := &pb.ToolSpec{
 		Visibility: b.visibility,
-		Name:       b.name, Description: b.description, AllowlistPluginIds: b.allowlist, Reentrant: b.reentrant, Effect: pb.ToolEffect(b.effect),
+		Name:       b.name, Description: b.description, Reentrant: b.reentrant, Effect: pb.ToolEffect(b.effect),
 	}
 	switch b.defaultPolicy {
 	case tool.DefaultAllow:
@@ -267,20 +246,13 @@ func (b *toolBuilder) spec() *pb.ToolSpec {
 	case tool.DefaultConfirm:
 		spec.DefaultPolicy = pb.ToolPolicy_TOOL_POLICY_CONFIRM
 	}
-	switch b.access {
-	case tool.AccessPrivate:
-		spec.Access = pb.ToolAccess_TOOL_ACCESS_PRIVATE
-	case tool.AccessAllowlist:
-		spec.Access = pb.ToolAccess_TOOL_ACCESS_ALLOWLIST
-	case tool.AccessPublic:
-		spec.Access = pb.ToolAccess_TOOL_ACCESS_PUBLIC
-	}
+
 	return spec
 }
 
 // prepareTool binds input, output and callback to the plugin's generated schemas.
 // On success it sets spec.InputSchemaJson and leaves the other fields intact.
-func prepareTool[In, Out any](plugin *Plugin, schemas map[string][]byte, subID string, spec *pb.ToolSpec, permissions []string, handler func(*ToolContext, In) (Out, error)) (toolRoute, error) {
+func prepareTool[In, Out any](plugin *Plugin, schemas map[string][]byte, subID string, spec *pb.ToolSpec, permissions *pb.Permission, handler func(*ToolContext, In) (Out, error)) (toolRoute, error) {
 	// 1. Resolve validators for the generated input and output contract.
 	inputID, inputVersion, err := registry.JSONType[In]()
 	if err != nil {
@@ -309,7 +281,7 @@ func prepareTool[In, Out any](plugin *Plugin, schemas map[string][]byte, subID s
 	route := &pb.RouteDescriptor{
 		RouteId: validate.ToolRoutePrefix + spec.GetName(), Kind: pb.RouteKind_ROUTE_KIND_TOOL, DefaultEnabled: true,
 		InputSchemaId: inputID, InputSchemaVersion: inputVersion, OutputSchemaId: outputID, OutputSchemaVersion: outputVersion,
-		RequiredPermissions: permissions, Spec: &pb.RouteDescriptor_Tool{Tool: spec},
+		Permission: permissions, Spec: &pb.RouteDescriptor_Tool{Tool: spec},
 	}
 	return toolRoute{SubID: subID, Descriptor: route, Invoke: func(toolContext *ToolContext, arguments []byte, finish func()) ([]byte, error) {
 		var input In

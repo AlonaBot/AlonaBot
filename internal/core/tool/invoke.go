@@ -68,8 +68,7 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 	}
 
 	// 没有访问权时也返回未找到，不暴露该工具是否已注册。
-	spec := route.GetTool()
-	allowed, err := i.catalog.accessible(ctx, spec, caller.PluginID, pluginID)
+	allowed, err := i.catalog.accessible(ctx, route, caller.PluginID, pluginID, true, nil)
 	if err != nil {
 		return router.ServiceResult{Response: failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool access: "+err.Error())}
 	}
@@ -118,8 +117,18 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 	}
 
 	parent, _ := router.ParentInvocation(in)
-	if !router.HasRequiredPermission(route.GetRequiredPermissions(), parent.Event.GetActor().GetPermissions()) {
-		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tool permission denied")
+	checkPermission := func() *pb.ErrorInfo {
+		allowed, err := i.catalog.accessible(ctx, route, caller.PluginID, located.pluginID, false, parent)
+		if err != nil {
+			return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "resolve tool access: " + err.Error()}
+		}
+		if !allowed {
+			return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "tool permission denied"}
+		}
+		return nil
+	}
+	if denied := checkPermission(); denied != nil {
+		return wire.Response{Err: denied}
 	}
 
 	// 3. 若需要确认，询问原会话的用户。原始调用取消或到期时停止等待。
@@ -172,6 +181,12 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 	}
 	if decision != nil {
 		return wire.Response{Err: decision}
+	}
+
+	if located.generation != "" {
+		if denied := checkPermission(); denied != nil {
+			return wire.Response{Err: denied}
+		}
 	}
 
 	// 5. 交给 Broker 执行，它在登记调用时再次核对双方的连接。保留工具的部分结果和原错误。

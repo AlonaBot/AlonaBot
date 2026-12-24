@@ -47,8 +47,8 @@ const (
 	PartFieldPayload = "payload"
 )
 
-// MessageFormat describes a standard segment or a versioned adapter extension.
-type MessageFormat struct {
+// Format describes a standard segment or a versioned adapter extension.
+type Format struct {
 	Name             string            `json:"name"`    // A standard format name or the full adapter extension name.
 	Version          uint32            `json:"version"` // 1 for a standard format, or the declared extension schema version.
 	Status           SupportStatus     `json:"status"`  // The target's declared support. Send still checks the actual content.
@@ -71,15 +71,15 @@ type CombinationRule struct {
 
 // OutboundDescription describes standard formats, extensions and combination rules for an adapter instance.
 type OutboundDescription struct {
-	Formats      []MessageFormat   `json:"formats"` // Includes every standard format. Missing declarations have unknown support.
-	Extensions   []MessageFormat   `json:"extensions"`
+	Formats      []Format          `json:"formats"` // Includes every standard format. Missing declarations have unknown support.
+	Extensions   []Format          `json:"extensions"`
 	Combinations []CombinationRule `json:"combinations"` // Advertised rules. The adapter checks the actual composition.
 }
 
 // StandardFormats returns the built-in formats with their part schemas and complete send_message examples.
 // Use a target's format description to learn its actual support and limits. All statuses here start at [SupportUnknown].
 // Schemas use message tool field names, including attachment for incoming media.
-func StandardFormats() []MessageFormat {
+func StandardFormats() []Format {
 	// 1. Define the shared media, text entity and button shapes used in the standard schemas.
 	text := map[string]any{"type": "string"}
 	object := func(properties map[string]any, required ...string) map[string]any {
@@ -132,7 +132,7 @@ func StandardFormats() []MessageFormat {
 	}, PartFieldType, PartFieldVersion, PartFieldPayload))
 
 	// 3. Encode each format's schema and a full send_message example.
-	out := make([]MessageFormat, 0, len(parts))
+	out := make([]Format, 0, len(parts))
 	for i, part := range parts {
 		schema := alternatives[i].(map[string]any)
 		if part.format == StandardForward {
@@ -155,7 +155,7 @@ func StandardFormats() []MessageFormat {
 			panic(err)
 		}
 		key := part.format.Key()
-		out = append(out, MessageFormat{Name: key.Name, Version: key.Version, Status: SupportUnknown, Description: part.description, SchemaJSON: raw, ExampleJSON: json.RawMessage(example)})
+		out = append(out, Format{Name: key.Name, Version: key.Version, Status: SupportUnknown, Description: part.description, SchemaJSON: raw, ExampleJSON: json.RawMessage(example)})
 	}
 	return out
 }

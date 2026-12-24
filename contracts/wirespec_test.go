@@ -352,7 +352,6 @@ func TestEnumValues(t *testing.T) {
 		// 工具策略与作用类别各自保留已发布编号。
 		{pb.ToolPolicy(0).Descriptor(), "TOOL_POLICY_", []string{"UNSPECIFIED", "ALLOW", "CONFIRM", "DENY"}},
 		{pb.ToolEffect(0).Descriptor(), "TOOL_EFFECT_", []string{"UNSPECIFIED", "READ_ONLY", "WRITE", "DESTRUCTIVE"}},
-		{pb.ToolAccess(0).Descriptor(), "TOOL_ACCESS_", []string{"UNSPECIFIED", "PRIVATE", "ALLOWLIST", "PUBLIC"}},
 		{pb.ToolVisibility(0).Descriptor(), "TOOL_VISIBILITY_", []string{"UNSPECIFIED", "ALWAYS", "CONDITIONAL"}},
 	}
 	for _, c := range cases {
@@ -697,7 +696,7 @@ func TestPermissionProtocolFields(t *testing.T) {
 		messageName protoreflect.FullName
 	}{
 		{&pb.Actor{}, 6, "permissions", protoreflect.StringKind, true, "", ""},
-		{&pb.RouteDescriptor{}, 17, "required_permissions", protoreflect.StringKind, true, "", ""},
+		{&pb.RouteDescriptor{}, 22, "permission", protoreflect.MessageKind, false, "", "alonabot.v1.Permission"},
 		{&pb.CommandSpec{}, 12, "usage_key", protoreflect.StringKind, false, "", ""},
 		{&pb.AdapterDescriptor{}, 4, "permissions", protoreflect.MessageKind, true, "", "alonabot.v1.PermissionDeclaration"},
 		{&pb.AdapterDescriptor{}, 5, "events", protoreflect.MessageKind, true, "", "alonabot.v1.EventDeclaration"},
@@ -752,7 +751,7 @@ func TestRemovedPermissionFieldsReserved(t *testing.T) {
 			t.Errorf("%s field %s (%d) must be removed and reserved", d.Name(), c.name, c.number)
 		}
 	}
-	for _, name := range []protoreflect.FullName{"alonabot.v1.TrustedRole", "alonabot.v1.Permission"} {
+	for _, name := range []protoreflect.FullName{"alonabot.v1.TrustedRole", "alonabot.v1.HttpAuthMode", "alonabot.v1.ServiceAccess", "alonabot.v1.ToolAccess"} {
 		if _, err := protoregistry.GlobalFiles.FindDescriptorByName(name); err != protoregistry.NotFound {
 			t.Errorf("removed enum %s: descriptor lookup error = %v, want NotFound", name, err)
 		}
@@ -805,8 +804,8 @@ func TestToolFieldNumbers(t *testing.T) {
 		names   []protoreflect.Name
 		kinds   []protoreflect.Kind
 	}{
-		{&pb.ServiceSpec{}, []protoreflect.Name{"service_name", "access", "allowlist_plugin_ids", "encoding", "", "options_source", "reentrant", "delta_schema_id", "delta_schema_version", "optional"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, 0, protoreflect.BoolKind, protoreflect.BoolKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.BoolKind}},
-		{&pb.ToolSpec{}, []protoreflect.Name{"description", "default_policy", "input_schema_json", "effect", "name", "access", "allowlist_plugin_ids", "reentrant", "visibility"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.EnumKind}},
+		{&pb.ServiceSpec{}, []protoreflect.Name{"service_name", "", "", "encoding", "", "options_source", "reentrant", "delta_schema_id", "delta_schema_version", "optional"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, 0, protoreflect.BoolKind, protoreflect.BoolKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.BoolKind}},
+		{&pb.ToolSpec{}, []protoreflect.Name{"description", "default_policy", "input_schema_json", "effect", "name", "", "", "reentrant", "visibility"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.EnumKind}},
 		{&pb.ToolInvocation{}, []protoreflect.Name{"route_id", "context", "schema_id", "schema_version", "arguments_json", "caller_plugin_id"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.BytesKind, protoreflect.StringKind}},
 		{&pb.ToolInfo{}, []protoreflect.Name{"name", "description", "input_schema_json", "policy", "effect", "always_visible"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.EnumKind, protoreflect.BoolKind}},
 		{&pb.ToolListRequest{}, nil, nil},
@@ -826,6 +825,10 @@ func TestToolFieldNumbers(t *testing.T) {
 			descriptor := c.message.ProtoReflect().Descriptor()
 			fields := descriptor.Fields()
 			count := len(c.names)
+			switch c.message.(type) {
+			case *pb.ServiceSpec, *pb.ToolSpec:
+				count -= 2
+			}
 			if _, service := c.message.(*pb.ServiceSpec); service {
 				count--
 				if !descriptor.ReservedNames().Has("tool") || !descriptor.ReservedRanges().Has(5) {
@@ -843,7 +846,7 @@ func TestToolFieldNumbers(t *testing.T) {
 					}
 					continue
 				}
-				repeated := name == "tools" || name == "allowlist_plugin_ids" || name == "operations" || name == "policies"
+				repeated := name == "tools" || name == "operations" || name == "policies"
 				if f == nil || f.Name() != name || f.Kind() != c.kinds[i] || f.IsList() != repeated {
 					t.Fatalf("field %d = %v, want %s (%s, repeated=%v)", i+1, f, name, c.kinds[i], repeated)
 				}
@@ -864,10 +867,6 @@ func TestToolFieldNumbers(t *testing.T) {
 					if f.Message().FullName() != "alonabot.v1.ToolOperationPolicy" {
 						t.Errorf("policies message = %s, want ToolOperationPolicy", f.Message().FullName())
 					}
-				case "access":
-					if _, tool := c.message.(*pb.ToolSpec); tool && f.Enum().FullName() != "alonabot.v1.ToolAccess" {
-						t.Errorf("ToolSpec.access enum = %s, want ToolAccess", f.Enum().FullName())
-					}
 				case "context":
 					if f.Message().FullName() != "alonabot.v1.InvocationContext" {
 						t.Errorf("ToolInvocation.context message = %s, want InvocationContext", f.Message().FullName())
@@ -879,21 +878,6 @@ func TestToolFieldNumbers(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestHTTPAuthModeNumbers 固定 HTTP 认证模式的线上编号。
-func TestHTTPAuthModeNumbers(t *testing.T) {
-	values := pb.HttpAuthMode(0).Descriptor().Values()
-	names := []protoreflect.Name{"HTTP_AUTH_MODE_UNSPECIFIED", "HTTP_AUTH_MODE_CORE_SESSION", "HTTP_AUTH_MODE_CALLBACK_STATE", "HTTP_AUTH_MODE_CALLBACK_SIGNATURE", "HTTP_AUTH_MODE_CALLBACK_NONCE", "HTTP_AUTH_MODE_PLATFORM_TOKEN", "HTTP_AUTH_MODE_STATIC"}
-	if values.Len() != len(names) {
-		t.Fatalf("HttpAuthMode has %d values, want %d", values.Len(), len(names))
-	}
-	for i, name := range names {
-		value := values.ByNumber(protoreflect.EnumNumber(i))
-		if value == nil || value.Name() != name {
-			t.Errorf("HttpAuthMode value %d should be %s, got %v", i, name, value)
-		}
 	}
 }
 
@@ -1057,19 +1041,13 @@ func TestTaskFieldNumbers(t *testing.T) {
 	}
 }
 
-// TestPageTitleFieldNumber 固定 HTTP 页面标题的字段编号与类型。
-func TestPageTitleFieldNumber(t *testing.T) {
-	field := (&pb.RouteDescriptor{}).ProtoReflect().Descriptor().Fields().ByNumber(19)
-	if field == nil || field.Name() != "page_title" || field.Kind() != protoreflect.StringKind || field.IsList() || field.HasPresence() || field.ContainingOneof() != nil {
-		t.Fatalf("RouteDescriptor field 19 should be string page_title, got %v", field)
-	}
-}
-
-// TestPagePurposeFieldNumber 固定 HTTP 页面用途的字段编号与类型。
-func TestPagePurposeFieldNumber(t *testing.T) {
-	field := (&pb.RouteDescriptor{}).ProtoReflect().Descriptor().Fields().ByNumber(20)
-	if field == nil || field.Name() != "page_purpose" || field.Kind() != protoreflect.StringKind || field.IsList() || field.HasPresence() || field.ContainingOneof() != nil {
-		t.Fatalf("RouteDescriptor field 20 should be string page_purpose, got %v", field)
+// TestReservedRouteFields 确保已移除的页面字段编号保持保留。
+func TestReservedRouteFields(t *testing.T) {
+	d := (&pb.RouteDescriptor{}).ProtoReflect().Descriptor()
+	for _, n := range []protoreflect.FieldNumber{19, 20} {
+		if !d.ReservedRanges().Has(n) {
+			t.Errorf("route field %d is not reserved", n)
+		}
 	}
 }
 

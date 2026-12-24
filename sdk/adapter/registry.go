@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
+	formatapi "github.com/AlonaBot/AlonaBot/sdk/adapter/format"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
@@ -44,7 +45,7 @@ type ActionBinding[I Instance] interface {
 // The SDK checks the methods of I. If I is an interface, methods that appear
 // only on the concrete instance do not add capabilities. For example, a
 // standalone SendText method is not registered unless I exposes it.
-// [CommandSynchronizer] and [CommandMenuController] both advertise commands.sync.
+// menu.Synchronizer and menu.Controller both advertise commands.sync.
 // The SDK still checks the required interface before serving each command operation.
 //
 // # What happens on startup
@@ -65,7 +66,7 @@ type Registry[I Instance] struct {
 	adapterMetadata
 	metadataError error
 	descriptor    Descriptor
-	messages      []message.Registration
+	messages      []formatapi.Registration
 	actions       []ActionBinding[I]
 	policies      map[message.FormatKey]FormatPolicy
 	check         func(I, context.Context, string, message.Chain) (message.SupportStatus, *errcode.Error)
@@ -115,7 +116,7 @@ func (r *Registry[I]) AdapterID() string { return r.descriptor.AdapterID }
 // See [Declare message formats].
 //
 // [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter-messaging#declare-message-formats
-func (r *Registry[I]) Messages(bindings ...message.Registration) *Registry[I] {
+func (r *Registry[I]) Messages(bindings ...formatapi.Registration) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.messages = append(r.messages, bindings...)
@@ -246,7 +247,7 @@ func clonePolicy(policy FormatPolicy) FormatPolicy {
 func Bind[I Instance](a Adapter[I]) *boundAdapter[I] {
 	b := &boundAdapter[I]{owner: a, registry: a.Registry()}
 	b.adapterSource = b.registry
-	b.AdapterDispatch = registry.NewAdapterDispatch(b.checkMessage, b.send, func(rpc string) bool { return b.operations[rpc] }, func(raw any) {
+	b.adapterDispatchBinding = registry.NewAdapterDispatch(b.freezeDescriptor, b.checkMessage, b.send, func(rpc string) bool { return b.operations[rpc] }, func(raw any) {
 		d := raw.(Descriptor)
 		b.fixtureDescriptor = &d
 	})
@@ -268,12 +269,15 @@ type adapterMetadata = inproc.AdapterMetadata
 // adapterSource retains the selected registry without exposing its declaration.
 type adapterSource interface{ inproc.AdapterSource }
 
+// adapterDispatchBinding promotes only the internal dispatch methods.
+type adapterDispatchBinding = registry.AdapterDispatch[Instance]
+
 // boundAdapter keeps one Session's declarations and dispatch tables together.
 // Freeze publishes both through once, so discovery and invocation cannot
 // observe different registrations for the same name and version.
 type boundAdapter[I Instance] struct {
 	adapterSource
-	registry.AdapterDispatch[Instance]
+	adapterDispatchBinding
 	owner      Adapter[I]
 	registry   *Registry[I]
 	once       sync.Once // Publishes descriptor, validation tables and dispatch together.
@@ -308,10 +312,10 @@ func (b *boundAdapter[I]) Start(ctx context.Context, req StartRequest, core Core
 	return b.owner.Start(NewContext(ctx, req, core))
 }
 
-// FreezeDescriptor exposes a copy of the frozen declarations to the host.
+// freezeDescriptor exposes a copy of the frozen declarations to the host.
 // The internal type keeps the public builder out of the host's import graph.
 // Failure returns no descriptor, even if some declarations were valid.
-func (b *boundAdapter[I]) FreezeDescriptor() (*convert.Descriptor, error) {
+func (b *boundAdapter[I]) freezeDescriptor() (*convert.Descriptor, error) {
 	d, err := b.Freeze()
 	if err != nil {
 		return nil, err
@@ -439,8 +443,8 @@ func (b *boundAdapter[I]) applyFixtureFormats(d *Descriptor) {
 			configured[i].Status = message.SupportUnknown
 		}
 	}
-	d.Formats = slices.DeleteFunc(d.Formats, func(standard message.MessageFormat) bool {
-		return slices.ContainsFunc(configured, func(format message.MessageFormat) bool {
+	d.Formats = slices.DeleteFunc(d.Formats, func(standard message.Format) bool {
+		return slices.ContainsFunc(configured, func(format message.Format) bool {
 			return format.Name == standard.Name && format.Version == standard.Version
 		})
 	})

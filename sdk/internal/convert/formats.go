@@ -51,7 +51,7 @@ func textLimitFromProto(limit *pb.TextLimit) *message.TextLimit {
 }
 
 // MessageFormatsToProto encodes format declarations and their optional constraints.
-func MessageFormatsToProto(formats []message.MessageFormat) []*pb.MessageFormat {
+func MessageFormatsToProto(formats []message.Format) []*pb.MessageFormat {
 	var out []*pb.MessageFormat
 	for _, f := range formats {
 		sources := make([]string, len(f.Sources))
@@ -64,14 +64,14 @@ func MessageFormatsToProto(formats []message.MessageFormat) []*pb.MessageFormat 
 }
 
 // messageFormatsFromProto decodes formats, support statuses and limits in the incoming order.
-func messageFormatsFromProto(formats []*pb.MessageFormat) []message.MessageFormat {
-	var out []message.MessageFormat
+func messageFormatsFromProto(formats []*pb.MessageFormat) []message.Format {
+	var out []message.Format
 	for _, f := range formats {
 		sources := make([]message.MediaSourceName, len(f.Sources))
 		for i, source := range f.Sources {
 			sources[i] = message.MediaSourceName(source)
 		}
-		out = append(out, message.MessageFormat{Name: f.Name, Version: f.Version, Status: SupportStatusFromProto(f.Status), Description: f.Description, SchemaJSON: json.RawMessage(f.SchemaJson), ExampleJSON: json.RawMessage(f.ExampleJson), Sources: sources, TextLimit: textLimitFromProto(f.TextLimit), ButtonLabelLimit: textLimitFromProto(f.ButtonLabelLimit), AdapterID: f.AdapterId})
+		out = append(out, message.Format{Name: f.Name, Version: f.Version, Status: SupportStatusFromProto(f.Status), Description: f.Description, SchemaJSON: json.RawMessage(f.SchemaJson), ExampleJSON: json.RawMessage(f.ExampleJson), Sources: sources, TextLimit: textLimitFromProto(f.TextLimit), ButtonLabelLimit: textLimitFromProto(f.ButtonLabelLimit), AdapterID: f.AdapterId})
 	}
 	return out
 }

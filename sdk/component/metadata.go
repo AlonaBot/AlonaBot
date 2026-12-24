@@ -31,7 +31,8 @@ type privateMetadata = componentresources.PrivateMetadata
 // subdirectories retain their project layout. For an adapter, ConfigSchema
 // comes from adapter_config_schema.json, and plugin_config_schema.json is kept
 // as its component configuration. I18n and Assets expose the
-// contents of their respective directories. Startup reports read errors
+// contents of their respective directories. Embed the full pages.dir tree
+// alongside plugin.yaml for Core to serve extension pages. Startup reports read errors
 // alongside registration errors.
 //
 // See [Plugin project layout].

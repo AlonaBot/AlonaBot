@@ -3,11 +3,11 @@
 本页说明 Adapter 调试调用与调试事件注入的管理端点、CLI 和 SDK 调试客户端，面向调试平台接入的 Adapter 作者与管理员。
 更新时机：调试端点、CLI 参数或调试客户端字段变化时。
 
-## POST `/api/v2/debug/adapters/call`
+## POST `/api/v3/debug/adapters/call`
 
 会话调用传 `"to":"tg1:group:-100123#45"`，账号调用传 `"instance":"tg1"`。两者同时出现、同时省略或与操作范围不符时返回 `INVALID_ARGUMENT`。
 
-## POST `/api/v2/debug/events`
+## POST `/api/v3/debug/events`
 
 请求 `{"event":<ProtoJSON>}`；回复用 `replies[].session` 表示会话，同时返回解码所需的 `adapter_id` 和 `account_id`。
 

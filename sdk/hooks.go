@@ -9,24 +9,23 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"google.golang.org/protobuf/proto"
 )
 
 type hookRoute struct {
 	scope       *pluginScope
-	permission  permissionapi.Permission
 	id          string
 	phase       pb.HookPhase
 	event       eventapi.Type
 	priority    int32
 	preEvent    func(*invocation) (*pb.EventPayload, error)
-	beforeSend  func(*BeforeSendContext, string, message.Chain) (message.Chain, error)
-	afterSend   func(*AfterSendContext, string, *message.SendResult, error) error
+	beforeSend  func(*SendContext, string, message.Chain) (message.Chain, error)
+	afterSend   func(*SendContext, string, *message.SendResult, error) error
 	handles     int
 	afterHandle bool
 	idSet       bool
@@ -52,7 +51,7 @@ func (r *hookRoute) touch() {
 //
 // Add a footer to messages sent to the announcements chat.
 //
-//	p.BeforeSend().Handle(func(_ *sdk.BeforeSendContext, to string, chain message.Chain) (message.Chain, error) {
+//	p.BeforeSend().Handle(func(_ *sdk.SendContext, to string, chain message.Chain) (message.Chain, error) {
 //		if to != "mybot:group:42" {
 //			return nil, nil
 //		}
@@ -61,7 +60,7 @@ func (r *hookRoute) touch() {
 //
 // Reject a delivery that contains an internal-only marker.
 //
-//	p.BeforeSend().ID("reject-internal").Handle(func(_ *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
+//	p.BeforeSend().ID("reject-internal").Handle(func(_ *sdk.SendContext, _ string, chain message.Chain) (message.Chain, error) {
 //		if strings.Contains(chain.Text(), "[internal]") {
 //			return nil, errcode.PermissionDenied.New("message is marked internal")
 //		}
@@ -71,33 +70,31 @@ func (r *hookRoute) touch() {
 // See [Before sending].
 //
 // [Before sending]: https://alonabot.github.io/en/docs/advanced/hooks#before-and-after-sending-beforesend-and-aftersend
-func (p *Plugin) BeforeSend() *BeforeSendBuilder {
-	return &BeforeSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, nil)}
+func (p *Plugin) BeforeSend() *beforeSendBuilder {
+	return &beforeSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, nil)}
 }
 
 // BeforeSend starts an outgoing message hook in the subplugin's configuration scope.
 //
-//	sub.BeforeSend().Handle(func(c *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
+//	sub.BeforeSend().Handle(func(c *sdk.SendContext, _ string, chain message.Chain) (message.Chain, error) {
 //		return append(chain, message.Text("!")), nil
 //	})
 //
 // See [Plugin.BeforeSend] for more examples.
-func (s *SubPlugin) BeforeSend() *BeforeSendBuilder {
-	return &BeforeSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, nil)}
+func (s *SubPlugin) BeforeSend() *beforeSendBuilder {
+	return &beforeSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, nil)}
 }
 
-// BeforeSendBuilder registers a hook that can rewrite or reject an outgoing message.
-type BeforeSendBuilder struct{ route *hookRoute }
-
-var _ Builder[func(*BeforeSendContext, string, message.Chain) (message.Chain, error)] = (*BeforeSendBuilder)(nil)
+// beforeSendBuilder registers a hook that can rewrite or reject an outgoing message.
+type beforeSendBuilder struct{ route *hookRoute }
 
 // ID sets a stable hook route ID. Registration rejects an empty or duplicate ID.
 //
 //	p.BeforeSend().ID("rewrite").
-//		Handle(func(c *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
+//		Handle(func(c *sdk.SendContext, _ string, chain message.Chain) (message.Chain, error) {
 //			return append(chain, message.Text("!")), nil
 //		})
-func (b *BeforeSendBuilder) ID(routeID string) *BeforeSendBuilder {
+func (b *beforeSendBuilder) ID(routeID string) *beforeSendBuilder {
 	b.route.touch()
 	b.route.id = routeID
 	b.route.idSet = true
@@ -107,10 +104,10 @@ func (b *BeforeSendBuilder) ID(routeID string) *BeforeSendBuilder {
 // Priority sets hook order. Lower values run first.
 //
 //	p.BeforeSend().Priority(-1).
-//		Handle(func(c *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
+//		Handle(func(c *sdk.SendContext, _ string, chain message.Chain) (message.Chain, error) {
 //			return append(chain, message.Text("!")), nil
 //		})
-func (b *BeforeSendBuilder) Priority(p int32) *BeforeSendBuilder {
+func (b *beforeSendBuilder) Priority(p int32) *beforeSendBuilder {
 	b.route.touch()
 	b.route.priority = p
 	return b
@@ -118,13 +115,13 @@ func (b *BeforeSendBuilder) Priority(p int32) *BeforeSendBuilder {
 
 // Handle registers a callback to inspect or rewrite an outgoing chain.
 //
-//	p.BeforeSend().Handle(func(_ *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
+//	p.BeforeSend().Handle(func(_ *sdk.SendContext, _ string, chain message.Chain) (message.Chain, error) {
 //		return append(chain, message.Text("!")), nil
 //	})
 //
 // Returning a nil chain preserves the current content. An error rejects the operation.
 // Registration requires a single non-nil callback.
-func (b *BeforeSendBuilder) Handle(h func(c *BeforeSendContext, to string, m message.Chain) (message.Chain, error)) {
+func (b *beforeSendBuilder) Handle(h func(c *SendContext, to string, m message.Chain) (message.Chain, error)) {
 	b.route.scope.plugin.checkRegistration()
 	b.route.handles++
 	b.route.beforeSend = h
@@ -134,7 +131,7 @@ func (b *BeforeSendBuilder) Handle(h func(c *BeforeSendContext, to string, m mes
 //
 // Record receipt references for deliveries that returned them.
 //
-//	p.AfterSend().Handle(func(c *sdk.AfterSendContext, to string, receipt *message.SendResult, _ error) error {
+//	p.AfterSend().Handle(func(c *sdk.SendContext, to string, receipt *message.SendResult, _ error) error {
 //		if receipt != nil {
 //			slog.Info("delivery receipt", "session", to, "refs", receipt.Refs())
 //		}
@@ -144,7 +141,7 @@ func (b *BeforeSendBuilder) Handle(h func(c *BeforeSendContext, to string, m mes
 // Log delivery outcomes ahead of hooks with the default priority.
 //
 //	p.AfterSend().ID("delivery-metrics").Priority(-1).
-//		Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
+//		Handle(func(c *sdk.SendContext, to string, _ *message.SendResult, sendErr error) error {
 //			slog.Info("The delivery attempt finished.", "session", to, "error", sendErr)
 //			return nil
 //		})
@@ -152,35 +149,33 @@ func (b *BeforeSendBuilder) Handle(h func(c *BeforeSendContext, to string, m mes
 // See [After sending].
 //
 // [After sending]: https://alonabot.github.io/en/docs/advanced/hooks#before-and-after-sending-beforesend-and-aftersend
-func (p *Plugin) AfterSend() *AfterSendBuilder {
-	return &AfterSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, nil)}
+func (p *Plugin) AfterSend() *afterSendBuilder {
+	return &afterSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, nil)}
 }
 
 // AfterSend starts an outgoing result hook in the subplugin's configuration scope.
 //
-//	sub.AfterSend().Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
+//	sub.AfterSend().Handle(func(c *sdk.SendContext, to string, _ *message.SendResult, sendErr error) error {
 //		slog.Info("The delivery attempt finished.", "session", to, "error", sendErr)
 //		return nil
 //	})
 //
 // See [Plugin.AfterSend] for more examples.
-func (s *SubPlugin) AfterSend() *AfterSendBuilder {
-	return &AfterSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, nil)}
+func (s *SubPlugin) AfterSend() *afterSendBuilder {
+	return &afterSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, nil)}
 }
 
-// AfterSendBuilder registers a hook that observes an outgoing result.
-type AfterSendBuilder struct{ route *hookRoute }
-
-var _ Builder[func(*AfterSendContext, string, *message.SendResult, error) error] = (*AfterSendBuilder)(nil)
+// afterSendBuilder registers a hook that observes an outgoing result.
+type afterSendBuilder struct{ route *hookRoute }
 
 // ID sets a stable hook route ID. Registration rejects an empty or duplicate ID.
 //
 //	p.AfterSend().ID("observe").
-//		Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
+//		Handle(func(c *sdk.SendContext, to string, _ *message.SendResult, sendErr error) error {
 //			slog.Info("The delivery attempt finished.", "session", to, "error", sendErr)
 //			return nil
 //		})
-func (b *AfterSendBuilder) ID(routeID string) *AfterSendBuilder {
+func (b *afterSendBuilder) ID(routeID string) *afterSendBuilder {
 	b.route.touch()
 	b.route.id = routeID
 	b.route.idSet = true
@@ -190,11 +185,11 @@ func (b *AfterSendBuilder) ID(routeID string) *AfterSendBuilder {
 // Priority sets hook order. Lower values run first.
 //
 //	p.AfterSend().Priority(-1).
-//		Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
+//		Handle(func(c *sdk.SendContext, to string, _ *message.SendResult, sendErr error) error {
 //			slog.Info("The delivery attempt finished.", "session", to, "error", sendErr)
 //			return nil
 //		})
-func (b *AfterSendBuilder) Priority(p int32) *AfterSendBuilder {
+func (b *afterSendBuilder) Priority(p int32) *afterSendBuilder {
 	b.route.touch()
 	b.route.priority = p
 	return b
@@ -202,7 +197,7 @@ func (b *AfterSendBuilder) Priority(p int32) *AfterSendBuilder {
 
 // Handle registers a callback that observes the final result and error.
 //
-//	p.AfterSend().Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
+//	p.AfterSend().Handle(func(c *sdk.SendContext, to string, _ *message.SendResult, sendErr error) error {
 //		if sendErr != nil {
 //			slog.Warn("The outgoing operation failed", "session", to, "error", sendErr)
 //		}
@@ -211,7 +206,7 @@ func (b *AfterSendBuilder) Priority(p int32) *AfterSendBuilder {
 //
 // Core logs errors returned by the callback and preserves the original result.
 // Registration requires a single non-nil callback.
-func (b *AfterSendBuilder) Handle(h func(c *AfterSendContext, to string, res *message.SendResult, sendErr error) error) {
+func (b *afterSendBuilder) Handle(h func(c *SendContext, to string, res *message.SendResult, sendErr error) error) {
 	b.route.scope.plugin.checkRegistration()
 	b.route.handles++
 	b.route.afterSend = h
@@ -257,15 +252,7 @@ func collectHooks(root *Plugin, reg *registration) error {
 		}
 		seen[route.id] = true
 
-		collected := route
-		if inherited := route.scope.commands.permission; inherited != nil {
-			collected.permission = *inherited
-		}
-		if err := checkPermission(collected.permission); err != nil {
-			errs = append(errs, fmt.Errorf("hook route %q: %w", route.id, err))
-			continue
-		}
-		reg.hooks = append(reg.hooks, collected)
+		reg.hooks = append(reg.hooks, route)
 		reg.subPlugins[route.id] = route.scope.subID
 	}
 
@@ -280,7 +267,7 @@ func appendHookRoutes(reg *registration, registration *pb.Register) {
 			spec.EventTypeFilter = []string{route.event.Name()}
 		}
 
-		registration.Routes = append(registration.Routes, &pb.RouteDescriptor{RouteId: route.id, Kind: pb.RouteKind_ROUTE_KIND_HOOK, Priority: route.priority, RequiredPermissions: route.permission.Names(), Spec: &pb.RouteDescriptor_Hook{Hook: spec}})
+		registration.Routes = append(registration.Routes, &pb.RouteDescriptor{RouteId: route.id, Kind: pb.RouteKind_ROUTE_KIND_HOOK, Priority: route.priority, Spec: &pb.RouteDescriptor_Hook{Hook: spec}})
 	}
 }
 
@@ -363,7 +350,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 	case *pb.BeforeSendRequest:
 		bindOutboundHook(c, request.Context, request.Operation, request.Target, request.GetEditedPlatformMessageId())
 		var chain message.Chain
-		chain, err = route.beforeSend(&BeforeSendContext{outboundContext{callContext{c}, sessionView{c}}}, convert.SessionFromProto(request.Target), convert.ChainFromProto(request.Chain, request.Target))
+		chain, err = route.beforeSend(&SendContext{outboundContext{callContext{c}, sessionView{c}}}, convert.SessionFromProto(request.Target), convert.ChainFromProto(request.Chain, request.Target))
 		out := &pb.BeforeSendResult{}
 		if err == nil && chain != nil {
 			out.Chain, err = convert.ChainToProto(chain, request.Target)
@@ -375,13 +362,13 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 		if request.Error != nil {
 			sendErr = convert.ErrorFromProto(request.Error)
 		}
-		err = route.afterSend(&AfterSendContext{outboundContext{callContext{c}, sessionView{c}}}, convert.SessionFromProto(request.Target), convert.SendResultFromProto(request.Result), sendErr)
+		err = route.afterSend(&SendContext{outboundContext{callContext{c}, sessionView{c}}}, convert.SessionFromProto(request.Target), convert.SendResultFromProto(request.Result), sendErr)
 		result = &pb.AfterSendResult{}
 	}
 
 	// 3. Return a safe callback error or encode the phase result.
 	if err != nil {
-		var public *Error
+		var public *errcode.Error
 		if errors.As(err, &public) {
 			return wire.Response{Err: convert.ErrorToProto(public)}
 		}

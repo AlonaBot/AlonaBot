@@ -137,7 +137,8 @@ type Core interface {
 // PlatformFileReader optionally reads a file from the platform, in chunks of 1 byte to 1 MiB.
 // The SDK returns UNSUPPORTED for adapter.media.read on instances without this interface.
 type PlatformFileReader interface {
-	ReadPlatformFile(ctx context.Context, fileID string, offset uint64, length uint32) ([]byte, uint64, bool, error)
+	// ReadPlatformFile returns the chunk at offset. On success next must equal offset + uint64(len(data)).
+	ReadPlatformFile(ctx context.Context, fileID string, offset uint64, length uint32) (data []byte, next uint64, eof bool, err error)
 }
 
 // Instance identifies a platform account and owns its receive lifecycle.

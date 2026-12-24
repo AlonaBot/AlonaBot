@@ -1,38 +1,10 @@
 package sdk
 
 import (
-	"context"
-	"time"
-
-	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/AlonaBot/sdk/options"
+
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
-	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
-
-// Builder ends a registration with a handler of the required type.
-type Builder[Handler any] interface{ Handle(handler Handler) }
-
-// RouteBuilder shares the options available to message and conversation event routes.
-// Self carries the concrete builder through a chain of options.
-type RouteBuilder[Self any] interface {
-	Permission(p permissionapi.Permission) Self
-	Priority(p int32) Self
-	Rule(rules ...Rule) Self
-}
-
-// Router registers commands and text matches on a plugin or subplugin.
-type Router interface {
-	Command(path ...string) *CommandBuilder
-	Keyword(patterns ...string) *TextBuilder
-	StartsWith(patterns ...string) *TextBuilder
-	EndsWith(patterns ...string) *TextBuilder
-	FullMatch(patterns ...string) *TextBuilder
-	Regex(expr string) *RegexBuilder
-	Raw() *RawBuilder
-	Group(name string) *CommandGroup
-}
 
 // commandRouteContext identifies the context selected for a path command.
 type commandRouteContext interface {
@@ -125,9 +97,6 @@ func (b *matchSettings[Self]) ID(id string) Self {
 	return b.self
 }
 
-// CommandBuilder starts a path command with a [CommandContext] handler.
-type CommandBuilder = commandRoute[*CommandContext]
-
 // commandRoute registers a path command.
 type commandRoute[C commandRouteContext] struct {
 	routeSettings[*commandRoute[C]]
@@ -139,7 +108,7 @@ type commandRoute[C commandRouteContext] struct {
 // fails the entire list or denies dispatch. False hides the primary path and its
 // aliases without changing which plugin owns a conflicting path. Dispatch
 // checks again before binding arguments, by primary path or alias, and skips the
-// handler when the command is unavailable or the check fails; return an [*Error]
+// handler when the command is unavailable or the check fails; return an [*errcode.Error]
 // to give the caller a specific reason. Keep check read-only, reading state
 // through c.User, c.Session, and the provider's current profile, and avoid
 // calling command.List from it, which fails with a cycle error. Platform menus
@@ -148,7 +117,7 @@ type commandRoute[C commandRouteContext] struct {
 // events at dispatch time and do not affect which commands are listed.
 //
 //	p.Command("compact").Permission(permission.User).
-//		AvailableWhen(func(c *sdk.AvailabilityContext) (bool, error) {
+//		AvailableWhen(func(c *sdk.CheckContext) (bool, error) {
 //			return c.IsPrivate() || c.Has(permission.ChatAdmin), nil
 //		}).
 //		Handle(func(c *sdk.CommandContext) error { return c.Reply("Compacted.") })
@@ -156,17 +125,12 @@ type commandRoute[C commandRouteContext] struct {
 // See [Commands].
 //
 // [Commands]: https://alonabot.github.io/en/docs/tutorial/commands
-func (b *commandRoute[C]) AvailableWhen(check func(*AvailabilityContext) (bool, error)) *commandRoute[C] {
+func (b *commandRoute[C]) AvailableWhen(check Check) *commandRoute[C] {
 	b.state.touch()
 	b.state.command.spec.DynamicAvailability = true
 	b.state.command.availableWhen = check
 	return b
 }
-
-var (
-	_ RouteBuilder[*CommandBuilder]                     = (*CommandBuilder)(nil)
-	_ RouteBuilder[*commandRoute[*ContinuationContext]] = (*commandRoute[*ContinuationContext])(nil)
-)
 
 // newCommandRoute binds the builder to its registration.
 func newCommandRoute[C commandRouteContext](state *commandBuilder) *commandRoute[C] {
@@ -274,16 +238,8 @@ func (b *commandRoute[C]) NoUsage() *commandRoute[C] {
 // the mismatch; write one chain to catch it at build time.
 func (b *commandRoute[C]) Handle(handler any) { b.state.Handle(handler) }
 
-// TextBuilder starts a keyword, prefix, suffix, or full match with a [MessageContext] handler.
-type TextBuilder = textRoute[*MessageContext]
-
 // textRoute registers a keyword, prefix, suffix, or full match.
 type textRoute[C messageRouteContext] struct{ matchSettings[*textRoute[C]] }
-
-var (
-	_ RouteBuilder[*TextBuilder]                     = (*TextBuilder)(nil)
-	_ RouteBuilder[*textRoute[*ContinuationContext]] = (*textRoute[*ContinuationContext])(nil)
-)
 
 // newTextRoute binds the builder to its registration.
 func newTextRoute[C messageRouteContext](state *commandBuilder) *textRoute[C] {
@@ -319,16 +275,8 @@ func (b *textRoute[C]) Handle[H matchHandler[C]](handler H) {
 	b.handleMatch(handler)
 }
 
-// RawBuilder starts a message handler at the final command dispatch stage with a [MessageContext] handler.
-type RawBuilder = rawRoute[*MessageContext]
-
 // rawRoute registers a message handler at the final command dispatch stage.
 type rawRoute[C messageRouteContext] struct{ matchSettings[*rawRoute[C]] }
-
-var (
-	_ RouteBuilder[*RawBuilder]                     = (*RawBuilder)(nil)
-	_ RouteBuilder[*rawRoute[*ContinuationContext]] = (*rawRoute[*ContinuationContext])(nil)
-)
 
 // newRawRoute binds the builder to its registration.
 func newRawRoute[C messageRouteContext](state *commandBuilder) *rawRoute[C] {
@@ -354,16 +302,11 @@ func (b *rawRoute[C]) Handle[H matchHandler[C]](handler H) {
 	b.handleMatch(handler)
 }
 
-// RegexBuilder starts a regular expression route with a [RegexContext] handler.
-type RegexBuilder = regexRoute
-
 // regexRoute registers a Go regular expression match.
 type regexRoute struct{ matchSettings[*regexRoute] }
 
-var _ RouteBuilder[*RegexBuilder] = (*RegexBuilder)(nil)
-
 // newRegexRoute binds an ordinary regex handler to its registration.
-func newRegexRoute(state *commandBuilder) *RegexBuilder {
+func newRegexRoute(state *commandBuilder) *regexRoute {
 	b := &regexRoute{}
 	b.routeSettings = bindRouteSettings(state, b)
 	return b
@@ -397,8 +340,6 @@ type regexContinuation struct {
 	matchSettings[*regexContinuation]
 }
 
-var _ RouteBuilder[*regexContinuation] = (*regexContinuation)(nil)
-
 // Handle registers a manual or automatic reply callback with optional match data.
 //
 //	p.Regex("^(hi)$").Continue().Handle(func(c *sdk.ContinuationContext, match []string) error {
@@ -409,25 +350,3 @@ var _ RouteBuilder[*regexContinuation] = (*regexContinuation)(nil)
 func (b *regexContinuation) Handle[H regexContinuationHandler](handler H) {
 	b.handleMatch(handler)
 }
-
-// Scope shares non-generic registration and configuration on [Plugin] and [SubPlugin].
-// Only the SDK can implement its marker method. Use a concrete *Plugin or
-// *SubPlugin for helpers that call generic registration methods.
-type Scope interface {
-	Router
-	Every(jobID string, interval time.Duration) *IntervalBuilder
-	Cron(jobID, expr string) *CronBuilder
-	OnMessage() *MessageBuilder
-	BeforeSend() *BeforeSendBuilder
-	AfterSend() *AfterSendBuilder
-	web.Registrar
-	ConfigOptions(name string, fn func(context.Context, options.Query) (options.Page, error))
-	Config() config.Config
-	pluginScope()
-}
-
-// pluginScope seals Scope to SDK plugin registrations.
-func (*Plugin) pluginScope() {}
-
-// pluginScope seals Scope to SDK plugin registrations.
-func (*SubPlugin) pluginScope() {}

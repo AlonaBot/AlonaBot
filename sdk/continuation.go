@@ -173,7 +173,7 @@ func (c *invocation) callContinuation(target string, request, result proto.Messa
 		Payload: payload})
 	if err != nil {
 		failure := err.(*wire.CallError).ErrorInfo
-		return &Error{Code: errcode.Code(validate.PublicCode(failure.GetCode())), Message: failure.GetSafeMessage()}
+		return &errcode.Error{Code: errcode.Code(validate.PublicCode(failure.GetCode())), Message: failure.GetSafeMessage()}
 	}
 
 	if err := registry.Decode(response.Payload, result); err != nil {

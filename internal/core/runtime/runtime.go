@@ -6,6 +6,7 @@ package runtime
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -132,7 +133,12 @@ func New(opt Options) *Runtime {
 func (c *Runtime) SetHTTP(proxy *httpproxy.Server) { c.http = proxy }
 
 // SetDevelopment 保存已经核对的开发描述，供本次启动与后续恢复复用。
-func (c *Runtime) SetDevelopment(entry Development) { c.development.Store(entry.Manifest.ID, entry) }
+func (c *Runtime) SetDevelopment(entry Development) {
+	if entry.Manifest.Pages != nil {
+		entry.PageRevision = rand.Text()
+	}
+	c.development.Store(entry.Manifest.ID, entry)
+}
 
 // Development 返回组件最近一次交给 runtime 的只读开发描述。
 func (c *Runtime) Development(id string) (Development, bool) {

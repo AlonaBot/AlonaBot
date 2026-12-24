@@ -1,6 +1,6 @@
 // Package button declares typed actions for signed callback buttons.
 //
-// Use [Button] to choose a name and value type. Register the action with the
+// Use [New] to choose a name and value type. Register the action with the
 // plugin's OnButton method and call [Action.Button] to create a button that
 // passes the value to that handler.
 //
@@ -21,11 +21,11 @@ import (
 // Action binds a signed button action to its Go value type.
 type Action[T any] internaldecl.Button[T]
 
-// Button declares an action whose value has type T.
+// New declares an action whose value has type T.
 //
 // Build a button for an action that needs no additional value.
 //
-//	refresh := button.Button[struct{}]("refresh")
+//	refresh := button.New[struct{}]("refresh")
 //	p.OnButton(refresh).Handle(func(c *sdk.ButtonContext, _ struct{}) error {
 //		return c.Reply("Refreshed.")
 //	})
@@ -34,7 +34,7 @@ type Action[T any] internaldecl.Button[T]
 // Carry a specific record revision in a typed callback value.
 //
 //	type ReviewSelection struct { Ticket string; Revision int }
-//	review := button.Button[ReviewSelection]("review-revision")
+//	review := button.New[ReviewSelection]("review-revision")
 //	p.OnButton(review).Handle(func(c *sdk.ButtonContext, selection ReviewSelection) error {
 //		return c.Reply("Ticket " + selection.Ticket)
 //	})
@@ -44,7 +44,7 @@ type Action[T any] internaldecl.Button[T]
 // Non-pointer types can supply the version through SchemaVersion(). Otherwise
 // it is 1. Use the same declaration to build the button and register its
 // click handler.
-func Button[T any](name string) Action[T] {
+func New[T any](name string) Action[T] {
 	version := uint32(1)
 	var value T
 	if v, ok := any(value).(interface{ SchemaVersion() uint32 }); ok && reflect.TypeFor[T]().Kind() != reflect.Pointer {

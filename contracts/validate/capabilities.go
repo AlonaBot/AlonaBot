@@ -11,14 +11,12 @@ const (
 	HTTPProxyTokenBytes = 32
 )
 
-// ServiceCapabilityVersion 指定四项 Service 扩展能力的版本。
+// ServiceCapabilityVersion 指定 Service 扩展能力的版本。
 const ServiceCapabilityVersion = 1
 
 const (
 	// CapabilityServiceDiscover 标识按调用身份发现服务的协议能力。
 	CapabilityServiceDiscover = "service_discover"
-	// CapabilityServiceRoleAccess 标识服务 allowlist 的角色授权。
-	CapabilityServiceRoleAccess = "service_role_access"
 	// CapabilityServiceReentrant 标识显式服务重入。
 	CapabilityServiceReentrant = "service_reentrant"
 	// CapabilityServiceStream 标识带确认与背压的服务流。
@@ -29,7 +27,6 @@ const (
 func ServiceCapabilities() []*pb.ProtocolCapability {
 	return []*pb.ProtocolCapability{
 		{Name: CapabilityServiceDiscover, Version: ServiceCapabilityVersion},
-		{Name: CapabilityServiceRoleAccess, Version: ServiceCapabilityVersion},
 		{Name: CapabilityServiceReentrant, Version: ServiceCapabilityVersion},
 		{Name: CapabilityServiceStream, Version: ServiceCapabilityVersion},
 	}

@@ -68,7 +68,7 @@ func (c *Client) Inject(ctx context.Context, event *message.Event) (EventResult,
 	if err != nil {
 		return EventResult{}, err
 	}
-	raw, err = c.request(ctx, http.MethodPost, "/api/v2/debug/events", debugapi.EventRequest{Event: raw})
+	raw, err = c.request(ctx, http.MethodPost, adminapi.Prefix+"/debug/events", debugapi.EventRequest{Event: raw})
 	if err != nil {
 		return EventResult{}, err
 	}

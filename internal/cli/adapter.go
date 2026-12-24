@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/sdk/debug"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/spf13/cobra"
@@ -37,7 +39,7 @@ func newAdapterCommand() *cobra.Command {
 		Short: "List Adapter instances and runtime states",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return options.call(cmd, http.MethodGet, "/api/v2/adapter/instances", nil)
+			return options.call(cmd, http.MethodGet, adminapi.Prefix+"/instances", nil)
 		},
 	})
 
@@ -58,7 +60,7 @@ func newAdapterCommand() *cobra.Command {
 		if !json.Valid(config) {
 			return errors.New("instance config must contain valid JSON")
 		}
-		return options.call(cmd, http.MethodPost, "/api/v2/adapter/instances/create", struct {
+		return options.call(cmd, http.MethodPost, adminapi.Prefix+"/instances", struct {
 			PackageID  string          `json:"package_id"`
 			InstanceID string          `json:"instance_id"`
 			Config     json.RawMessage `json:"config"`
@@ -73,9 +75,11 @@ func newAdapterCommand() *cobra.Command {
 			Short: "Manage an Adapter instance",
 			Args:  cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return options.call(cmd, http.MethodPost, "/api/v2/adapter/instances/"+action, struct {
-					InstanceID string `json:"instance_id"`
-				}{args[0]})
+				path := adminapi.Prefix + "/instances/" + url.PathEscape(args[0])
+				if action == "delete" {
+					return options.call(cmd, http.MethodDelete, path, nil)
+				}
+				return options.call(cmd, http.MethodPost, path+"/"+action, nil)
 			},
 		}
 		instance.AddCommand(command)

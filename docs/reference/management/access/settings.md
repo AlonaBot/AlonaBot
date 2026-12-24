@@ -15,7 +15,7 @@
 
 要让用户知道命令为何被拒绝，在 `core_config.json` 中设置 `"reply": {"command_denied": true}`。默认关闭。开启后，用户带前缀输入静态路径命令时，Core 在原会话提示权限不足或命令、插件已停用。每条消息最多提示一次，连续触发没有频率限制，群聊中可能刷屏。
 
-`GET/PUT /api/v2/profiles/{id}/platform` 使用同名字段 `reply.command_denied`。非默认 Profile 可用 `true` 或 `false` 单独设置，传 `null` 或省略该字段时跟随 `default`。保存 `default` 时，传 `null` 或省略该字段会保留当前值。
+`GET/PUT /api/v3/profiles/{id}/platform` 使用同名字段 `reply.command_denied`。非默认 Profile 可用 `true` 或 `false` 单独设置，传 `null` 或省略该字段时跟随 `default`。保存 `default` 时，传 `null` 或省略该字段会保留当前值。
 
 ## 环境变量与文件写回
 
@@ -25,7 +25,7 @@
 
 ## Core 设置的校正
 
-Core 设置的记录由 `GET /api/v2/core/settings/corrections` 读取，清理由 `POST /api/v2/core/settings/prune` 写回。插件配置与 Adapter 实例配置的校正分别见[组件配置更新](../components/config-updates.md#配置校正与清理)与[Adapter 实例](../conversations/adapter-instances.md#实例配置)。
+Core 设置的记录由 `GET /api/v3/core/settings/corrections` 读取，清理由 `POST /api/v3/core/settings/prune` 写回。插件配置与 Adapter 实例配置的校正分别见[组件配置更新](../components/config-updates.md#配置校正与清理)与[Adapter 实例](../conversations/adapter-instances.md#实例配置)。
 
 ## 设置生效与命令行覆盖
 
@@ -56,15 +56,15 @@ Core 在 `listen` 地址（缺省 `127.0.0.1:7650`）上提供唯一的公开 HT
 
 插件路由的全部响应（含 Core 的错误响应）统一设置 `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups` 与 `X-Content-Type-Options: nosniff`，覆盖插件的同名头。
 
-Core 清除插件设置的全部 `Set-Cookie` 和 `Access-Control-Allow-Credentials`（含 trailer），Cookie 只以 WARN 记录名称；缺失 Content-Type 时补 `application/octet-stream`。HTML 页面按此沙箱策略返回。
+Core 清除插件设置的全部 `Set-Cookie` 和 `Access-Control-Allow-*`（含 trailer），Cookie 只以 WARN 记录名称；缺失 Content-Type 时补 `application/octet-stream`。只有页面静态资源带 `Access-Control-Allow-Origin: *`。
 
 私有插件路由的认证见[管理认证](authentication.md#私有插件路由认证)。
 
 ### Adapter 路由与代理凭证
 
-Adapter 按[接收平台的回调](https://alonabot.github.io/docs/develop/adapter-http#接收平台的回调)声明路由。Core 在统一端口的 `/plugins/<Adapter 包 ID>/...` 下提供这些路由，例如 OneBot 11 反向 WebSocket。路由规则与插件相同：私有路由需要 Core 会话，非 GET/HEAD 的 Cookie 请求还要验证 CSRF 与 Origin。
+Adapter 按[接收平台的回调](https://alonabot.github.io/docs/develop/adapter-http#接收平台的回调)声明路由。Core 在统一端口的 `/plugins/<Adapter 包 ID>/...` 下提供这些路由，例如 OneBot 11 反向 WebSocket。与插件共用[请求权限规则](authentication.md#私有插件路由认证)。
 
-`Auth` 的零值要求 Core 会话；使用 `.Auth(web.AuthPlatformToken)` 时，Core 代理保留入站的 `Authorization`，由 Adapter 校验平台凭证并按平台约定响应。插件路由的 `Authorization` 一律被清除。
+公开入口显式声明 `.Permission(request.Anyone)`。平台回调用 `.Permission(request.Check(verify))`，回调可读取平台 `Authorization`、方法、路径、原始查询串和远端地址，无法读取正文。Core 清除外部 `X-Alonabot-*`、Cookie、代理凭证与管理令牌，包括重复头和 trailer。`Decision` 零值拒绝并返回 403。独立监听的 `Bot.Handler` 将 `OwnPage` 和 `WebUI` 视为假。
 
 两者都会清除入站的 Cookie、CSRF、Forwarded 与 X-Forwarded-*，并注入内部代理凭证；SDK 先恒定时间比较该凭证，比较后移除，再进入用户 Handler。
 
@@ -92,7 +92,7 @@ CLI 和 `embedded.New().Run()` 启动时将 `proxy` 应用于进程的 `HTTP_PRO
 
 ### 读写与生效
 
-`GET`/`PUT /api/v2/core/downloads` 同时读写 `proxy`，见[源码构建](../components/source-build.md#go-下载与模块代理)。修改 `proxy` 后要重启 Core。由插件进程直接发起的图片渲染见[渲染服务设置](#渲染服务设置)。
+`GET`/`PUT /api/v3/core/downloads` 同时读写 `proxy`，见[源码构建](../components/source-build.md#go-下载与模块代理)。修改 `proxy` 后要重启 Core。由插件进程直接发起的图片渲染见[渲染服务设置](#渲染服务设置)。
 
 ## 查看已保存的秘密
 
@@ -100,13 +100,13 @@ CLI 和 `embedded.New().Run()` 启动时将 `proxy` 应用于进程的 `HTTP_PRO
 
 | 位置 | 方法与路径 |
 | --- | --- |
-| 组件配置，包括官方 Agent 的模型提供商 | `POST /api/v2/secrets/{plugin}/{path}/reveal` |
-| Adapter 实例配置 | `POST /api/v2/adapters/{adapter_id}/instances/{instance_id}/secrets/{path}/reveal` |
-| 渲染服务令牌 | `POST /api/v2/core/render/token/reveal` |
+| 组件配置，包括官方 Agent 的模型提供商 | `POST /api/v3/secrets/{plugin}/{path}/reveal` |
+| Adapter 实例配置 | `POST /api/v3/instances/{id}/secrets/{path}/reveal` |
+| 渲染服务令牌 | `POST /api/v3/core/render/token/reveal` |
 
 `path` 用点连接各段，数组下标单独占一段，键内的 `~` 与 `.` 分别写成 `~0` 与 `~1`。实例配置和渲染令牌返回设置文件中的原文，`${NAME}` 引用不展开。由宿主代码提供的配置不能读取。
 
-`core_config.json` 的 `direct_secret_reveal` 缺省为 `false`，此时请求体须再次提交管理令牌 `{"token":"…"}`，否则返回 403。设为 `true` 后可省略请求体，任何通过管理认证的会话都能读取全部秘密。`GET`/`PUT /api/v2/core/secret-reveal` 读写 `{"direct":true}`，开启时须附带 `token`，关闭时不需要，修改立即生效。每次成功读取都写入一条 Core 日志，只含位置，不含原值。
+`core_config.json` 的 `direct_secret_reveal` 缺省为 `false`，此时请求体须再次提交管理令牌 `{"token":"…"}`，否则返回 403。设为 `true` 后可省略请求体，任何通过管理认证的会话都能读取全部秘密。`GET`/`PUT /api/v3/core/secret-reveal` 读写 `{"direct":true}`，开启时须附带 `token`，关闭时不需要，修改立即生效。每次成功读取都写入一条 Core 日志，只含位置，不含原值。
 
 ## 渲染服务设置
 
@@ -126,10 +126,10 @@ CLI 和 `embedded.New().Run()` 启动时将 `proxy` 应用于进程的 `HTTP_PRO
 
 | 方法与路径 | 请求 | 成功响应 |
 | --- | --- | --- |
-| `GET /api/v2/core/render` | 无请求体 | `{"enabled":true,"endpoint":"http://renderer:8999","token":{"$secret_set":true}}` |
-| `PUT /api/v2/core/render` | `{"enabled":true,"endpoint":"http://renderer:8999","token":"${RENDER_TOKEN}"}` | `{}` |
-| `GET /api/v2/core/render/status` | 无请求体 | `{"status":"ready","enabled":true,"endpoint":"http://renderer:8999","configured":true,"service":{"version":"0.2.0","capabilities":["restricted"],"engines":{"chromium":{"state":"ready","concurrency":1}}}}` |
-| `POST /api/v2/core/render/test` | `{}` 或空请求体 | `{"ok":true,"image":{"media_type":"image/png","data_base64":"…","width":408,"height":178},"duration_ms":52,"engine":"chromium"}` |
+| `GET /api/v3/core/render` | 无请求体 | `{"enabled":true,"endpoint":"http://renderer:8999","token":{"$secret_set":true}}` |
+| `PUT /api/v3/core/render` | `{"enabled":true,"endpoint":"http://renderer:8999","token":"${RENDER_TOKEN}"}` | `{}` |
+| `GET /api/v3/core/render/status` | 无请求体 | `{"status":"ready","enabled":true,"endpoint":"http://renderer:8999","configured":true,"service":{"version":"0.2.0","capabilities":["restricted"],"engines":{"chromium":{"state":"ready","concurrency":1}}}}` |
+| `POST /api/v3/core/render/test` | `{}` 或空请求体 | `{"ok":true,"image":{"media_type":"image/png","data_base64":"…","width":408,"height":178},"duration_ms":52,"engine":"chromium"}` |
 
 PUT 省略字段或传 `enabled: null`、`endpoint: null` 保留原值。`token` 接受字符串或完整环境变量引用，显式 `null` 或空串清除。非法地址和提交占位对象返回 400。旧文件缺少 `enabled` 时，首次 PUT 会保存修改前的有效开关，显式传入布尔值时以请求为准。关闭只需 `{"enabled":false}`。
 
