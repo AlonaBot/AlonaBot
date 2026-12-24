@@ -41,6 +41,7 @@ type TraceSummary struct {
 	LogsByLevel    map[string]int64 `json:"logs_by_level"`
 	PartialExpired bool             `json:"partial_expired"`
 	Incomplete     bool             `json:"incomplete"`
+	Idle           bool             `json:"idle"` // 空跑的周期作业，规则见 activeTrace。
 	Seq            int64            `json:"seq,string"`
 }
 
@@ -148,7 +149,15 @@ func (s *Snapshot) summaries(rows []traceRow) (map[string]*TraceSummary, error) 
 	for _, row := range rows {
 		ids = append(ids, row.TraceID)
 		result[row.TraceID] = &TraceSummary{TraceID: row.TraceID, RootSpanID: row.RootSpanID, RootCategory: textPointer(string(row.RootCategory)), Title: row.Title, Source: row.Source,
-			StartedAt: recordedTime(row.StartedAt), EndedAt: recordedEnd(row.EndedAt), Status: textPointer(string(row.Status)), Categories: []Category{}, LogsByLevel: levelCounts(), PartialExpired: row.Expired, Incomplete: row.Incomplete, Seq: row.LastSeq}
+			StartedAt: recordedTime(row.StartedAt), EndedAt: recordedEnd(row.EndedAt), Status: textPointer(string(row.Status)), Categories: []Category{}, LogsByLevel: levelCounts(), PartialExpired: row.Expired, Incomplete: row.Incomplete, Idle: true, Seq: row.LastSeq}
+	}
+
+	var active []string
+	if err := s.db.Table("traces").Where(inStrings("trace_id", ids)).Where(s.activeTrace()).Pluck("trace_id", &active).Error; err != nil {
+		return nil, err
+	}
+	for _, id := range active {
+		result[id].Idle = false
 	}
 
 	var categories []struct {

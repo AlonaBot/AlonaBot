@@ -20,6 +20,7 @@ type LogQuery struct {
 	Sources, Instances, RootCategories         []string
 	Levels                                     []slog.Level
 	Keyword, TraceID, SpanID, ContainsCategory string
+	HideIdleJobs                               bool // 只作用于 Trace 视图，见 activeTrace。
 	Page                                       PageRequest
 }
 
@@ -122,6 +123,9 @@ func (s *Snapshot) filterTraces(f LogQuery) *gorm.DB {
 	if f.ContainsCategory != "" {
 		query = query.Where(s.hasCategory("traces.trace_id", f.ContainsCategory))
 	}
+	if f.HideIdleJobs {
+		query = query.Where(s.activeTrace())
+	}
 	if f.SpanID != "" {
 		span := s.members(s.db.Table("spans"), "first_seq").Select("span_id").Where(eq("spans.trace_id", column("traces.trace_id"))).Where(eq("span_id", f.SpanID))
 		query = query.Where(exists{query: span})
@@ -137,6 +141,19 @@ func (s *Snapshot) filterTraces(f LogQuery) *gorm.DB {
 		query = query.Where(match)
 	}
 	return query
+}
+
+// activeTrace 排除空跑的周期作业：没有失败，没写日志，处理器内也没有调用任何步骤。
+func (s *Snapshot) activeTrace() clause.Expression {
+	steps := s.db.Table("spans").Select("span_id").Where(eq("spans.trace_id", column("traces.trace_id"))).
+		Where(clause.Neq{Column: column("parent_span_id"), Value: column("traces.root_span_id")})
+	logs := s.positions().Select("record_id").Where(eq("log_locations.trace_id", column("traces.trace_id")))
+	return clause.Or(
+		clause.Neq{Column: column("event_type"), Value: "scheduled"},
+		clause.Not(clause.Like{Column: column("title"), Value: "job.%"}),
+		clause.Not(inStrings("status", []string{string(Running), string(Succeeded)})),
+		exists{query: steps}, exists{query: logs},
+	)
 }
 
 // countLogs 从同一快照计算不跨级别重复的日志数。

@@ -11,7 +11,7 @@
 
 ## `GET /api/v3/logs/query`
 
-- 参数：view、from、to、date、source、instance_id、level、q、trace_id、span_id、root_category、contains_category、limit、cursor。
+- 参数：view、from、to、date、source、instance_id、level、q、trace_id、span_id、root_category、contains_category、hide_idle_jobs、limit、cursor。
 - 200 响应：view、rows、首屏 counts、快照与前后游标。rows 的元素各有一个 log 或 trace。
 
 ## `GET /api/v3/traces/{id}`
@@ -45,6 +45,7 @@ Trace/Span 标识是完整的 32 位十六进制，接受大小写。Trace 详�
 - source 与 instance_id 均可重复，各自及二者之间取 OR。source 精确匹配组件日志来源，instance_id 匹配平台账号标签。未指定时读取全部来源。
 - level 可重复，支持 debug、info、warn、error、critical，默认全部。ERROR 与 CRITICAL 分开。自定义 slog 级别按相邻标准级别的下界归类；原始日志保留实际级别名。
 - q 对字面子串做不区分大小写匹配，日志查正文、结构化属性、原始记录和索引中的 Trace ID，Trace 另查固定标题、ID、步骤类别、操作名和步骤名称。还查执行记录的阶段、名称、目标模型、实际模型及每份保留上下文中最后一条用户消息的文本。trace_id、span_id 按可信索引精确定位。root_category 筛入口，可重复并取 OR；指定后只返回入口类别匹配的 Trace 及其日志，不含未分组日志。contains_category 要求有对应类别的保留步骤。
+- hide_idle_jobs 默认 false，设为 true 时 trace 视图不返回 idle 为 true 的 Trace，counts.traces 也不计入。raw 视图不受影响。
 - 不同维度取 AND。Trace 按日志命中时，同一条关联日志须满足指定的来源、级别、关键词、时间窗及步骤条件。未指定级别时也可用固定 Trace 入口来源匹配 source、调用或步骤文字匹配 q。账号来源由关联日志证明。
 - limit 缺省 50，上限为生效的 OPTIONS_PAGE 的十倍。下一页使用 prev_cursor 或 next_cursor，重复相同筛选和有效 limit。首屏 counts 分别报告 logs、traces、logs_by_level；后续页省略 counts。
 
@@ -71,7 +72,7 @@ Core 日志优先展示索引中的 `trace_id`。索引尚无编号时，日志�
 
 ## Trace 摘要
 
-Trace 摘要带 trace_id、root_span_id、root_category、title、source、started_at、ended_at、status、categories、span_count、log_count、logs_by_level、partial_expired、incomplete、seq。摘要计数始终取完整保留范围。
+Trace 摘要带 trace_id、root_span_id、root_category、title、source、started_at、ended_at、status、categories、span_count、log_count、logs_by_level、partial_expired、incomplete、idle、seq。摘要计数始终取完整保留范围。idle 表示空跑的周期作业：状态为 running 或 succeeded，没有关联日志，处理器内也没有调用任何步骤。作业随后写日志、调用步骤或失败时变为 false。
 
 历史仅日志的分组保持 root_span_id、root_category、status、ended_at 为 null。
 
