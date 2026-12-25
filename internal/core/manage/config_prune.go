@@ -93,7 +93,7 @@ func (s *Service) pruneConfig(ctx context.Context, id string) (*pendingConfig, e
 	}
 	unlock := s.lock(id)
 	defer unlock()
-	schema, _, _, err := s.configResources(ctx, id)
+	schema, err := s.configResources(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +108,6 @@ func (s *Service) pruneConfig(ctx context.Context, id string) (*pendingConfig, e
 	if _, err := s.configurations().Replace(ctx, id, active, pruned); err != nil {
 		return nil, err
 	}
-	redacted, err := s.redactConfig(ctx, active, schema, pruned)
+	redacted, err := s.redactConfig(ctx, active, schema, pruned, nil)
 	return &pendingConfig{BaseGeneration: active, Config: redacted}, err
 }

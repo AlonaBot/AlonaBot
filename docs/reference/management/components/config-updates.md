@@ -9,7 +9,44 @@
 
 ### Active 配置
 
-`GET /api/v1/plugins/{id}/config`，查看 `active_revision`、`corrections` 与 `unknown`
+`GET /api/v1/plugins/{id}/config` 返回配置快照、`schema`、`active_revision`、`corrections` 与 `unknown`。`active` 和 `pending.config` 中的秘密只显示设置状态，涉及秘密的校正记录省略 `original`，`unknown` 只列路径。
+
+成功响应带强 `ETag` 和 `Cache-Control: private, no-cache`。再次读取时用 `If-None-Match` 验证，正文未变时返回 `304`，变更后返回 `200`、新正文和新 `ETag`。
+
+### 批量读取翻译与表单
+
+管理页面可用一次 `GET /api/v1/plugins/resources` 取得全部未卸载组件的资源，包括 Adapter、Agent 和 WebUI。`plugins` 按组件 ID 索引。例如，下面的组件只有英文配置译文，中文消息也只提供了一个键。
+
+```json
+{
+  "plugins": {
+    "demo": {
+      "i18n": {"en-US":{"name":{"hint":"Display name"}}},
+      "messages": {"en-US":{"hello":"Hello","bye":"Bye"},"zh-CN":{"hello":"你好"}},
+      "config_schema": {"name":{"type":"string"}},
+      "instance_schema": null
+    }
+  }
+}
+```
+
+`i18n` 和 `messages` 分别按语言标签保留各语言文件的 `config` 和 `messages` 原文，缺少对应字段的语言不出现在该映射中。没有翻译时两个映射均为 `{}`。客户端自行选择语言并用英文补齐缺项。响应与 `Accept-Language` 无关。
+
+`config_schema` 与组件配置接口的 `schema` 相同，无配置时为 `null`。Adapter 的 `instance_schema` 与[实例配置接口](../conversations/adapter-instances.md#实例配置)相同，其他组件为 `null`。响应只包含表单和翻译，不含配置值、秘密或运行状态。
+
+单个组件读取失败时，该条目包含脱敏的 `error`，`i18n` 和 `messages` 均为 `{}`，`config_schema` 和 `instance_schema` 均为 `null`，其他组件仍可使用。响应带强 `ETag` 和 `Cache-Control: private, no-cache`。用 `If-None-Match` 重新验证时，命中返回 `304`，客户端可复用缓存正文。
+
+### 组件翻译
+
+管理客户端按需请求 `GET /api/v1/plugins/{id}/i18n`。例如，发送 `Accept-Language: zh-CN` 可得到以下响应。
+
+```json
+{"locale":"zh-CN","config":{"name":{"hint":"显示名称"}},"messages":{"hello":"你好，{name}！"}}
+```
+
+Core 按 `Accept-Language` 的偏好顺序匹配完整标签或同语种，未匹配时使用 `en-US`。`locale` 表示选中的语言。`messages` 缺少的键由 `en-US` 逐个补齐。只有选中语言缺少整个 `config` 时才使用英文配置译文。
+
+静态 WebUI 也可读取翻译。没有翻译资源时返回 `200` 和 `{"locale":"en-US","config":{},"messages":{}}`，组件不存在时返回 `404`。响应带强 `ETag`、`Cache-Control: private, no-cache` 和 `Vary: Accept-Language`。再次请求时用 `If-None-Match` 发送已缓存的标签，命中时返回 `304`，沿用缓存正文。
 
 ### 编辑 Pending
 

@@ -85,6 +85,13 @@ func (s *Store) Commands(ctx context.Context, pluginID string) ([]Command, error
 	return rows, err
 }
 
+// AllCommands 一次读出全部组件的命令策略覆盖。
+func (s *Store) AllCommands(ctx context.Context) ([]Command, error) {
+	var rows []Command
+	err := s.db.WithContext(ctx).Find(&rows).Error
+	return rows, err
+}
+
 // CommandSnapshot 在一个只读事务中检查 subjects 的禁止状态并读取插件覆盖。
 // subjects 只包含实际存在的 Actor 与 Target；命中任一禁止时返回 true，无需读取覆盖。
 func (s *Store) CommandSnapshot(ctx context.Context, pluginID string, subjects []GlobalDeny) ([]Command, bool, error) {

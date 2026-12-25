@@ -217,7 +217,7 @@ func (r *Router) commandMenuForTarget(ctx context.Context, instance adapter.Inst
 		if !command.GetMenu() || command.GetDynamicAvailability() || command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH || !r.available(route.candidate) {
 			continue
 		}
-		names := index.names[route.pluginID][route.route.GetRouteId()]
+		names := index.plugins[route.pluginID].EffectiveNames[route.route.GetRouteId()]
 		if len(names) == 0 || len(names[0]) != 1 || !validMenuName(names[0][0]) {
 			continue
 		}

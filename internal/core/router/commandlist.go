@@ -51,7 +51,7 @@ func (r *Router) listCommands(ctx context.Context, _ Caller, in *wire.Inbound) w
 		if command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH || !r.available(route.candidate) {
 			continue
 		}
-		names := index.names[route.pluginID][route.route.GetRouteId()]
+		names := index.plugins[route.pluginID].EffectiveNames[route.route.GetRouteId()]
 		if len(names) == 0 {
 			continue
 		}

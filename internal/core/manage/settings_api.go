@@ -540,6 +540,11 @@ func redactSecretPath(value any, path []string) {
 	if !ok {
 		return
 	}
+	// Pending 中的单个对象会在校正时转成列表，应用前也要遮盖元素内的秘密。
+	if path[0] == "*" {
+		redactSecretPath(object, path[1:])
+		return
+	}
 	child, found := object[path[0]]
 	if !found {
 		return

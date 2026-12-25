@@ -4,6 +4,7 @@
 
 - `GET /api/v1/core/telemetry` 支持用 `since` 只获取新增历史点。`GET /api/v1/logs/history` 支持用 `from` 和 `to` 查询含首尾两天的日志。 ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
 - 管理客户端可一次查询所有已安装组件的 GitHub 最新版本，按仓库获取结果或错误。批量查询与单仓库发布预览共用 10 分钟缓存并合并相同并发查询。Core 支持配置 GitHub API 令牌，令牌只发送到官方 API，发布预览和组件安装、更新遇到限流或令牌无效时会返回对应的管理错误。Core 自更新在更新状态中记录失败原因。 ([#551](https://github.com/AlonaBot/AlonaBot/pull/551))
+- 管理客户端可通过 `GET /api/v1/commands/policies` 一次读取全部已安装组件的命令策略。组件配置、单个和批量命令策略均支持 `ETag` 验证，内容未变时返回 `304`。 ([#549](https://github.com/AlonaBot/AlonaBot/pull/549))
 - 已直接交付结果的工具可调用 `ToolContext.Terminate()` 请求结束本轮。工具成功后，调用方可读取 `tool.Result.Terminate` 决定是否继续请求模型。 ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - 插件可通过配套 Agent 改写一次性响应和流式正文、拦截工具调用或修改参数，以及改写模型看到的工具结果。`BeforeToolCall` 可在拦截时要求立即结束本轮。 ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - 管理员可按 Profile 开启 `reply.command_denied`。用户带前缀输入静态路径命令时，Core 会在原会话提示权限不足或命令、插件已停用。默认关闭。
@@ -40,6 +41,7 @@
 - 停机期间到期的一次性 `at` 任务原先会被丢弃。现在只要组件仍登记对应的处理函数，Core 就会在恢复调度后立即补执行一次，`ScheduledPayload.ScheduledAt` 保留原定时间。周期任务仍跳过错过的轮次。
 - Core 忽略 `adapter_dependencies`。需要提示用户的插件请改用 `adapters`。旧解析器会拒绝新字段，请先升级 Core、商店生成器与 WebUI，再发布带新字段的插件。
 - `GET /api/v1/logs/query` 的 `root_category` 可重复传入，例如 `root_category=event&root_category=command` 同时查询事件和命令调用，不含未分组日志。只传一个值时结果不变。 ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))
+- **管理接口不兼容变更**：`GET /api/v1/plugins/{id}/config` 移除 `i18n` 和 `messages`。使用 `GET /api/v1/plugins/resources` 一次读取全部组件的所有语言译文和配置表单，由客户端选择语言并补齐英文。也可通过 `GET /api/v1/plugins/{id}/i18n` 和 `Accept-Language` 读取单个组件的一种语言。 ([#549](https://github.com/AlonaBot/AlonaBot/pull/549))
 - 破坏性变更：命令移除 `Args`、`Optional`、`RawTail`，固定名称、可选值、默认值和原始尾部改用结构体标签与指针。直接传入 `c` 并使用 `slog`，移除 `c.Context()`、`c.Logger()`。派生协程继承调用日志归属，回调返回后只保留组件来源。
 - 破坏性变更：用 `rule.FromAdapterIDs` 替代 `FromAdapters`，实例方法与格式策略取代 `WithCapabilities`。扩展段使用定义的 `Segment`，动作使用 `Call` 或 `CallRaw`，移除 `message.Extension` 和 `CallAction`。
 - **SDK 不兼容变更**：`config.Values` 改名为 `config.Config`，移除 `config.Prepare`、`config.Loader` 和 `config.Prepared`。请通过 `Config()` 读取准备好的配置。
@@ -50,6 +52,7 @@
 
 ### Fixed
 
+- 修复组件配置接口可能返回秘密原值的问题：待应用配置把列表写成单个对象时，以及字段改为秘密后仍留有旧校正记录时，都会遮盖原值。 ([#549](https://github.com/AlonaBot/AlonaBot/pull/549))
 - 组件需要手动迁移时，管理 API 现在返回 `NEEDS_MANUAL_MIGRATION`，HTTP 状态仍为 412。客户端可直接按错误码判断。 ([#536](https://github.com/AlonaBot/AlonaBot/pull/536))
 - 定时任务等长时间运行的处理函数发送大图片、视频、文件或平台专有格式的消息时，不再固定在 30 秒后超时，而是使用处理函数剩余的时间。此前网络较慢时，较大的视频总是发送失败。插件需用新版 SDK 重新构建。 ([#533](https://github.com/AlonaBot/AlonaBot/pull/533))
 - Core 不再限制命令说明的长度，改由各平台适配器处理。此前只要有一条说明超过 256 个字符，整份自动菜单就会停止更新。更新 Telegram 适配器后，菜单会缩短过长的说明，帮助中保留完整内容。 ([#534](https://github.com/AlonaBot/AlonaBot/pull/534))

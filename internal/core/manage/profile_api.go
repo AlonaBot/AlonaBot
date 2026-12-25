@@ -43,7 +43,7 @@ func (s *Service) profileSchema(ctx context.Context, id string) (*configschema.S
 		return nil, nil
 	}
 	return profile.ReadActiveSchema(ctx, s.opt.Store.Component, id, func(ctx context.Context, id, _ string) (*configschema.Schema, error) {
-		raw, _, _, err := s.configResources(ctx, id)
+		raw, err := s.configResources(ctx, id)
 		if err != nil || len(raw) == 0 {
 			return nil, err
 		}

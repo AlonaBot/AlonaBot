@@ -53,8 +53,7 @@ func (s *Service) diagnostics(w http.ResponseWriter, r *http.Request) {
 				}
 				return schema.Canonical(), nil
 			}
-			schema, _, _, err := s.configResources(ctx, id)
-			return schema, err
+			return s.configResources(ctx, id)
 		},
 	}
 

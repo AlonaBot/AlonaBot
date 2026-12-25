@@ -57,7 +57,7 @@ func (s *Service) packageChangelog(w http.ResponseWriter, r *http.Request) {
 // coreChangelog 从内置发行记录中返回所选语言的 Core 变更条目。
 func (s *Service) coreChangelog(w http.ResponseWriter, r *http.Request) {
 	tags, _, _ := language.ParseAcceptLanguage(r.Header.Get("Accept-Language"))
-	locale := selectChangelogLocale([]string{manifest.ChangelogLocale, "zh-CN"}, tags)
+	locale := matchLocale([]string{manifest.ChangelogLocale, "zh-CN"}, tags)
 	respond(w, changelogResponse{Locale: locale, Entries: splitChangelog(coreChangelogMarkdown[locale])}, nil)
 }
 
@@ -93,7 +93,7 @@ func readChangelog(root fs.FS, acceptLanguage string) (changelogResponse, error)
 		for _, file := range files {
 			locales = append(locales, strings.TrimSuffix(file.Name(), manifest.ChangelogExtension))
 		}
-		locale := selectChangelogLocale(locales, tags)
+		locale := matchLocale(locales, tags)
 		raw, err := fs.ReadFile(root, dir+"/"+locale+manifest.ChangelogExtension)
 		if err != nil {
 			return result, err
@@ -106,8 +106,8 @@ func readChangelog(root fs.FS, acceptLanguage string) (changelogResponse, error)
 	return result, nil
 }
 
-// selectChangelogLocale 优先匹配请求的完整语言标签或同语种记录，否则选缺省语言。
-func selectChangelogLocale(locales []string, tags []language.Tag) string {
+// matchLocale 优先匹配请求的完整语言标签或同语种版本，否则选缺省语言。
+func matchLocale(locales []string, tags []language.Tag) string {
 	for _, tag := range tags {
 		locale := tag.String()
 		if slices.Contains(locales, locale) {

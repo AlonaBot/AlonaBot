@@ -18,6 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
+	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
@@ -32,15 +33,13 @@ type pendingConfig struct {
 }
 
 type pluginConfig struct {
-	ActiveGeneration string                     `json:"active_generation"`
-	ActiveRevision   uint64                     `json:"active_revision"`
-	Active           json.RawMessage            `json:"active"`
-	Pending          *pendingConfig             `json:"pending"`
-	Schema           json.RawMessage            `json:"schema"`
-	I18n             map[string]json.RawMessage `json:"i18n"`
-	Messages         map[string]json.RawMessage `json:"messages"`
-	Corrections      []configschema.Correction  `json:"corrections"`
-	Unknown          []string                   `json:"unknown"`
+	ActiveGeneration string                    `json:"active_generation"`
+	ActiveRevision   uint64                    `json:"active_revision"`
+	Active           json.RawMessage           `json:"active"`
+	Pending          *pendingConfig            `json:"pending"`
+	Schema           json.RawMessage           `json:"schema"`
+	Corrections      []configschema.Correction `json:"corrections"`
+	Unknown          []string                  `json:"unknown"`
 }
 
 // configurations 创建绑定 Core 状态库与数据目录的配置服务。
@@ -54,8 +53,11 @@ func (s *Service) configRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/config", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.readConfig(r.Context(), r.PathValue("id"))
-		respond(w, result, err)
+		respondCached(w, r, result, err)
 	})
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/i18n", s.pluginTranslations)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/resources", s.pluginResources)
+
 	mux.HandleFunc("POST "+adminapi.Prefix+"/plugins/{id}/config/prune", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.pruneConfig(r.Context(), r.PathValue("id"))
 		respond(w, result, err)
@@ -111,65 +113,99 @@ func (s *Service) configRoutes(mux *http.ServeMux) {
 	})
 }
 
-// configResources 从组件声明资源读取配置 Schema、翻译和消息示例。
-func (s *Service) configResources(ctx context.Context, id string) (json.RawMessage, map[string]json.RawMessage, map[string]json.RawMessage, error) {
-	// 1. 拒绝静态 WebUI，再从开发源或安装目录读取可选的 Schema 和本地化文件。
+// configResources 读取组件的可选配置声明，静态 WebUI 没有配置。
+func (s *Service) configResources(ctx context.Context, id string) (json.RawMessage, error) {
 	in, err := s.installed(ctx, id)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
 	if in.Role == component.RoleWebUI && in.Entrypoint == "" {
-		return nil, nil, nil, invalid("webui has no config")
+		return nil, invalid("webui has no config")
 	}
 
-	var raw []byte
-	var files map[string][]byte
+	var raw json.RawMessage
 	if in.Source == component.DevelopmentSource {
-		raw, files, err = s.opt.Components.DevelopmentConfig(id)
+		raw, _, err = s.opt.Components.DevelopmentConfig(id)
 		if err != nil {
-			return nil, nil, nil, err
-		}
-	} else {
-		directory := s.directory(in)
-		raw, err = os.ReadFile(filepath.Join(directory, "plugin_config_schema.json"))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, nil, nil, err
-		}
-
-		files, err = installedTranslations(directory)
-		if err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
 	}
+	return s.configSchema(in, raw)
+}
 
-	// 2. 将存在的 Schema 校验并转换为标准形式，供下游读取声明。
-	var schema json.RawMessage
-	if len(raw) > 0 {
-		parsed, problems := configschema.Parse(raw)
-		if len(problems) != 0 {
-			return nil, nil, nil, invalid(fmt.Sprintf("invalid config schema: %v", problems))
-		}
-		schema = parsed.Canonical()
-	}
-
-	// 3. 按语言汇总本地化文件的 config 和 messages 字段。
-	translations := make(map[string]json.RawMessage)
-	messages := make(map[string]json.RawMessage)
-	for name, content := range files {
-		var roots map[string]json.RawMessage
-		if err := json.Unmarshal(content, &roots); err != nil {
-			return nil, nil, nil, fmt.Errorf("read config translations %s: %w", name, err)
-		}
-		tag := strings.TrimSuffix(name, ".json")
-		if value, ok := roots["messages"]; ok {
-			messages[tag] = value
-		}
-		if config, ok := roots["config"]; ok {
-			translations[tag] = config
+// configSchema 读取可选的安装包声明，开发组件可复用随翻译取得的声明。
+func (s *Service) configSchema(in component.Install, raw json.RawMessage) (json.RawMessage, error) {
+	var err error
+	if in.Source != component.DevelopmentSource {
+		raw, err = os.ReadFile(filepath.Join(s.directory(in), "plugin_config_schema.json"))
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
 		}
 	}
+	if err != nil || len(raw) == 0 {
+		return nil, err
+	}
+	parsed, problems := configschema.Parse(raw)
+	if len(problems) != 0 {
+		return nil, invalid(fmt.Sprintf("invalid config schema: %v", problems))
+	}
+	return parsed.Canonical(), nil
+}
 
-	return schema, translations, messages, nil
+// pluginTranslations 按请求语言返回单个组件的翻译。
+func (s *Service) pluginTranslations(w http.ResponseWriter, r *http.Request) {
+	raw, err := s.readTranslations(r.Context(), r.PathValue("id"), r.Header.Get("Accept-Language"))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	w.Header().Add("Vary", "Accept-Language")
+	serveCachedJSON(w, r, raw)
+}
+
+// readTranslations 在组件锁内读取同一版本的文案，静态 WebUI 也可独立提供翻译。
+func (s *Service) readTranslations(ctx context.Context, id, acceptLanguage string) ([]byte, error) {
+	// 1. 开发组件沿用当前发布的内存资源，安装组件读取对应版本目录。
+	unlock := s.lock(id)
+	defer unlock()
+	in, err := s.installed(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	_, files, err := s.translationFiles(in)
+	if err != nil {
+		return nil, err
+	}
+
+	// 2. 同语种有多个候选时按文件名字典序选择。
+	locales := make([]string, 0, len(files))
+	for name := range files {
+		locales = append(locales, strings.TrimSuffix(name, ".json"))
+	}
+	slices.Sort(locales)
+	tags, _, _ := language.ParseAcceptLanguage(acceptLanguage)
+	locale := matchLocale(locales, tags)
+
+	// 3. 先解码英文，再用选中语言逐键覆盖消息、整体替换配置译文。
+	var text struct {
+		Config   json.RawMessage   `json:"config"`
+		Messages map[string]string `json:"messages"`
+	}
+	text.Config = json.RawMessage(`{}`)
+	text.Messages = make(map[string]string)
+	for _, tag := range slices.Compact([]string{"en-US", locale}) {
+		name := tag + ".json"
+		if content, ok := files[name]; ok {
+			if err := json.Unmarshal(content, &text); err != nil {
+				return nil, fmt.Errorf("read translations %s: %w", name, err)
+			}
+		}
+	}
+	return json.Marshal(struct {
+		Locale   string            `json:"locale"`
+		Config   json.RawMessage   `json:"config"`
+		Messages map[string]string `json:"messages"`
+	}{locale, text.Config, text.Messages})
 }
 
 // errCodeComponentConfig 表示管理端只允许查看宿主登记的配置。
@@ -209,7 +245,7 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 	defer unlock()
 
 	// 1. 在同一组件锁下读取配置声明和 Active、Pending 快照。
-	schema, translations, messages, err := s.configResources(ctx, id)
+	schema, err := s.configResources(ctx, id)
 	if err != nil {
 		return pluginConfig{}, err
 	}
@@ -218,26 +254,25 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 		return pluginConfig{}, err
 	}
 
-	// 2. 遮盖两份快照中的秘密，避免将待应用配置的秘密带入管理响应。
-	redacted, err := s.redactConfig(ctx, active, schema, snapshot)
+	// 2. 校正记录可能早于当前配置声明，读取时按两代秘密路径重新遮盖原值。
+	current, err := s.opt.Store.Component.CurrentConfig(ctx, id)
 	if err != nil {
 		return pluginConfig{}, err
 	}
-	if pending != nil {
-		pending.Config, err = s.redactConfig(ctx, active, schema, pending.Config)
-		if err != nil {
+	corrections := []configschema.Correction{}
+	if active != "" && s.opt.Components.CodeConfig(id) == nil {
+		if err := json.Unmarshal([]byte(current.Corrections), &corrections); err != nil {
 			return pluginConfig{}, err
 		}
 	}
 
-	// 3. 返回 Active 的修正记录、有效配置中的未知路径和当前修订。
-	corrections := []configschema.Correction{}
-	if active != "" && s.opt.Components.CodeConfig(id) == nil {
-		current, readErr := s.opt.Store.Component.CurrentConfig(ctx, id)
-		err = readErr
-		if err == nil {
-			err = json.Unmarshal([]byte(current.Corrections), &corrections)
-		}
+	// 3. 遮盖两份快照，只列出 Active 中未知字段的路径。
+	redacted, err := s.redactConfig(ctx, active, schema, snapshot, corrections)
+	if err != nil {
+		return pluginConfig{}, err
+	}
+	if pending != nil {
+		pending.Config, err = s.redactConfig(ctx, active, schema, pending.Config, nil)
 		if err != nil {
 			return pluginConfig{}, err
 		}
@@ -247,17 +282,12 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 	if err != nil {
 		return pluginConfig{}, err
 	}
-	current, err := s.opt.Store.Component.CurrentConfig(ctx, id)
-	if err != nil {
-		return pluginConfig{}, err
-	}
-	return pluginConfig{ActiveRevision: current.Revision, ActiveGeneration: active, Active: redacted, Pending: pending, Schema: schema,
-		I18n: translations, Messages: messages, Corrections: corrections, Unknown: unknown}, nil
+	return pluginConfig{ActiveRevision: current.Revision, ActiveGeneration: active, Active: redacted, Pending: pending, Schema: schema, Corrections: corrections, Unknown: unknown}, nil
 }
 
-// redactConfig 同时隐藏引用和旧导入入口尚未抽取的明文 Pending，保留旧代次的秘密路径。
+// redactConfig 遮盖快照中的引用和明文，并就地移除涉及秘密的校正原值。
 // 尚无生效代次时返回补齐缺省值的配置，不改动已保存的内容。
-func (s *Service) redactConfig(ctx context.Context, active string, schema, snapshot []byte) ([]byte, error) {
+func (s *Service) redactConfig(ctx context.Context, active string, schema, snapshot []byte, corrections []configschema.Correction) ([]byte, error) {
 	// 1. 先用秘密存储的规则隐藏快照中的秘密引用。
 	redacted, err := secret.New(s.opt.Store.Component).Redact(snapshot)
 	if err != nil {
@@ -293,7 +323,11 @@ func (s *Service) redactConfig(ctx context.Context, active string, schema, snaps
 
 	// 3. 对引用已遮盖的配置按去重后的路径隐藏剩余值，再编码为 JSON。
 	slices.SortFunc(paths, slices.Compare[[]string])
-	for _, path := range slices.CompactFunc(paths, slices.Equal) {
+	paths = slices.CompactFunc(paths, slices.Equal)
+	for i := range corrections {
+		host.RedactConfigCorrection(&corrections[i], paths)
+	}
+	for _, path := range paths {
 		redactSecretPath(value, path)
 	}
 	return json.Marshal(value)
@@ -311,7 +345,7 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 	if s.opt.Components.CodeConfig(id) != nil {
 		return nil, errCodeComponentConfig
 	}
-	schema, _, _, err := s.configResources(ctx, id)
+	schema, err := s.configResources(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -367,7 +401,7 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 	}
 	if _, development := s.opt.Development[id]; development {
 		if base == nil {
-			redacted, err := s.redactConfig(ctx, active, schema, candidate)
+			redacted, err := s.redactConfig(ctx, active, schema, candidate, nil)
 			return &pendingConfig{BaseGeneration: active, Config: redacted}, err
 		}
 		return s.writeDevelopmentConfig(ctx, id, active, schema, previous, candidate, patch, revision)
@@ -436,7 +470,7 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 		return nil, err
 	}
 	// 与读取配置同样遮盖，调用方才能逐值比较保存结果；空秘密也写成掩码。
-	redacted, err := s.redactConfig(ctx, active, schema, saved.ConfigJSON)
+	redacted, err := s.redactConfig(ctx, active, schema, saved.ConfigJSON, nil)
 	return &pendingConfig{BaseGeneration: saved.BaseGeneration, BaseRevision: saved.BaseRevision, Config: redacted}, err
 }
 
@@ -624,7 +658,7 @@ func (s *Service) reveal(ctx context.Context, id, path string) (string, error) {
 
 	// 3. 开发组件允许返回 Schema 声明位置的明文；声明中的通配段可匹配对应位置。
 	if _, development := s.opt.Development[id]; development {
-		schema, _, _, err := s.configResources(ctx, id)
+		schema, err := s.configResources(ctx, id)
 		if err != nil {
 			return "", err
 		}
@@ -791,7 +825,7 @@ func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string,
 		if err != nil {
 			return nil, err
 		}
-		redacted, err := s.redactConfig(ctx, active, schema, candidate)
+		redacted, err := s.redactConfig(ctx, active, schema, candidate, nil)
 		return &pendingConfig{BaseGeneration: active, BaseRevision: saved.BaseRevision, Config: redacted, Operation: &result}, err
 	}
 	name := filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id, config.SnapshotFile)
@@ -803,7 +837,7 @@ func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string,
 	if err := s.opt.RestartDevelopment(ctx, id); err != nil {
 		return nil, err
 	}
-	redacted, err := s.redactConfig(ctx, active, schema, candidate)
+	redacted, err := s.redactConfig(ctx, active, schema, candidate, nil)
 	return &pendingConfig{BaseGeneration: active, Config: redacted}, err
 }
 

@@ -77,14 +77,32 @@ func (p *Policy) SetOverride(ctx context.Context, pluginID string, s Scope, o Ov
 	return err
 }
 
-// Overrides 按插件、组路径、路由 ID 的顺序读取覆盖，每一类内按字典序排列。
-func (p *Policy) Overrides(ctx context.Context, pluginID string) ([]ScopedOverride, error) {
+// CommandOverrides 是单个组件命令覆盖的一次性快照，读取后不再访问数据库。
+type CommandOverrides struct{ rows []policy.Command }
+
+// CommandOverrides 读取一个组件的命令覆盖。
+func (p *Policy) CommandOverrides(ctx context.Context, pluginID string) (CommandOverrides, error) {
 	rows, err := p.store.Policy.Commands(ctx, pluginID)
+	return CommandOverrides{rows}, err
+}
+
+// AllCommandOverrides 用一次查询读取全部组件的命令覆盖，没有覆盖的组件不在结果中。
+func (p *Policy) AllCommandOverrides(ctx context.Context) (map[string]CommandOverrides, error) {
+	rows, err := p.store.Policy.AllCommands(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var overrides []ScopedOverride
+	overrides := make(map[string]CommandOverrides)
 	for _, row := range rows {
+		overrides[row.PluginID] = CommandOverrides{append(overrides[row.PluginID].rows, row)}
+	}
+	return overrides, nil
+}
+
+// List 按作用域层级排序返回显式覆盖，作用域损坏时返回错误与已解析的条目。
+func (o CommandOverrides) List() ([]ScopedOverride, error) {
+	var overrides []ScopedOverride
+	for _, row := range o.rows {
 		s, err := storedScope(row.Scope)
 		if err != nil {
 			return overrides, err
@@ -199,6 +217,11 @@ func (p *Policy) CommandState(ctx context.Context, pluginID string, route *pb.Ro
 	}
 	enabled, permissions = commandState(rows, route)
 	return enabled, permissions, nil
+}
+
+// State 返回命令的逐层启用状态与最近显式权限。
+func (o CommandOverrides) State(route *pb.RouteDescriptor) (enabled bool, permissions *pb.Permission) {
+	return commandState(o.rows, route)
 }
 
 // commandState 按插件、命令组和路由的顺序计算命令启用状态与权限覆盖。
