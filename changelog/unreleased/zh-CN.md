@@ -3,7 +3,7 @@
 ### Added
 
 - `GET /api/v1/core/telemetry` 支持用 `since` 只获取新增历史点。`GET /api/v1/logs/history` 支持用 `from` 和 `to` 查询含首尾两天的日志。 ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
-- GitHub 发布预览会缓存 10 分钟并合并相同并发查询。Core 支持配置 GitHub API 令牌，令牌只发送到官方 API，发布预览和组件安装、更新遇到限流或令牌无效时会返回对应的管理错误。Core 自更新在更新状态中记录失败原因。
+- GitHub 发布预览会缓存 10 分钟并合并相同并发查询。Core 支持配置 GitHub API 令牌，令牌只发送到官方 API，发布预览和组件安装、更新遇到限流或令牌无效时会返回对应的管理错误。Core 自更新在更新状态中记录失败原因。 ([#551](https://github.com/AlonaBot/AlonaBot/pull/551))
 - 已直接交付结果的工具可调用 `ToolContext.Terminate()` 请求结束本轮。工具成功后，调用方可读取 `tool.Result.Terminate` 决定是否继续请求模型。 ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - 插件可通过配套 Agent 改写一次性响应和流式正文、拦截工具调用或修改参数，以及改写模型看到的工具结果。`BeforeToolCall` 可在拦截时要求立即结束本轮。 ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - 管理员可按 Profile 开启 `reply.command_denied`。用户带前缀输入静态路径命令时，Core 会在原会话提示权限不足或命令、插件已停用。默认关闭。
