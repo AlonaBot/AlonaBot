@@ -154,6 +154,7 @@ func (s snapshot) settings(ctx context.Context, files map[string][]byte, redact 
 		}
 
 		root, _ := value.(map[string]any)
+		delete(root, "github_token")
 		if rawRender, exists := root["render"]; exists {
 			if render, ok := rawRender.(map[string]any); ok {
 				delete(render, "token")

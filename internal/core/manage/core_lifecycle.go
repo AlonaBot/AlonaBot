@@ -412,11 +412,11 @@ func respondAccepted(w http.ResponseWriter, result any) {
 	}
 }
 
-// coreUpdateContext 创建独立于 HTTP 请求的升级上下文，Core 停机时取消。
-func (s *Service) coreUpdateContext() (context.Context, context.CancelFunc) {
+// coreBackgroundContext 创建独立于 HTTP 请求的后台上下文，Core 停机时取消。
+func (s *Service) coreBackgroundContext() (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(context.Background())
 	if s.opt.Stopping != nil {
-		go func() { // 停机取消更新，正常结束则由 ctx.Done 归还这个观察者。
+		go func() { // 停机取消后台请求，正常结束则由 ctx.Done 归还这个观察者。
 			select {
 			case <-s.opt.Stopping:
 				cancel()

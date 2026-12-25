@@ -108,7 +108,7 @@ func (s *Service) handleCoreUpdateApply(w http.ResponseWriter, r *http.Request) 
 
 // runCoreUpdate 下载并校验 Core 发布包，准备替换后交给重启流程，失败时保留升级状态。
 func (s *Service) runCoreUpdate(status CoreUpdateStatus, executablePath string) {
-	ctx, cancel := s.coreUpdateContext()
+	ctx, cancel := s.coreBackgroundContext()
 	defer cancel()
 
 	restarting := false

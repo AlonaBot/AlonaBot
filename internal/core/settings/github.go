@@ -6,6 +6,25 @@ import (
 	"strings"
 )
 
+// GitHubToken 返回展开后的 GitHub API 令牌；未设置时返回空串。
+func (s Settings) GitHubToken() string {
+	if s.githubToken == nil {
+		return ""
+	}
+	return *s.githubToken
+}
+
+// GitHubTokenSource 返回设置文件中的 GitHub API 令牌原文；环境变量引用保持原样。
+func (f *File) GitHubTokenSource() (string, error) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	index := f.document.root.index("github_token")
+	if index < 0 {
+		return "", nil
+	}
+	return f.document.root.members[index].value.text()
+}
+
 // ValidateGitHubEndpoint 校验可选的 API 基址或下载前缀；空串表示使用官方地址。
 // 下载前缀可带查询参数，调用方将原资产 URL 原样接在其后。
 // API 基址决定 Release 摘要的信任根，仅应使用可信的 GitHub API 反向代理。

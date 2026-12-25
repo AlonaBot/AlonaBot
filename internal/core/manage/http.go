@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
@@ -282,6 +283,18 @@ func errorResponse(err error) (status int, result any) {
 	}
 	var detail *validate.Error
 	errors.As(failure(err), &detail)
+	var rateLimited *githubRateLimited
+	if errors.As(err, &rateLimited) {
+		return http.StatusTooManyRequests, struct {
+			Code    string `json:"code"`
+			Message string `json:"safe_message"`
+			RetryAt string `json:"retry_at"`
+		}{"GITHUB_RATE_LIMITED", detail.Message, rateLimited.retryAt.Format(time.RFC3339Nano)}
+	}
+	var tokenInvalid *githubTokenInvalid
+	if errors.As(err, &tokenInvalid) {
+		return http.StatusPreconditionFailed, managementErrorBody{Code: "GITHUB_TOKEN_INVALID", Message: detail.Message}
+	}
 	status = managementHTTPStatus[detail.Code]
 	if status == 0 {
 		status = http.StatusInternalServerError

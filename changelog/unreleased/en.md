@@ -3,6 +3,7 @@
 ### Added
 
 - Use `since` on `GET /api/v1/core/telemetry` to fetch only new history points. Use `from` and `to` on `GET /api/v1/logs/history` to query logs across an inclusive date range. ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
+- GitHub release previews are cached for 10 minutes and identical concurrent queries share one upstream request. Core accepts a GitHub API token for public repository reads, sends it only to the official API, and reports rate limits and invalid tokens during previews, component installs and updates. Core self-updates record these failures in the update status.
 - Tools that deliver results directly can call `ToolContext.Terminate()` to request an end to the turn. On success, callers can use `tool.Result.Terminate` to decide whether to request another model response. ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - With a compatible Agent, plugins can rewrite one-shot responses and streamed text, edit arguments or block tool calls, and rewrite the result text shown to the model. `BeforeToolCall` can also end the turn immediately when blocking a call. ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - Administrators can enable `reply.command_denied` per Profile to tell users when they lack permission to run a prefixed path command or when the command or its plugin is disabled. The setting is off by default.

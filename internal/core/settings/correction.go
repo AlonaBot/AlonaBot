@@ -100,7 +100,7 @@ func defaultFields(object *node, path string) map[string]any {
 		if name == "github_download_prefix" {
 			declaration["description"] = "Prefix prepended verbatim to the original GitHub archive URL; empty downloads directly."
 		}
-		if name == "proxy" || name == "render.endpoint" || name == "render.token" {
+		if name == "proxy" || name == "render.endpoint" || name == "render.token" || name == "github_token" {
 			declaration["secret"] = true // 校正记录中也隐藏非法地址可能含有的凭据。
 			delete(declaration, "default")
 		}
