@@ -80,9 +80,6 @@ func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound
 				request.GetOutputSchemaVersion() != 0 && route.GetOutputSchemaVersion() != request.GetOutputSchemaVersion() {
 				continue
 			}
-			if taskManagementService(id, route.GetService().GetServiceName()) {
-				continue
-			}
 			allowed, err := b.callable(ctx, route, c.PluginID, id, nil)
 			if err != nil {
 				return wire.Response{Err: err}

@@ -1,7 +1,7 @@
-// Package execution 定义官方 Agent 经固定 JSON RPC 交给 Core 的执行记录。
+// Package execution 定义组件经固定 JSON RPC 交给 Core 的执行记录与模型用量契约。
 package execution
 
-// Service 是官方 Agent 上报单条执行记录的固定目标。
+// Service 是组件上报单条执行记录的固定目标。
 const Service = "core.agent.execution"
 
 // Receipt 表示 Core 已接收记录。

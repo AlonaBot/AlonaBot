@@ -12,7 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
-	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
@@ -22,10 +22,10 @@ const (
 	executionVersion = 1
 )
 
-// recordExecution 仅允许在任的官方 Agent Session 写入，关联身份取自 Core 持有的父调用。
+// recordExecution 允许任意在任已安装组件在活跃父调用中按契约上报执行记录和模型用量，关联身份取自 Core 持有的父调用。
 func (a *assembly) recordExecution(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
-	// 1. 核对当前绑定和安装角色，再解码外部载荷。
-	parent, denied := a.agentParent(ctx, caller, in)
+	// 1. 核对当前活跃会话与安装状态，再解码外部载荷。
+	parent, denied := a.componentParent(ctx, caller, in)
 	if denied != nil {
 		return wire.Response{Err: denied}
 	}
@@ -54,6 +54,8 @@ func (a *assembly) recordExecution(ctx context.Context, caller router.Caller, in
 		usage.ChatID = parent.DefaultTarget.GetChatId()
 		if len(parent.Chain) > 0 {
 			usage.PluginID = parent.Chain[len(parent.Chain)-1]
+		} else {
+			usage.PluginID = caller.PluginID
 		}
 		if err := a.store.RecordUsage(ctx, usage); err != nil {
 			return executionFailure(err)
@@ -69,18 +71,24 @@ func (a *assembly) recordExecution(ctx context.Context, caller router.Caller, in
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: executionSchema + "Receipt", SchemaVersion: executionVersion, Bytes: []byte("{}")}}
 }
 
-// agentParent 仅接受在任官方 Agent 的 Session，返回 Core 持有的父调用。
-func (a *assembly) agentParent(ctx context.Context, caller router.Caller, in *wire.Inbound) (*router.Invocation, *pb.ErrorInfo) {
-	denied := &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "official agent session required"}
-	current, ok := a.router.Caller(execution.OfficialAgentID)
+// componentParent 核对任意在任已安装组件的活跃 Session，返回 Core 持有的父调用。
+func (a *assembly) componentParent(ctx context.Context, caller router.Caller, in *wire.Inbound) (*router.Invocation, *pb.ErrorInfo) {
+	denied := &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "active component session required"}
+	if caller.PluginID == "" {
+		return nil, denied
+	}
+	current, ok := a.router.Caller(caller.PluginID)
 	if !ok || current != caller {
 		return nil, denied
 	}
-	installed, err := a.store.Component.GetInstall(ctx, execution.OfficialAgentID)
+	installed, err := a.store.Component.GetInstall(ctx, caller.PluginID)
 	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			return nil, denied
+		}
 		return nil, executionFailure(err).Err
 	}
-	if installed.Role != component.RoleAgent || installed.Uninstalled {
+	if installed.Uninstalled {
 		return nil, denied
 	}
 	// Session 从在途父调用继承 ctx，独立服务调用也由 Broker 附上 Invocation。
@@ -103,7 +111,7 @@ func executionFailure(err error) wire.Response {
 // queryUsage 返回父调用所属用户在该平台实例上的用量。
 func (a *assembly) queryUsage(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 授权沿用执行记录；缺少请求者时拒绝，避免空身份匹配到全部用户。
-	parent, denied := a.agentParent(ctx, caller, in)
+	parent, denied := a.componentParent(ctx, caller, in)
 	if denied != nil {
 		return wire.Response{Err: denied}
 	}

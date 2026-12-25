@@ -48,11 +48,34 @@ func (s *Service) liveTaskRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+adminapi.Prefix+"/execution/confirmations/{id}", s.decideLiveConfirmation)
 }
 
+// activeAgent 定位当前已安装且在线的任意 RoleAgent 组件及其活跃 Session。
+func (s *Service) activeAgent(ctx context.Context) (router.Caller, bool, error) {
+	installs, err := s.opt.Store.Component.Installs(ctx)
+	if err != nil {
+		return router.Caller{}, false, err
+	}
+	for _, in := range installs {
+		if in.Role != component.RoleAgent || in.Uninstalled {
+			continue
+		}
+		if caller, ok := s.opt.Router.Caller(in.PluginID); ok {
+			return caller, true, nil
+		}
+	}
+	return router.Caller{}, false, nil
+}
+
 // listLiveTasks 在 Agent 离线或缺少服务时仍返回 Core 待确认项。
 func (s *Service) listLiveTasks(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	result := liveTasksResponse{Tasks: []execution.LiveTask{}}
-	if caller, ok := s.opt.Router.Caller(execution.OfficialAgentID); ok {
+	caller, ok, err := s.activeAgent(ctx)
+	if err != nil {
+		slog.Error("Core could not resolve the active agent", "error", diagnostics.RedactCredentials(err.Error()))
+		writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "could not query live tasks")
+		return
+	}
+	if ok {
 		tasks, err := s.queryLiveTasks(ctx, caller)
 		if err == nil {
 			result.AgentOnline = true
@@ -108,10 +131,16 @@ func (s *Service) cancelLiveTask(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, invalid("run_id is required"))
 		return
 	}
-	caller, ok := s.opt.Router.Caller(execution.OfficialAgentID)
+	caller, ok, err := s.activeAgent(ctx)
+	if err != nil {
+		result.HandledAtMS = time.Now().UnixMilli()
+		slog.Error("Core could not resolve the active agent", "error", diagnostics.RedactCredentials(err.Error()))
+		writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "agent is unavailable")
+		return
+	}
 	if !ok {
 		result.HandledAtMS = time.Now().UnixMilli()
-		writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "official agent is offline")
+		writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "agent is offline")
 		return
 	}
 
@@ -131,11 +160,11 @@ func (s *Service) cancelLiveTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var response execution.CancelTaskResponse
-	err := s.callAgent(ctx, caller, execution.CancelTaskService, execution.CancelTaskRequest{RunID: runID, Operator: adminOperator}, &response, "CancelTaskRequest", "CancelTaskResponse")
+	err = s.callAgent(ctx, caller, execution.CancelTaskService, execution.CancelTaskRequest{RunID: runID, Operator: adminOperator}, &response, "CancelTaskRequest", "CancelTaskResponse")
 	result.HandledAtMS = time.Now().UnixMilli()
 	if err != nil {
 		slog.Error("Core could not cancel the live task", "error", diagnostics.RedactCredentials(err.Error()))
-		writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "official agent cancellation service is unavailable")
+		writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "agent cancellation service is unavailable")
 		return
 	}
 	result.Detail = diagnostics.RedactCredentials(response.Detail)
@@ -166,13 +195,13 @@ func (s *Service) callAgent(ctx context.Context, caller router.Caller, target st
 		return err
 	}
 
-	install, err := s.opt.Store.Component.GetInstall(ctx, execution.OfficialAgentID)
+	install, err := s.opt.Store.Component.GetInstall(ctx, caller.PluginID)
 	if err != nil {
 		return err
 	}
 	plugin, ok := s.opt.Router.PluginFor(caller)
 	if install.Role != component.RoleAgent || install.Uninstalled || !ok || !plugin.Activated() {
-		return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "official agent session is unavailable"}}
+		return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "agent session is unavailable"}}
 	}
 	result, err := plugin.Call(ctx, wire.Request{Target: invocation.RouteId, Payload: wire.Payload{
 		Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(invocation),
@@ -185,7 +214,7 @@ func (s *Service) callAgent(ctx context.Context, caller router.Caller, target st
 		return &wire.CallError{ErrorInfo: result.Err}
 	}
 	if result.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_JSON || result.Payload.SchemaID != executionSchema+responseName || result.Payload.SchemaVersion != execution.SchemaVersion {
-		return errors.New("invalid official agent response metadata")
+		return errors.New("invalid agent response metadata")
 	}
 	return json.Unmarshal(result.Payload.Bytes, response)
 }
