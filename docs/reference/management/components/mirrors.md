@@ -46,7 +46,24 @@ Core 先核对原始 GitHub Release 与资产的仓库、标签和地址，再�
 
 `GET /api/v1/core/github/release?source=owner/repo` 查询最新发布。成功结果和 404 结果缓存 10 分钟，相同查询并发时合并上游请求，`refresh=true` 强制刷新。刷新失败时本次请求返回错误，后续普通查询仍可使用有效期内的旧结果。安装、组件更新和 Core 更新始终实时查询。
 
-GitHub 主限额或次级限额触发后，Core 按 API 主机和令牌分别记录恢复时间。恢复前，同一组合暂停向上游发起请求。发布预览、组件安装和组件更新返回 429 与 `GITHUB_RATE_LIMITED`，`retry_at` 为 RFC3339 格式的 UTC 时间。携带令牌的请求收到 401 时，Core 返回 412 与 `GITHUB_TOKEN_INVALID`。Core 自更新在后台查询发布信息，失败原因写入更新状态的 `error` 字段。
+GitHub 主限额或次级限额触发后，Core 按 API 主机和令牌分别记录恢复时间。恢复前，同一组合暂停向上游发起请求。单仓库发布预览、组件安装和组件更新返回 429 与 `GITHUB_RATE_LIMITED`，`retry_at` 为 RFC3339 格式的 UTC 时间。携带令牌的请求收到 401 时，Core 返回 412 与 `GITHUB_TOKEN_INVALID`。Core 自更新在后台查询发布信息，失败原因写入更新状态的 `error` 字段。
+
+## 批量查询最新版本
+
+组件页调用一次 `GET /api/v1/core/github/releases` 即可取得已安装组件的最新版本，无需传入仓库列表。Core 按安装顺序读取一次安装列表，跳过已卸载组件、开发组件及非 GitHub 来源。仓库名按大小写不敏感的方式去重，响应键保留首次出现的写法，按字典序输出。没有符合条件的仓库时返回 `{"releases":{}}`。
+
+```json
+{
+  "releases": {
+    "owner/other": {"error": {"code": "NOT_FOUND", "safe_message": "GitHub release not found"}},
+    "owner/repo": {"version": "1.2.3", "release_url": "https://github.com/owner/repo/releases/tag/v1.2.3", "fetched_at": "2026-12-25T10:00:00Z"}
+  }
+}
+```
+
+安装列表读取成功即返回 HTTP 200。单个仓库失败时，`error` 与单仓库查询的错误体一致，限流时包含 `retry_at`。发布说明正文按需从单仓库接口读取。响应带 `Cache-Control: no-store`。
+
+批量查询与单仓库查询共用 10 分钟缓存、并发合并和限流记录。GitHub 没有支持匿名批量查询多个仓库最新发布的接口，因此 Core 会并发请求各个未命中缓存的仓库。`refresh=true` 对每个仓库跳过缓存，仍遵守限流恢复时间。
 
 ## 下载限制
 

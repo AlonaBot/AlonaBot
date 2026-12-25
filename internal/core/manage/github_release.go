@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -128,4 +129,58 @@ func (s *Service) githubReleasePreview(w http.ResponseWriter, r *http.Request) {
 		Markdown   string `json:"markdown"`
 		FetchedAt  string `json:"fetched_at"`
 	}{source, strings.TrimPrefix(publication.Tag, "v"), publication.URL, publication.Body, call.fetchedAt.Format(time.RFC3339Nano)}, nil)
+}
+
+// githubReleases 按安装来源汇总最新版本，单个仓库的错误只写入对应条目。
+func (s *Service) githubReleases(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+
+	// 1. 安装记录按安装顺序返回，同一仓库保留首次出现的写法。
+	installs, err := s.opt.Store.Component.Installs(r.Context())
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	type summary struct {
+		Version    string `json:"version,omitempty"`
+		ReleaseURL string `json:"release_url,omitempty"`
+		FetchedAt  string `json:"fetched_at,omitempty"`
+		Error      any    `json:"error,omitempty"`
+	}
+	releases := make(map[string]*summary)
+	seen := make(map[string]bool)
+	for _, in := range installs {
+		repo, ok := strings.CutPrefix(in.Source, "github.com/")
+		if in.Uninstalled || !ok || checkRepository(repo) != nil {
+			continue
+		}
+		key := strings.ToLower(repo)
+		if !seen[key] {
+			seen[key] = true
+			releases[repo] = &summary{}
+		}
+	}
+
+	// 2. 每个查询独占一个条目，全部完成后由 JSON 编码器按键排序。
+	base, _, endpointErr := s.githubEndpoints(InstallRequest{})
+	refresh := r.URL.Query().Get("refresh") == "true"
+	var queries sync.WaitGroup
+	for repo, entry := range releases {
+		queries.Go(func() {
+			var call *githubReleaseCall
+			err := endpointErr
+			if err == nil {
+				call, err = s.cachedGitHubRelease(r.Context(), repo, base, refresh)
+			}
+			if err != nil {
+				_, entry.Error = errorResponse(downloadFailure{cause: err})
+				return
+			}
+			entry.Version = strings.TrimPrefix(call.publication.Tag, "v")
+			entry.ReleaseURL = call.publication.URL
+			entry.FetchedAt = call.fetchedAt.Format(time.RFC3339Nano)
+		})
+	}
+	queries.Wait()
+	respond(w, map[string]map[string]*summary{"releases": releases}, nil)
 }

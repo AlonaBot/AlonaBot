@@ -285,6 +285,7 @@ type githubSettings struct {
 // githubRoutes 注册 GitHub 发布预览与下载设置入口。
 func (s *Service) githubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+adminapi.Prefix+"/core/github/release", s.githubReleasePreview)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/core/github/releases", s.githubReleases)
 
 	mux.HandleFunc("GET "+adminapi.Prefix+"/core/github", func(w http.ResponseWriter, r *http.Request) {
 		current := s.opt.Settings.Settings()
