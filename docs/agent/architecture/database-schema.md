@@ -439,6 +439,8 @@
 
 ### `traces`
 
+`traces_retention` 索引覆盖 `observed_at`、`trace_id`，供到期和超预算清理按时间查找，追踪库打开时补建。
+
 | 字段 | SQLite 类型 | 非空 | 约束 | 默认值 | 字段作用 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `trace_id` | TEXT | 否 | 主键 | — | 根调用的 Trace ID。 | — |

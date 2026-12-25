@@ -99,15 +99,7 @@ func (s *Store) maintain() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	wal, err := os.Stat(filepath.Join(s.options.Dir, databaseName+"-wal"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, err
-	}
-	physical := info.Size()
-	if wal != nil {
-		physical += wal.Size()
-	}
-	pressure := physical > s.options.MaxTotal
+	pressure := info.Size() > s.options.MaxTotal
 	if today == s.lastPruneDay && !pressure {
 		return false, nil
 	}

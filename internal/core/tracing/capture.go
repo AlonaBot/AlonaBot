@@ -120,6 +120,7 @@ type Span struct {
 	terminal          atomic.Pointer[mutation]
 	lostTerminal      atomic.Bool
 	registered        atomic.Bool
+	recorded          bool        // 仅写入协程访问，周期作业已确认需要入库。
 	storedEnd         bool        // 仅写入者访问，防止迟到阶段重新登记已结束的步骤。
 	claim             *traceClaim // 仅写入协程访问，事务成功后固定根归属。
 	finishMu          sync.Mutex

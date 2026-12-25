@@ -149,8 +149,8 @@ func (s *Snapshot) activeTrace() clause.Expression {
 		Where(clause.Neq{Column: column("parent_span_id"), Value: column("traces.root_span_id")})
 	logs := s.positions().Select("record_id").Where(eq("log_locations.trace_id", column("traces.trace_id")))
 	return clause.Or(
-		clause.Neq{Column: column("event_type"), Value: "scheduled"},
-		clause.Not(clause.Like{Column: column("title"), Value: "job.%"}),
+		clause.Neq{Column: column("event_type"), Value: scheduledEvent},
+		clause.Not(clause.Like{Column: column("title"), Value: recurringJobPrefix + "%"}),
 		clause.Not(inStrings("status", []string{string(Running), string(Succeeded)})),
 		exists{query: steps}, exists{query: logs},
 	)
