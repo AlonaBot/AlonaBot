@@ -106,8 +106,8 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 | 参数 | 说明 |
 | --- | --- |
 | `from`、`to` | 必填，Unix 毫秒，包含 `from`、不含 `to` |
-| `bucket` | 必填，`hour` 或 `day` |
-| `timezone` | IANA 时区名，缺省为 Core 本地时区；按当地整点或零点分段 |
+| `bucket` | 必填，`hour`、`day` 或 `month` |
+| `timezone` | IANA 时区名，缺省为 Core 本地时区；按当地整点、零点或自然月分段 |
 | `instance`、`user`、`chat`、`plugin`、`provider`、`model` | 可选，精确筛选 |
 
 ```json

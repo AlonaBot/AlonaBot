@@ -2,6 +2,9 @@
 
 ### Added
 
+- Global tool policies now support user permission restrictions. Administrators can set `permissions` (such as `admin`, `chat_admin`, or platform permissions) via `PUT /api/v1/tools/policies` for plugin tools, managed operations (including built-in and MCP tools), and adapter actions. Restrictions are AND-combined with component declarations without loosening component-side checks, apply during both discovery and execution, and deny background calls without a user actor. `GET /api/v1/tools/policies` now returns `permissions`, `declared_permission`, and `effective_permission`.
+- Added `PUT /api/v1/commands/policies` to atomically batch-update command permission and enabled overrides across multiple components.
+- `GET /api/v1/usage` now supports `bucket=month` to aggregate model usage by calendar month in the requested timezone.
 - Use `since` on `GET /api/v1/core/telemetry` to fetch only new history points. Use `from` and `to` on `GET /api/v1/logs/history` to query logs across an inclusive date range. ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
 - Management clients can now fetch the latest GitHub versions of all installed components in one request, with results or errors per repository. Batch queries and individual release previews share a 10-minute cache and coalesce identical concurrent requests. Core accepts a GitHub API token for public repository reads, sends it only to the official API, and reports rate limits and invalid tokens during previews, component installs and updates. Core self-updates record these failures in the update status. ([#551](https://github.com/AlonaBot/AlonaBot/pull/551))
 - Management clients can read command policies for all installed components in one request with `GET /api/v1/commands/policies`. Component configuration and both command policy endpoints support `ETag` validation and return `304` when unchanged. ([#549](https://github.com/AlonaBot/AlonaBot/pull/549))
