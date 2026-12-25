@@ -28,6 +28,7 @@ INFO 记录接入、处理、发送及休眠唤醒摘要，内部事务与中间
 ## 日志端点
 
 - `GET /api/v1/logs/recent`、`/stream`（SSE）、`/history?date=YYYY-MM-DD`，可筛选 `source`、`level`、`trace`
+- 跨日查询用 `GET /api/v1/logs/history?from=2026-12-20&to=2026-12-22`，按 Core 本机日期包含首尾两天，跳过缺少日志的日期，按记录时间升序返回。可沿用 `source`、`level`、`trace` 筛选。日期须为 `YYYY-MM-DD`。混用 `date` 和范围、缺少起止日期、格式错误或 `from` 晚于 `to` 时返回 400。
 - `GET`/`PUT /api/v1/logs/levels` 用 `{"global":"info","sources":{}}` 部分更新
 - `GET`/`PUT /api/v1/logs/message-content` 读写 `{"message_content":true}`
 
