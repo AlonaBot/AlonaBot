@@ -23,7 +23,7 @@ HTTP 等待只占条数，正文在交付后流式读取；唤醒失败分别映
 
 ## 自动空闲策略
 
-`sleep.mode` 缺省 `always_on`，`sleep.idle_timeout` 缺省 `15m`，`sleep.plugins` 缺省为空；覆盖接受 `never` 或正时长，删除覆盖恢复自动准入。
+`sleep.mode` 缺省 `component_idle`，`sleep.idle_timeout` 缺省 `15m`，`sleep.plugins` 缺省为空；覆盖接受 `never` 或正时长，删除覆盖恢复自动准入。
 
 ### 冷启动冷却
 

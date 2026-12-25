@@ -137,7 +137,7 @@ func Defaults() Settings {
 	s.LogFile.MaxSize = logging.DefaultMaxFileSize
 	s.LogFile.MaxTotal = logging.DefaultMaxTotalSize
 	s.LogFile.MaxAgeDays = logging.DefaultMaxAgeDays
-	s.Sleep = Sleep{Mode: "always_on", IdleTimeout: defaultIdleTimeout, Plugins: make(map[string]string)}
+	s.Sleep = Sleep{Mode: "component_idle", IdleTimeout: defaultIdleTimeout, Plugins: make(map[string]string)}
 	return s
 }
 
