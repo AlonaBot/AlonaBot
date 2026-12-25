@@ -33,6 +33,7 @@
 
 ### Changed
 
+- Global sleep mode (`sleep.mode`) now defaults to `component_idle` instead of `always_on` (the default idle timeout remains `15m`). New deployments and configurations omitting `sleep.mode` enable automatic idle sleep by default; existing `core_config.json` files that explicitly set `always_on` keep their setting. ([#553](https://github.com/AlonaBot/AlonaBot/pull/553))
 - Core compresses WebUI text assets such as HTML, JavaScript and CSS when the browser accepts gzip, reducing download size. ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
 - SDK routes now use `.Permission` for nested conditions. Tools require an explicit caller condition. HTTP routes default to the component’s own page. Command policies report declared and effective trees separately from overrides. ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
 - Declare extension pages in `plugin.yaml` and key title translations by page ID. Core serves the files while the component sleeps. Migrate route-based pages and Adapter account setup pages to the manifest. ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))

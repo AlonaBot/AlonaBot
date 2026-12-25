@@ -55,7 +55,7 @@ func TestSleepPolicyManagement(t *testing.T) {
 		IdleTimeout string            `json:"idle_timeout"`
 		Plugins     map[string]string `json:"plugins"`
 	}
-	if raw := api("GET", "/api/v1/core/sleep", ""); json.Unmarshal(raw, &sleep) != nil || sleep.Mode != "always_on" || sleep.IdleTimeout != "15m0s" || sleep.Plugins["future"] != "never" {
+	if raw := api("GET", "/api/v1/core/sleep", ""); json.Unmarshal(raw, &sleep) != nil || sleep.Mode != "component_idle" || sleep.IdleTimeout != "15m0s" || sleep.Plugins["future"] != "never" {
 		t.Fatalf("default sleep: %s", raw)
 	}
 	c.management(t, dir, "", "plugin", "install", archive, "--yes")

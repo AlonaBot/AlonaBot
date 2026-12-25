@@ -33,6 +33,7 @@
 
 ### Changed
 
+- 全局休眠模式（`sleep.mode`）缺省值由 `always_on` 改为 `component_idle`（默认空闲时长保持 `15m`）。新部署或未显式写入 `sleep.mode` 的配置将默认启用空闲插件自动休眠；已有 `core_config.json` 中显式写有 `always_on` 的部署保持不变。 ([#553](https://github.com/AlonaBot/AlonaBot/pull/553))
 - 浏览器接受 gzip 时，Core 会压缩 WebUI 的 HTML、JavaScript、CSS 等文本资源，减少下载量。 ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
 - SDK 路由统一通过 `.Permission` 声明嵌套条件。工具须显式声明调用方，HTTP 默认仅允许本插件页面访问。命令策略分别返回声明树、生效树与覆盖列表。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
 - 扩展页面改在 `plugin.yaml` 声明，标题按页面 ID 翻译。组件休眠期间由 Core 直接提供文件。原路由页面和 Adapter 账号设置专用页面需迁移到清单。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
