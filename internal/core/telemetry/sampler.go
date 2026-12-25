@@ -445,9 +445,9 @@ func (s *Sampler) summarizeComponents(targets []Target, usages map[*process.Proc
 	return components, byRole
 }
 
-// Snapshot 返回最新快照以及指定窗口内按时间正序排列的历史样本切片。
+// Snapshot 返回最新快照以及窗口内严格晚于 since 的历史样本，零值读取完整窗口。
 // 若后台尚未完成首采，将同步采样；已发布的部分结果通过 Report.Error 携带失败原因。
-func (s *Sampler) Snapshot(ctx context.Context, window Window) (Report, error) {
+func (s *Sampler) Snapshot(ctx context.Context, window Window, since time.Time) (Report, error) {
 	s.mu.RLock()
 	ready := s.hasSample
 	s.mu.RUnlock()
@@ -475,12 +475,13 @@ func (s *Sampler) Snapshot(ctx context.Context, window Window) (Report, error) {
 	report.Components = components
 
 	cutoff := s.now().UTC().Add(-window.duration()).Format(time.RFC3339)
+	after := since.UTC().Format(time.RFC3339)
 	history := make([]HistoryPoint, 0, s.ringCount)
 	start := (s.ringHead - s.ringCount + s.capacity) % s.capacity
 	for i := 0; i < s.ringCount; i++ {
 		point := s.ring[(start+i)%s.capacity]
-		// 时间戳统一为 UTC RFC3339，直接比较即可剔除采样延迟后超出窗口的旧点。
-		if point.TS >= cutoff {
+		// 样本为 UTC 整秒，since 舍去小数后仍可用严格大于判断。
+		if point.TS >= cutoff && point.TS > after {
 			history = append(history, point)
 		}
 	}

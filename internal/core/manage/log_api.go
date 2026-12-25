@@ -149,12 +149,37 @@ func (s *Service) historyLogs(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	date, err := time.ParseInLocation(logDateLayout, r.URL.Query().Get("date"), time.Local)
+	query := r.URL.Query()
+	field := "date"
+	if query.Has("from") || query.Has("to") {
+		if query.Has("date") || !query.Has("from") || !query.Has("to") {
+			respond(w, nil, invalid("provide either date or both from and to"))
+			return
+		}
+		field = "from"
+	}
+	from, err := time.ParseInLocation(logDateLayout, query.Get(field), time.Local)
 	if err != nil {
-		respond(w, nil, invalid("date must be YYYY-MM-DD: "+err.Error()))
+		respond(w, nil, invalid(field+" must be YYYY-MM-DD: "+err.Error()))
 		return
 	}
-	records, err := logging.Query(filepath.Join(filepath.Dir(s.opt.Packages), "logs"), date, filter.source, filter.level, filter.trace)
+	to := from
+	if query.Has("to") {
+		to, err = time.ParseInLocation(logDateLayout, query.Get("to"), time.Local)
+		if err != nil {
+			respond(w, nil, invalid("to must be YYYY-MM-DD: "+err.Error()))
+			return
+		}
+		if from.After(to) {
+			respond(w, nil, invalid("from must not be later than to"))
+			return
+		}
+	}
+
+	records, err := logging.Query(filepath.Join(filepath.Dir(s.opt.Packages), "logs"), from, to, filter.source, filter.level, filter.trace)
+	if query.Has("to") {
+		slices.SortStableFunc(records, func(a, b logging.Record) int { return a.Time.Compare(b.Time) })
+	}
 	respond(w, records, err)
 }
 

@@ -19,10 +19,10 @@ var historyHeader = regexp.MustCompile(`^\[([0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}
 var historyMultilineField = regexp.MustCompile(` [^\s=]+=\n`)
 var historyField = regexp.MustCompile(`(?:^| )([^\s=]+)=`)
 
-// Query 按 Core 本地日期、来源、最低级别及 trace 前缀读取 JSON 或旧版文本日志。
+// Query 按含两端的 Core 本地日期范围、来源、最低级别及 trace 前缀读取 JSON 或旧版文本日志。
 // 旧版 Message 保留来源标签之后的原文；文件中省略的身份与精度不会被补造。
-func Query(dir string, date time.Time, source string, level slog.Level, traceID string) ([]Record, error) {
-	// 1. 枚举可查询的日志文件；目录缺失时返回空列表。
+func Query(dir string, from, to time.Time, source string, level slog.Level, traceID string) ([]Record, error) {
+	// 1. 只列一次目录，缺失的日志目录视为空列表。
 	writer := &fileWriter{opt: FileOptions{Dir: dir}}
 	files, err := writer.list()
 	if errors.Is(err, os.ErrNotExist) {
@@ -32,14 +32,18 @@ func Query(dir string, date time.Time, source string, level slog.Level, traceID 
 		return nil, fmt.Errorf("list log files: %w", err)
 	}
 
-	// 2. 读取本地日期匹配的文件，以来源、级别和 trace 前缀筛选记录。
+	// 2. 按文件名中的日历日期筛选，旧格式记录用各自的文件日期补足时间。
+	firstDay := from.In(time.Local).Format(dateLayout)
+	lastDay := to.In(time.Local).Format(dateLayout)
 	records := make([]Record, 0)
-	day := date.In(time.Local).Format(dateLayout)
 	for _, file := range files {
-		if file.day != day {
+		if file.day < firstDay || file.day > lastDay {
 			continue
 		}
-
+		date, err := time.ParseInLocation(dateLayout, file.day, time.Local)
+		if err != nil {
+			return nil, fmt.Errorf("parse log file date %q: %w", file.day, err)
+		}
 		name := filepath.Join(dir, file.name)
 		f, err := os.Open(name)
 		if err != nil {

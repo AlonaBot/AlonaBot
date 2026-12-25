@@ -61,7 +61,9 @@
 
 ## 资源与运行遥测
 
-`GET /api/v1/core/telemetry?window=5m|15m|30m`，默认 `30m`；返回宿主机摘要、全局与 Core 进程 CPU%（宿主机归一化 0–100%）/RSS/Uptime、按角色汇总、逐组件进程树指标与内存环形历史，非法窗口返回 400。
+`GET /api/v1/core/telemetry` 返回宿主机摘要、全局与 Core 进程 CPU%（按整机归一化到 0–100%）、RSS、运行时间、按角色汇总、逐组件进程树指标和历史曲线。`window` 可选 `5m`、`15m` 或 `30m`，默认 `30m`。
+
+首次请求可读取完整窗口。轮询时将上次最后一个点的 `ts` 作为 `since`，例如 `?window=5m&since=2026-12-24T12:00:00Z`。`history` 只返回窗口内严格晚于 `since` 的点，早于窗口的 `since` 会得到完整窗口，无新点时返回 `[]`。其他字段始终取最新快照。窗口无效或 `since` 格式不符合 RFC3339 时返回 400。
 
 遥测响应及历史点的可选 `error` 字段保留采样错误。部分采样失败时仍返回已取得的读数；带 `error` 的总计与曲线点包含未完整采集的指标，缺项以零值占位。目标列表读取失败时保留上一份快照并附错误；取消采样不发布新快照。
 
@@ -75,6 +77,8 @@
 目标发行说明中的 `admin_api_major` 超过已启用 WebUI 支持的上限时，更新状态的 `admin_api_major_warning` 会提示[更新 WebUI](components/installation.md#更新不兼容的-webui)。
 
 ## WebUI 后台
+
+客户端通过 `Accept-Encoding` 接受 gzip 时，Core 流式压缩 WebUI 的 HTML、JS、CSS、SVG、JSON 等文本资源，并通过 `Vary: Accept-Encoding` 区分缓存。带 `Range` 的请求读取原始字节，条件请求命中时仍返回 304。管理 API、插件页面和组件图标沿用各自的响应方式。
 
 官方 WebUI 组件包含真实后台进程。认证前缀 `/plugins/alonabot-webui-admin` 下有 `/stats?range=24h|7d|30d`、`/users`、`/store`、`/changelog/seen?component=core`。
 

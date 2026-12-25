@@ -2,15 +2,18 @@ package manage
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -87,8 +90,75 @@ func (s *Service) WebUI() http.Handler {
 		}
 
 		defer file.close()
+
+		// 3. 按实际文件类型协商编码，保留 ServeContent 的条件请求和范围处理。
+		media, _, _ := strings.Cut(mime.TypeByExtension(path.Ext(file.info.Name())), ";")
+		if strings.HasPrefix(media, "text/") || strings.HasSuffix(media, "+xml") || strings.HasSuffix(media, "+json") || media == "application/json" || media == "application/javascript" || media == "application/xml" {
+			w.Header().Add("Vary", "Accept-Encoding")
+			if r.Header.Values("Range") == nil && acceptsGzip(r.Header.Values("Accept-Encoding")) {
+				writer := &gzipResponseWriter{ResponseWriter: w}
+				w = writer
+				defer writer.close()
+			}
+		}
 		http.ServeContent(w, r, file.info.Name(), file.info.ModTime(), file.content)
 	})
+}
+
+const gzipCoding = "gzip"
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	stream *gzip.Writer
+}
+
+// WriteHeader 只在 ServeContent 确认发送完整文件后开启压缩。
+func (w *gzipResponseWriter) WriteHeader(code int) {
+	if code == http.StatusOK {
+		w.Header().Del("Content-Length")
+		w.Header().Set("Content-Encoding", gzipCoding)
+		w.stream = gzip.NewWriter(w.ResponseWriter)
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+// Write 原样转发错误响应正文。
+func (w *gzipResponseWriter) Write(p []byte) (int, error) {
+	if w.stream == nil {
+		return w.ResponseWriter.Write(p)
+	}
+	return w.stream.Write(p)
+}
+
+// close 写出 gzip 尾部。写入失败只会是客户端已断开，与 ServeContent 一样不记录。
+func (w *gzipResponseWriter) close() {
+	if w.stream != nil {
+		_ = w.stream.Close()
+	}
+}
+
+// acceptsGzip 优先采用显式 gzip 权重，其次才看通配符。
+func acceptsGzip(values []string) bool {
+	var wildcard bool
+	for _, value := range values {
+		for item := range strings.SplitSeq(value, ",") {
+			coding, parameter, weighted := strings.Cut(item, ";")
+			coding = strings.TrimSpace(coding)
+			allowed := true
+			if weighted {
+				key, raw, _ := strings.Cut(parameter, "=")
+				quality, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+				allowed = strings.EqualFold(strings.TrimSpace(key), "q") && err == nil && quality > 0 && quality <= 1
+			}
+			if strings.EqualFold(coding, gzipCoding) {
+				return allowed
+			}
+			if coding == "*" {
+				wildcard = allowed
+			}
+		}
+	}
+	return wildcard
 }
 
 // reservedStaticPath 检查路径是否属于 Core 保留的路由命名空间。
