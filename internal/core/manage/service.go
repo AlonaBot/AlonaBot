@@ -120,6 +120,10 @@ type Service struct {
 	tasks               sync.Map   // 任务 ID → *task。
 	running             sync.WaitGroup
 	lifecycle           coreLifecycleState // 进程级重启、停机与自更新的非阻塞互斥与状态追踪。
+	githubRateMu        sync.Mutex
+	githubRateLimits    map[githubQuota]*githubRateLimited
+	githubReleaseMu     sync.Mutex
+	githubReleaseCache  map[githubReleaseQuery]*githubReleaseCall
 }
 
 // New 创建复用 Core 装配资源的管理服务。
@@ -135,7 +139,11 @@ func New(opt Options) *Service {
 		opt.Tuning = &defaults
 	}
 	opt.HTTPClient = githubClient(opt.HTTPClient)
-	return &Service{opt: opt}
+	return &Service{
+		opt:                opt,
+		githubRateLimits:   make(map[githubQuota]*githubRateLimited),
+		githubReleaseCache: make(map[githubReleaseQuery]*githubReleaseCall),
+	}
 }
 
 // lock 获取指定组件的管理锁，并返回释放函数。

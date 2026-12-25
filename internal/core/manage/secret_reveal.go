@@ -87,6 +87,10 @@ func (s *Service) secretRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 		respondSecret(w, s.opt.Settings.RenderTokenSource,
 			"Revealed the render service token through the management API")
 	})
+	register("/core/github/token/reveal", func(w http.ResponseWriter, r *http.Request) {
+		respondSecret(w, s.opt.Settings.GitHubTokenSource,
+			"Revealed the GitHub API token through the management API")
+	})
 }
 
 // respondSecret 返回秘密原值，成功时只记录读取位置。

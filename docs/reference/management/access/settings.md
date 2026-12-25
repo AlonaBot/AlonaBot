@@ -7,6 +7,8 @@
 
 键与缺省值见 [`internal/core/settings`](../../../../internal/core/settings)；`base_url` 缺省为 `http://127.0.0.1:7650`，管理入口与插件路由共用这个地址，见[HTTP 入口与路由](#http-入口与路由)。
 
+`github_api_base`、`github_download_prefix` 和 `github_token` 位于 `core_config.json` 顶层。`github_token` 是可选秘密字符串，支持环境变量引用，缺省为空。它只用于官方 GitHub API 的公开仓库读取，显式填写 `https://api.github.com` 同样生效，其他主机不会收到令牌。管理端点和缓存规则见[组件下载镜像](../components/mirrors.md)。
+
 `admins`、`command_prefixes`、`reply`、`default_locale`、`log.sources` 与 `adapters` 已支持解析与保存；`command_prefixes_by_instance` 按未知键保留原文并忽略，管理员 prune 时清理。
 
 按账号区分前缀时，为该实例指定缺省配置文件，再经平台 API 保存前缀覆盖。本地 `run` 按监听、日志、代理与 Base URL 装配。
@@ -101,6 +103,7 @@ CLI 和 `embedded.New().Run()` 启动时将 `proxy` 应用于进程的 `HTTP_PRO
 | --- | --- |
 | 组件配置，包括官方 Agent 的模型提供商 | `POST /api/v1/secrets/{plugin}/{path}/reveal` |
 | Adapter 实例配置 | `POST /api/v1/instances/{id}/secrets/{path}/reveal` |
+| GitHub 令牌（保留环境变量引用原文） | `POST /api/v1/core/github/token/reveal` |
 | 渲染服务令牌 | `POST /api/v1/core/render/token/reveal` |
 
 `path` 用点连接各段，数组下标单独占一段，键内的 `~` 与 `.` 分别写成 `~0` 与 `~1`。实例配置和渲染令牌返回设置文件中的原文，`${NAME}` 引用不展开。由宿主代码提供的配置不能读取。

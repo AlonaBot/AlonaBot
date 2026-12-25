@@ -198,7 +198,7 @@ func settingsValues(s Settings) (map[string]any, error) {
 	return map[string]any{
 		"listen": s.Listen, "base_url": s.BaseURL,
 		"trusted_proxies": s.TrustedProxies, "proxy": s.Proxy, "admins": s.Admins,
-		"github_api_base": s.GitHubAPIBase, "github_download_prefix": s.GitHubDownloadPrefix,
+		"github_api_base": s.GitHubAPIBase, "github_download_prefix": s.GitHubDownloadPrefix, "github_token": s.githubToken,
 		"go_download_base": s.GoDownloadBase, "goproxy": s.GoProxy,
 		"render":               map[string]any{"enabled": s.renderEnabled, "endpoint": s.renderEndpoint, "token": s.renderToken},
 		"direct_secret_reveal": s.DirectSecretReveal,

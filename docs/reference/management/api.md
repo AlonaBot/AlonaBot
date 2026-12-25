@@ -15,12 +15,15 @@
 | 403 | PERMISSION_DENIED |
 | 404 | NOT_FOUND |
 | 409 | ALREADY_EXISTS 或陈旧配置 |
-| 412 | FAILED_PRECONDITION |
+| 412 | FAILED_PRECONDITION 或 GITHUB_TOKEN_INVALID |
+| 429 | GITHUB_RATE_LIMITED |
 | 501 | UNSUPPORTED |
 | 503 | UNAVAILABLE |
 | 500 | INTERNAL/其他错误码 |
 
-认证错误为纯文本。未知管理路由先认证：无凭据为 401，认证后为 JSON 404。
+单仓库 GitHub 发布预览、组件安装和组件更新遇到限流时，`retry_at` 给出 RFC3339 格式的 UTC 恢复时间。携带令牌的 GitHub API 请求收到 401 时，Core 返回 412 与 `GITHUB_TOKEN_INVALID`，保留管理会话，不重试匿名请求。Core 自更新受理后返回 202，后台查询遇到上述错误时，原因写入 `GET /api/v1/core/update/status` 的 `error` 字段。
+
+管理认证错误为纯文本。未知管理路由先认证：无凭据为 401，认证后为 JSON 404。
 
 需确认的操作返回 409 与 `{"affected":["…"]}`：展示全部对象，管理员同意后重发原请求，install 写 `Confirm: true`，动作与实例创建写 `confirm: true`。解析前核对实际状态和 Content-Type。
 
@@ -32,7 +35,7 @@
 | Core 设置校正、网络代理与渲染服务 | [Core 设置](access/settings.md) |
 | 组件安装、启停、更新、回退与卸载 | [组件安装](components/installation.md) |
 | 源码构建、后台任务、构建环境与 Go 下载 | [源码构建](components/source-build.md) |
-| GitHub API 与归档镜像 | [组件下载镜像](components/mirrors.md) |
+| GitHub 令牌、已安装组件批量版本查询、发布预览与归档镜像 | [组件下载镜像](components/mirrors.md) |
 | 插件配置的读取、编辑与应用 | [组件配置更新](components/config-updates.md) |
 | 更新日志、图标与组件页面 | [包信息与组件页面](components/package-info.md) |
 | 组件商店 | [组件商店](components/component-store.md) |

@@ -89,8 +89,9 @@ type Settings struct {
 	Proxy                string
 	GitHubAPIBase        string
 	GitHubDownloadPrefix string
-	GoDownloadBase       string // Go 发行版目录，以 / 结尾。
-	GoProxy              string // 源码构建使用的 GOPROXY。
+	githubToken          *string // 间接保存凭据，格式化设置快照时只显示指针。
+	GoDownloadBase       string  // Go 发行版目录，以 / 结尾。
+	GoProxy              string  // 源码构建使用的 GOPROXY。
 	renderEnabled        bool
 	renderEndpoint       string
 	renderToken          *string // 间接保存凭据，格式化设置快照时只显示指针。
@@ -229,7 +230,7 @@ func defaultDocument() ([]byte, error) {
 	content, err := json.MarshalIndent(map[string]any{
 		"listen": s.Listen, "base_url": s.BaseURL,
 		"trusted_proxies": []string{}, "proxy": s.Proxy, "admins": []string{},
-		"github_api_base": s.GitHubAPIBase, "github_download_prefix": s.GitHubDownloadPrefix,
+		"github_api_base": s.GitHubAPIBase, "github_download_prefix": s.GitHubDownloadPrefix, "github_token": "",
 		"go_download_base": s.GoDownloadBase, "goproxy": s.GoProxy,
 		"render":               map[string]any{"enabled": s.renderEnabled, "endpoint": s.renderEndpoint, "token": ""},
 		"direct_secret_reveal": s.DirectSecretReveal,
@@ -361,7 +362,7 @@ func resetCoreValue(root, defaults *node, path string, s *Settings) {
 // resetCoreNode 替换指定节点并将默认值写入运行设置；可能携带凭据的地址原值不进入校正记录。
 func resetCoreNode(old, defaults *node, path string, s *Settings) {
 	record := configschema.Correction{Path: "$." + path, Reason: configschema.CorrectionReset}
-	if path != "proxy" && path != "render.endpoint" {
+	if path != "proxy" && path != "render.endpoint" && path != "github_token" {
 		record.Old = old.encode()
 	}
 	s.Corrections = append(s.Corrections, record)
@@ -462,7 +463,7 @@ func readValue(n *node, key string, s *Settings) error {
 		}
 		return nil
 	case "listen", "base_url", "log.level", "log.format", "log.file.max_size", "log.file.max_total", "proxy", "default_locale",
-		"github_api_base", "github_download_prefix", "go_download_base", "goproxy", "render.endpoint", "render.token":
+		"github_api_base", "github_download_prefix", "github_token", "go_download_base", "goproxy", "render.endpoint", "render.token":
 		value, err := n.text()
 		if err != nil {
 			return err
@@ -692,6 +693,8 @@ func readString(value, key string, s *Settings) error {
 		} else {
 			s.GitHubDownloadPrefix = value
 		}
+	case "github_token":
+		s.githubToken = &value
 	case "default_locale":
 		if value == "" {
 			return errors.New("must not be empty")
