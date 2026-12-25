@@ -2,7 +2,7 @@
 
 ### Added
 
-- Use `since` on `GET /api/v1/core/telemetry` to fetch only new history points. Use `from` and `to` on `GET /api/v1/logs/history` to query logs across an inclusive date range.
+- Use `since` on `GET /api/v1/core/telemetry` to fetch only new history points. Use `from` and `to` on `GET /api/v1/logs/history` to query logs across an inclusive date range. ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
 - Tools that deliver results directly can call `ToolContext.Terminate()` to request an end to the turn. On success, callers can use `tool.Result.Terminate` to decide whether to request another model response. ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - With a compatible Agent, plugins can rewrite one-shot responses and streamed text, edit arguments or block tool calls, and rewrite the result text shown to the model. `BeforeToolCall` can also end the turn immediately when blocking a call. ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - Administrators can enable `reply.command_denied` per Profile to tell users when they lack permission to run a prefixed path command or when the command or its plugin is disabled. The setting is off by default.
@@ -31,7 +31,7 @@
 
 ### Changed
 
-- Core compresses WebUI text assets such as HTML, JavaScript and CSS when the browser accepts gzip, reducing download size.
+- Core compresses WebUI text assets such as HTML, JavaScript and CSS when the browser accepts gzip, reducing download size. ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
 - SDK routes now use `.Permission` for nested conditions. Tools require an explicit caller condition. HTTP routes default to the component’s own page. Command policies report declared and effective trees separately from overrides. ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
 - Declare extension pages in `plugin.yaml` and key title translations by page ID. Core serves the files while the component sleeps. Migrate route-based pages and Adapter account setup pages to the manifest. ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
 - In 0.7, the management API uses the `/api/v1` path prefix and reports `admin_api_major: 3` for WebUI compatibility. Update WebUI and management clients. Address Adapter instances by globally unique ID. Create an instance with `POST /api/v1/instances` and a package ID. `PUT /api/v1/instances/{id}` saves the configuration and package binding together and returns 404 for a missing instance. ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))

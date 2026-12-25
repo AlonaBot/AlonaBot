@@ -2,7 +2,7 @@
 
 ### Added
 
-- `GET /api/v1/core/telemetry` 支持用 `since` 只获取新增历史点。`GET /api/v1/logs/history` 支持用 `from` 和 `to` 查询含首尾两天的日志。
+- `GET /api/v1/core/telemetry` 支持用 `since` 只获取新增历史点。`GET /api/v1/logs/history` 支持用 `from` 和 `to` 查询含首尾两天的日志。 ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
 - 已直接交付结果的工具可调用 `ToolContext.Terminate()` 请求结束本轮。工具成功后，调用方可读取 `tool.Result.Terminate` 决定是否继续请求模型。 ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - 插件可通过配套 Agent 改写一次性响应和流式正文、拦截工具调用或修改参数，以及改写模型看到的工具结果。`BeforeToolCall` 可在拦截时要求立即结束本轮。 ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - 管理员可按 Profile 开启 `reply.command_denied`。用户带前缀输入静态路径命令时，Core 会在原会话提示权限不足或命令、插件已停用。默认关闭。
@@ -31,7 +31,7 @@
 
 ### Changed
 
-- 浏览器接受 gzip 时，Core 会压缩 WebUI 的 HTML、JavaScript、CSS 等文本资源，减少下载量。
+- 浏览器接受 gzip 时，Core 会压缩 WebUI 的 HTML、JavaScript、CSS 等文本资源，减少下载量。 ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
 - SDK 路由统一通过 `.Permission` 声明嵌套条件。工具须显式声明调用方，HTTP 默认仅允许本插件页面访问。命令策略分别返回声明树、生效树与覆盖列表。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
 - 扩展页面改在 `plugin.yaml` 声明，标题按页面 ID 翻译。组件休眠期间由 Core 直接提供文件。原路由页面和 Adapter 账号设置专用页面需迁移到清单。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
 - 0.7 的管理接口路径前缀为 `/api/v1`，WebUI 兼容性检查使用 `admin_api_major: 3`。请更新 WebUI 和管理客户端。Adapter 实例统一按全局实例 ID 访问，使用 `POST /api/v1/instances` 指定安装包创建实例。`PUT /api/v1/instances/{id}` 一次保存已有实例的配置和安装包归属，实例不存在时返回 404。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
