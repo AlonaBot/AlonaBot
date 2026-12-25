@@ -500,13 +500,14 @@ func TestManagementLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		get := func(path string) (http.Header, int, []byte) {
+		get := func(path, locale string) (http.Header, int, []byte) {
 			t.Helper()
 			request, err := http.NewRequest(http.MethodGet, "http://"+c.address()+path, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
+			request.Header.Set("Accept-Language", locale)
 			response, err := http.DefaultClient.Do(request)
 			if err != nil {
 				t.Fatal(err)
@@ -517,19 +518,37 @@ func TestManagementLifecycle(t *testing.T) {
 			}
 			return response.Header, response.StatusCode, body
 		}
-		_, status, configBody := get("/api/v1/plugins/showcase/config")
-		var snapshot struct {
-			Messages map[string]map[string]string `json:"messages"`
+		_, resourceStatus, resourceBody := get("/api/v1/plugins/resources", "zh-CN")
+		var resources struct {
+			Plugins map[string]struct {
+				Messages     map[string]map[string]string `json:"messages"`
+				ConfigSchema map[string]json.RawMessage   `json:"config_schema"`
+			} `json:"plugins"`
 		}
-		if err := json.Unmarshal(configBody, &snapshot); err != nil || status != http.StatusOK ||
-			snapshot.Messages["en-US"]["hello_message"] != "Hello, {name}!" || snapshot.Messages["zh-CN"]["hello_message"] != "你好，{name}！" {
-			t.Fatalf("plugin messages: status = %d, body = %s, error = %v", status, configBody, err)
+		if err := json.Unmarshal(resourceBody, &resources); err != nil || resourceStatus != http.StatusOK || resources.Plugins["showcase"].ConfigSchema["greeting"] == nil {
+			t.Fatalf("plugin resources: status = %d, body = %s, error = %v", resourceStatus, resourceBody, err)
 		}
-		icon, status, _ := get("/api/v1/packages/showcase/icon")
+		for locale, want := range map[string]string{"en-US": "Hello, {name}!", "zh-CN": "你好，{name}！"} {
+			if got := resources.Plugins["showcase"].Messages[locale]["hello_message"]; got != want {
+				t.Fatalf("batch message for %s = %q, want %q", locale, got, want)
+			}
+			headers, status, body := get("/api/v1/plugins/showcase/i18n", locale)
+			var translations struct {
+				Locale   string            `json:"locale"`
+				Messages map[string]string `json:"messages"`
+			}
+			if err := json.Unmarshal(body, &translations); err != nil || status != http.StatusOK || translations.Locale != locale || translations.Messages["hello_message"] != want {
+				t.Fatalf("plugin messages: status = %d, body = %s, error = %v", status, body, err)
+			}
+			if headers.Get("Cache-Control") != "private, no-cache" || headers.Get("Vary") != "Accept-Language" || headers.Get("ETag") == "" {
+				t.Fatalf("translation headers = %v", headers)
+			}
+		}
+		icon, status, _ := get("/api/v1/packages/showcase/icon", "")
 		if status != http.StatusOK {
 			t.Fatalf("icon status = %d", status)
 		}
-		headers, status, body := get("/api/v1/packages/showcase/examples/greeting.png")
+		headers, status, body := get("/api/v1/packages/showcase/examples/greeting.png", "")
 		image, err := os.ReadFile("../../examples/plugins/showcase/examples/greeting.png")
 		if err != nil {
 			t.Fatal(err)
@@ -542,7 +561,7 @@ func TestManagementLifecycle(t *testing.T) {
 				t.Fatalf("%s = %q, icon = %q, want %q", header, headers.Get(header), icon.Get(header), want)
 			}
 		}
-		if _, status, _ := get("/api/v1/packages/showcase/examples/unreferenced.png"); status != http.StatusNotFound {
+		if _, status, _ := get("/api/v1/packages/showcase/examples/unreferenced.png", ""); status != http.StatusNotFound {
 			t.Fatalf("unreferenced example status = %d", status)
 		}
 		stopTestCore(t, c)

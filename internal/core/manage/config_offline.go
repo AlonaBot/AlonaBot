@@ -21,7 +21,7 @@ func (s *Service) applyOfflineConfig(ctx context.Context, in component.Install, 
 	// 1. 普通恢复要求配置已经补齐且校正，按明文比较以忽略秘密引用的变化。
 	id := in.PluginID
 	var enabled bool
-	schema, _, _, err := s.configResources(ctx, id)
+	schema, err := s.configResources(ctx, id)
 	if err != nil {
 		return s.failConfig(ctx, operation, err)
 	}

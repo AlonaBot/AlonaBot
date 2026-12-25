@@ -241,7 +241,7 @@ func (s *Service) persistPreparedConfig(ctx context.Context, secrets *secret.Sto
 	id := operation.PluginID
 
 	// 1. 读取声明，解析当前配置中的秘密值后用于比较。
-	schema, _, _, err := s.configResources(ctx, id)
+	schema, err := s.configResources(ctx, id)
 	if err != nil {
 		return operation, err
 	}

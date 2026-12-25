@@ -123,24 +123,39 @@ func (c *Runtime) DevelopmentConfig(id string) (json.RawMessage, map[string][]by
 
 // InstanceSchema 返回 Adapter 当前开发描述或已安装包的实例配置声明。
 func (c *Runtime) InstanceSchema(ctx context.Context, id string) (*configschema.Schema, error) {
-	var raw []byte
-	if entry, ok := c.Development(id); ok {
-		raw = entry.Binding.Resources.AdapterConfigSchema
+	if entry, ok := c.Development(id); ok && entry.Binding.Resources.AdapterConfigSchema != nil {
+		return parseInstanceSchema(entry.Binding.Resources.AdapterConfigSchema)
 	}
-	if raw == nil {
-		install, err := c.store.Component.GetInstall(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		directory, err := InstalledDirectory(c.dir, install)
-		if err != nil {
-			return nil, err
-		}
-		raw, err = os.ReadFile(filepath.Join(directory, "adapter_config_schema.json"))
-		if err != nil {
-			return nil, err
+	install, err := c.store.Component.GetInstall(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return c.installedInstanceSchema(install)
+}
+
+// InstanceSchemaForInstall 按已取得的安装记录读取实例声明，不查询状态库。
+func (c *Runtime) InstanceSchemaForInstall(in component.Install) (*configschema.Schema, error) {
+	if in.Source == component.DevelopmentSource {
+		if entry, ok := c.Development(in.PluginID); ok && entry.Binding.Resources.AdapterConfigSchema != nil {
+			return parseInstanceSchema(entry.Binding.Resources.AdapterConfigSchema)
 		}
 	}
+	return c.installedInstanceSchema(in)
+}
+
+func (c *Runtime) installedInstanceSchema(install component.Install) (*configschema.Schema, error) {
+	directory, err := InstalledDirectory(c.dir, install)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(filepath.Join(directory, "adapter_config_schema.json"))
+	if err != nil {
+		return nil, err
+	}
+	return parseInstanceSchema(raw)
+}
+
+func parseInstanceSchema(raw []byte) (*configschema.Schema, error) {
 	schema, problems := configschema.Parse(raw)
 	if len(problems) != 0 {
 		return nil, fmt.Errorf("adapter instance schema: %v", problems)

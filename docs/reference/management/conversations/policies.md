@@ -9,6 +9,14 @@
 
 `GET`/`PUT` `/api/v1/plugins/{id}/policies`。GET 返回在线或已提交休眠路由、策略与名称覆盖。
 
+权限页可用 `GET /api/v1/commands/policies` 一次读取所有已安装组件。`plugins` 以组件 ID 为键，值与单组件 GET 相同。没有命令的组件也会列出，`commands` 为空数组，已保存的覆盖仍保留。任一组件读取失败时，整个请求返回相应错误。
+
+这两个 GET 的成功响应都带强 `ETag` 和 `Cache-Control: private, no-cache`。再次读取时用 `If-None-Match` 验证，正文未变时返回 `304`，变更后返回 `200`、新正文和新 `ETag`。
+
+```json
+{"plugins":{"demo":{"overrides":[],"commands":[],"shadows":[],"invalid_names":[]}}}
+```
+
 ### 约束范围
 
 命令策略（含插件作用域）只约束命令路由。事件仍按全局禁止、会话访问、配置文件插件开关与路由声明的权限判断。

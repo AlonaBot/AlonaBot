@@ -1,7 +1,9 @@
 package manage
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -352,4 +354,26 @@ func respond(w http.ResponseWriter, result any, err error) {
 	if err := json.NewEncoder(w).Encode(result); err != nil {
 		slog.Error(fmt.Sprintf("Failed to write the management response: %v", err), "error", err)
 	}
+}
+
+// respondCached 沿用 respond 的错误响应和成功正文末尾的换行，仅对成功结果启用缓存。
+func respondCached(w http.ResponseWriter, r *http.Request, result any, err error) {
+	if err != nil {
+		respond(w, result, err)
+		return
+	}
+	var body bytes.Buffer
+	if err := json.NewEncoder(&body).Encode(result); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	serveCachedJSON(w, r, body.Bytes())
+}
+
+// serveCachedJSON 按实际发送的 JSON 字节生成强 ETag，由 ServeContent 处理条件请求。
+func serveCachedJSON(w http.ResponseWriter, r *http.Request, raw []byte) {
+	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sha256.Sum256(raw)))
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("Content-Type", "application/json")
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(raw))
 }

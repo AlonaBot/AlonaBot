@@ -806,7 +806,7 @@ func (r *Router) refreshWokenCandidate(c *candidate) error {
 		matched = false
 	}
 	if c.names != nil {
-		names := r.commands.names[c.pluginID][c.route.GetRouteId()]
+		names := r.commands.plugins[c.pluginID].EffectiveNames[c.route.GetRouteId()]
 		matched = matched && slices.EqualFunc(names, c.names, func(a, b []string) bool { return slices.Equal(a, b) })
 	}
 	if !matched {

@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/adminapi"
@@ -116,7 +115,14 @@ type pluginPolicies struct {
 func (s *Service) policyRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.readPolicies(r.Context(), r.PathValue("id"))
-		respond(w, result, err)
+		respondCached(w, r, result, err)
+	})
+
+	mux.HandleFunc("GET "+adminapi.Prefix+"/commands/policies", func(w http.ResponseWriter, r *http.Request) {
+		plugins, err := s.readAllPolicies(r.Context())
+		respondCached(w, r, struct {
+			Plugins map[string]pluginPolicies `json:"plugins"`
+		}{plugins}, err)
 	})
 
 	mux.HandleFunc("PUT "+adminapi.Prefix+"/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
@@ -190,23 +196,54 @@ func (s *Service) commandRoutes(ctx context.Context, id string) ([]*pb.RouteDesc
 	return s.opt.Router.PluginRoutes(id), nil
 }
 
-// readPolicies 汇总命令覆盖、有效名称与冲突，读取失败时保留已取得的部分结果。
-func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, error) {
-	unlock := s.lock(id)
-	defer unlock()
-	result := pluginPolicies{Overrides: []commandOverride{}, Commands: []commandPolicy{}, Shadows: []commandShadow{}, InvalidNames: []invalidCommandName{}}
-	routes, err := s.commandRoutes(ctx, id)
+// readAllPolicies 用一次安装查询和一次覆盖查询汇总全部已安装组件的命令策略。
+// 路由与命令索引取自 Router 的内存快照，不等待正在重载的组件。
+func (s *Service) readAllPolicies(ctx context.Context) (map[string]pluginPolicies, error) {
+	// 先取路由快照和策略覆盖，最后按安装列表过滤，避免卸载清理后仍返回空组件。
+	index := s.opt.Router.Commands()
+	overrides, err := s.opt.Policy.AllCommandOverrides(ctx)
 	if err != nil {
-		return result, err
+		return nil, err
 	}
-	var catalog *i18n.Catalog
-	if plugin, ok := s.opt.Router.Plugin(id); ok {
-		catalog = plugin.Messages()
-		result.DefaultLocale = plugin.DefaultLocale()
+	installs, err := s.opt.Store.Component.Installs(ctx)
+	if err != nil {
+		return nil, err
 	}
+	shadows := index.Shadows()
+	plugins := make(map[string]pluginPolicies, len(installs))
+	for _, in := range installs {
+		if in.Uninstalled {
+			continue
+		}
+		policies, err := commandPolicies(in.PluginID, overrides[in.PluginID], index, shadows)
+		if err != nil {
+			return nil, err
+		}
+		plugins[in.PluginID] = policies
+	}
+	return plugins, nil
+}
+
+// readPolicies 读取单个组件的命令策略，沿用安装状态检查的错误码。
+func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, error) {
+	index := s.opt.Router.Commands()
+	overrides, err := s.opt.Policy.CommandOverrides(ctx, id)
+	if err != nil {
+		return pluginPolicies{}, err
+	}
+	if _, err := s.installed(ctx, id); err != nil {
+		return pluginPolicies{}, err
+	}
+	return commandPolicies(id, overrides, index, index.Shadows())
+}
+
+// commandPolicies 汇总命令覆盖、有效名称与冲突，全程只读内存。
+func commandPolicies(id string, stored policy.CommandOverrides, index *router.CommandIndex, shadows []router.Shadow) (pluginPolicies, error) {
+	plugin := index.Plugin(id)
+	result := pluginPolicies{DefaultLocale: plugin.DefaultLocale, Overrides: []commandOverride{}, Commands: []commandPolicy{}, Shadows: []commandShadow{}, InvalidNames: []invalidCommandName{}}
 
 	// 1. 保留所有作用域的显式覆盖，包含当前已无声明的路由。
-	overrides, err := s.opt.Policy.Overrides(ctx, id)
+	overrides, err := stored.List()
 	if err != nil {
 		return result, err
 	}
@@ -224,21 +261,16 @@ func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, 
 	}
 
 	// 2. 权限复用派发规则，名称与失效诊断读取 Router 的生效索引。
-	index := s.opt.Router.Commands()
-	names := s.opt.Policy.CommandNames(id)
 	for _, entry := range index.InvalidNames() {
 		if entry.PluginID == id {
 			result.InvalidNames = append(result.InvalidNames, invalidCommandName{entry.RouteID, entry.Name, entry.Reason})
 		}
 	}
-	for _, route := range routes {
+	for _, route := range plugin.Routes {
 		if route.GetKind() != pb.RouteKind_ROUTE_KIND_COMMAND {
 			continue
 		}
-		enabled, permissions, err := s.opt.Policy.CommandState(ctx, id, route)
-		if err != nil {
-			return result, err
-		}
+		enabled, permissions := stored.State(route)
 		spec := route.GetCommand()
 		view := commandPolicy{
 			RouteID:             route.GetRouteId(),
@@ -258,14 +290,14 @@ func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, 
 			view.Patterns = slices.Clone(spec.GetPatterns())
 			view.IgnoreCase = spec.GetIgnoreCase()
 		}
-		view.Descriptions = router.CommandDescriptions(catalog, result.DefaultLocale, spec.GetPath(), spec.GetDescription())
-		_, view.HasNamesOverride = names[view.RouteID]
+		view.Descriptions = router.CommandDescriptions(plugin.Messages, result.DefaultLocale, spec.GetPath(), spec.GetDescription())
+		_, view.HasNamesOverride = plugin.NameOverrides[view.RouteID]
 		if spec.GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH {
 			view.DeclaredNames = append(view.DeclaredNames, spec.GetPath())
 			for _, alias := range spec.GetAliases() {
 				view.DeclaredNames = append(view.DeclaredNames, alias.GetPath())
 			}
-			view.EffectiveNames = effectiveCommandNames(index, id, view.RouteID, append(slices.Clone(view.DeclaredNames), names[view.RouteID]...))
+			view.EffectiveNames = plugin.EffectiveNames[view.RouteID]
 		}
 		for _, entry := range result.InvalidNames {
 			if entry.RouteID == view.RouteID {
@@ -276,7 +308,7 @@ func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, 
 	}
 
 	// 3. 只返回与该插件有关的跨插件遮蔽关系。
-	for _, shadow := range index.Shadows() {
+	for _, shadow := range shadows {
 		related := shadow.Winner.PluginID == id
 		view := commandShadow{Path: shadow.Path, Winner: commandReference{shadow.Winner.PluginID, shadow.Winner.RouteID}, Shadowed: []commandReference{}}
 		for _, entry := range shadow.Shadowed {
@@ -288,24 +320,6 @@ func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, 
 		}
 	}
 	return result, nil
-}
-
-// effectiveCommandNames 从胜出索引或遮蔽诊断取得 Router 的完整生效名字，沿用它的失效覆盖规则。
-func effectiveCommandNames(index *router.CommandIndex, id, routeID string, paths [][]string) [][]string {
-	for _, path := range paths {
-		entry, _, ok := index.Lookup(path)
-		if ok && entry.PluginID == id && entry.RouteID == routeID {
-			return entry.Names
-		}
-	}
-	for _, shadow := range index.Shadows() {
-		for _, entry := range shadow.Shadowed {
-			if entry.PluginID == id && entry.RouteID == routeID {
-				return entry.Names
-			}
-		}
-	}
-	return [][]string{}
 }
 
 // commandMatchName 将协议匹配方式转换为管理 API 名称。

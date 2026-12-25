@@ -25,24 +25,28 @@ func ConfigCorrections(records []*pb.ConfigCorrection, secretPaths [][]string) (
 		// 2. 先遮盖与秘密路径相交的原值，再回填协议记录并收集校正结果。
 		correction := configschema.Correction{Path: record.Path, Reason: reason, Old: json.RawMessage(record.OriginalJson)}
 
-		// Schema 字段与模板键不含点号；数组下标独占一段，与 * 对应。
-		parts := strings.FieldsFunc(strings.TrimPrefix(correction.Path, "$"), func(c rune) bool { return c == '.' || c == '[' || c == ']' })
-		for _, secret := range secretPaths {
-			shared := true
-			for i := 0; i < min(len(parts), len(secret)); i++ {
-				if secret[i] != "*" && secret[i] != parts[i] {
-					shared = false
-					break
-				}
-			}
-			if shared {
-				correction.Old = nil
-				break
-			}
-		}
-
+		RedactConfigCorrection(&correction, secretPaths)
 		record.OriginalJson = string(correction.Old)
 		corrections = append(corrections, correction)
 	}
 	return corrections, nil
+}
+
+// RedactConfigCorrection 就地移除秘密字段、其上级容器和下级路径的校正原值。
+func RedactConfigCorrection(correction *configschema.Correction, secretPaths [][]string) {
+	// Schema 字段与模板键不含点号；数组下标独占一段，与 * 对应。
+	parts := strings.FieldsFunc(strings.TrimPrefix(correction.Path, "$"), func(c rune) bool { return c == '.' || c == '[' || c == ']' })
+	for _, secret := range secretPaths {
+		shared := true
+		for i := 0; i < min(len(parts), len(secret)); i++ {
+			if secret[i] != "*" && secret[i] != parts[i] {
+				shared = false
+				break
+			}
+		}
+		if shared {
+			correction.Old = nil
+			break
+		}
+	}
 }

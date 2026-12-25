@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
@@ -42,10 +43,22 @@ type Shadow struct {
 // CommandIndex 保存不可变的静态命令快照；零值为空索引。
 // 路径在建立索引时复制；返回的 Path 及 Shadows 切片内容只读。
 type CommandIndex struct {
-	paths        map[string][]CommandEntry        // 候选按 priority、plugin_id、route_id 升序排列
-	names        map[string]map[string][][]string // 每条路径命令的生效名字，供菜单与匹配共用
+	paths        map[string][]CommandEntry // 候选按 priority、plugin_id、route_id 升序排列
+	plugins      map[string]PluginCommands
 	invalidNames []InvalidName
 }
+
+// PluginCommands 保存建立索引时选用的路由、文案和命令名，所有字段只读。
+type PluginCommands struct {
+	Routes         []*pb.RouteDescriptor
+	Messages       *i18n.Catalog
+	DefaultLocale  string
+	NameOverrides  map[string][][]string
+	EffectiveNames map[string][][]string
+}
+
+// Plugin 返回与索引同次发布的组件声明，组件未参与索引时返回零值。
+func (x *CommandIndex) Plugin(id string) PluginCommands { return x.plugins[id] }
 
 // InvalidNames 按 plugin_id、route_id 与名字返回失效覆盖诊断；返回的切片只读。
 func (x *CommandIndex) InvalidNames() []InvalidName { return x.invalidNames }
@@ -86,7 +99,7 @@ func (r *Router) Commands() *CommandIndex {
 // rebuildCommands 在持有 mu 时建立并发布快照，沿用注册边界已经校验过的路由。
 func (r *Router) rebuildCommands() {
 	// 1. 已提交快照与常驻插件共用索引；声明名始终优先于同插件其他路由的覆盖。
-	next := &CommandIndex{paths: make(map[string][]CommandEntry), names: make(map[string]map[string][][]string)}
+	next := &CommandIndex{paths: make(map[string][]CommandEntry), plugins: make(map[string]PluginCommands)}
 	r.matches = make(map[string][]commandRoute)
 	for pluginID, source := range r.routeSourcesLocked() {
 		r.cacheCommands(pluginID, source)
@@ -111,7 +124,11 @@ func (r *Router) rebuildCommands() {
 				next.invalidNames = append(next.invalidNames, InvalidName{PluginID: pluginID, RouteID: routeID, Reason: invalidNameUnregistered})
 			}
 		}
-		next.names[pluginID] = make(map[string][][]string)
+		effective := make(map[string][][]string)
+		next.plugins[pluginID] = PluginCommands{
+			Routes: routes, Messages: source.messages, DefaultLocale: source.defaultLocale,
+			NameOverrides: overrides, EffectiveNames: effective,
+		}
 		for _, route := range routes {
 			routeID := route.GetRouteId()
 			if !registered[routeID] {
@@ -128,7 +145,7 @@ func (r *Router) rebuildCommands() {
 			if len(names) == 0 {
 				names = declaredCommandNames(route.GetCommand())
 			}
-			next.names[pluginID][routeID] = names
+			effective[routeID] = names
 			entry := CommandEntry{PluginID: pluginID, RouteID: routeID, Priority: route.GetPriority(), Names: names}
 			for i, name := range names {
 				entry.Alias = i != 0

@@ -51,6 +51,7 @@ type Components interface {
 	DevelopmentConfig(id string) (json.RawMessage, map[string][]byte, error)
 	CodeConfig(id string) json.RawMessage
 	InstanceSchema(ctx context.Context, id string) (*configschema.Schema, error)
+	InstanceSchemaForInstall(in component.Install) (*configschema.Schema, error)
 	InstanceStatus(ctx context.Context, id, instance string) (state, safeError string, err error)
 	RecordInstanceFailure(ctx context.Context, id, instance, message string) error
 	StartInstance(ctx context.Context, id, instance string, configuration json.RawMessage) error
