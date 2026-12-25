@@ -66,12 +66,18 @@ func (c *Catalog) AdapterActionPolicies(ctx context.Context, caller router.Calle
 		return nil, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read action policies: "+err.Error()).Err
 	}
 
-	// 2. 按动作名查找每条声明的策略。保留拒绝项，让上层目录服务筛选，不在这里执行任何动作。
+	// 2. 按动作名查找每条声明的策略与用户权限。保留拒绝项，让上层目录服务筛选，不在这里执行任何动作。
+	parent, _ := router.ParentInvocation(in)
 	policies := make(map[*pb.ActionDeclaration]pb.ToolPolicy, len(actions))
 	for _, action := range actions {
 		operation := adapterops.ActionOperation(action.GetName())
+		entry := global[provider+"/"+operation]
+		if !allowsUser(entry.Permissions, parent) {
+			policies[action] = pb.ToolPolicy_TOOL_POLICY_DENY
+			continue
+		}
 		policy, err := view.effective(provider, operation, true, defaultAdapterActionPolicy, func() (pb.ToolPolicy, error) {
-			return global[provider+"/"+operation].Override, nil
+			return entry.Override, nil
 		})
 		if err != nil {
 			return nil, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read adapter action policy: "+err.Error()).Err
@@ -146,10 +152,18 @@ func (c *Catalog) adapterActionPolicy(ctx context.Context, caller router.Caller,
 		return pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read action profile: "+err.Error()).Err
 	}
 
-	// 按目标 Profile、全局覆盖、默认值的顺序查找这个动作的策略。
+	// 按全局用户权限与目标 Profile、全局覆盖、默认值的顺序查找这个动作的策略。
 	operation := adapterops.ActionOperation(name)
+	rule, err := c.toolRule(ctx, provider, operation)
+	if err != nil {
+		return pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read adapter action policy: "+err.Error()).Err
+	}
+	parent, _ := router.ParentInvocation(in)
+	if !allowsUser(rule.Permissions, parent) {
+		return pb.ToolPolicy_TOOL_POLICY_DENY, nil
+	}
 	policy, err := view.effective(provider, operation, true, defaultAdapterActionPolicy, func() (pb.ToolPolicy, error) {
-		return c.store.Policy.GetTool(ctx, provider, operation)
+		return rule.Policy, nil
 	})
 	if err != nil {
 		return pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read adapter action policy: "+err.Error()).Err

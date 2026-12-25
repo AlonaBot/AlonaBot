@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"google.golang.org/protobuf/proto"
 )
 
 // AgentAlias 表示当前安装的 Agent 组件。
@@ -106,4 +107,85 @@ func Override(names []string) *pb.Permission {
 		group.Children = append(group.Children, &pb.Permission{Node: &pb.Permission_User{User: name}})
 	}
 	return &pb.Permission{Node: &pb.Permission_Any{Any: group}}
+}
+
+// ExtractUser 从路由权限树提取纯用户权限条件，忽略调用方与请求上下文节点。
+// 未声明任何用户限制时返回 anyone。
+func ExtractUser(p *pb.Permission) *pb.Permission {
+	anyone := &pb.Permission{Node: &pb.Permission_Anyone{Anyone: true}}
+	if p == nil {
+		return anyone
+	}
+	switch n := p.GetNode().(type) {
+	case *pb.Permission_Anyone:
+		return &pb.Permission{Node: &pb.Permission_Anyone{Anyone: n.Anyone}}
+	case *pb.Permission_User:
+		return &pb.Permission{Node: &pb.Permission_User{User: n.User}}
+	case *pb.Permission_Caller, *pb.Permission_Request:
+		return anyone
+	case *pb.Permission_All:
+		var children []*pb.Permission
+		for _, child := range n.All.GetChildren() {
+			extracted := ExtractUser(child)
+			if a, ok := extracted.GetNode().(*pb.Permission_Anyone); ok {
+				if !a.Anyone {
+					return &pb.Permission{Node: &pb.Permission_Anyone{Anyone: false}}
+				}
+				continue
+			}
+			children = append(children, extracted)
+		}
+		if len(children) == 0 {
+			return anyone
+		}
+		if len(children) == 1 {
+			return children[0]
+		}
+		return &pb.Permission{Node: &pb.Permission_All{All: &pb.PermissionGroup{Children: children}}}
+	case *pb.Permission_Any:
+		var children []*pb.Permission
+		for _, child := range n.Any.GetChildren() {
+			extracted := ExtractUser(child)
+			if a, ok := extracted.GetNode().(*pb.Permission_Anyone); ok {
+				if a.Anyone {
+					return anyone
+				}
+				continue
+			}
+			children = append(children, extracted)
+		}
+		if len(children) == 0 {
+			return &pb.Permission{Node: &pb.Permission_Anyone{Anyone: false}}
+		}
+		if len(children) == 1 {
+			return children[0]
+		}
+		return &pb.Permission{Node: &pb.Permission_Any{Any: &pb.PermissionGroup{Children: children}}}
+	default:
+		return anyone
+	}
+}
+
+// RestrictUser 将管理员附加的任一用户权限以 AND 方式叠加到组件声明的用户权限上。
+func RestrictUser(declared *pb.Permission, extra []string) *pb.Permission {
+	base := ExtractUser(declared)
+	if len(extra) == 0 {
+		return base
+	}
+	var added *pb.Permission
+	if len(extra) == 1 {
+		added = &pb.Permission{Node: &pb.Permission_User{User: extra[0]}}
+	} else {
+		added = Override(extra)
+	}
+	if a, ok := base.GetNode().(*pb.Permission_Anyone); ok {
+		if a.Anyone {
+			return added
+		}
+		return base
+	}
+	if proto.Equal(base, added) {
+		return base
+	}
+	return &pb.Permission{Node: &pb.Permission_All{All: &pb.PermissionGroup{Children: []*pb.Permission{base, added}}}}
 }

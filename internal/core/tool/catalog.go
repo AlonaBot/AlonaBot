@@ -56,13 +56,15 @@ type Catalog struct {
 	invoker            *invoker
 }
 
-// ToolPolicyEntry 列出当前目录身份、缺省策略与已保存的覆盖。
+// ToolPolicyEntry 列出当前目录身份、缺省策略、已保存覆盖与用户权限。
 type ToolPolicyEntry struct {
-	PluginID, Service string
-	Identities        []string      // 按 tool、operation 排列；仅保存覆盖时为空数组。
-	Default           pb.ToolPolicy // UNSPECIFIED 表示目录没有可用的缺省策略。
-	Override          pb.ToolPolicy // UNSPECIFIED 表示没有已保存覆盖。
-	Effect            pb.ToolEffect // 仅描述副作用，不授予执行权限。
+	PluginID, Service  string
+	Identities         []string       // 按 tool、operation 排列；仅保存覆盖时为空数组。
+	Default            pb.ToolPolicy  // UNSPECIFIED 表示目录没有可用的缺省策略。
+	Override           pb.ToolPolicy  // UNSPECIFIED 表示没有已保存覆盖。
+	Effect             pb.ToolEffect  // 仅描述副作用，不授予执行权限。
+	Permissions        []string       // 管理员附加的全局用户权限；空表示不额外限制。
+	DeclaredPermission *pb.Permission // 组件自身声明的纯用户权限；无声明时为 anyone。
 }
 
 // New 创建从 r 读取工具声明、从 store 读取策略、经 agent 解析 Agent 别名的目录。
@@ -101,6 +103,27 @@ func (c *Catalog) accessible(ctx context.Context, route *pb.RouteDescriptor, cal
 	}
 	result, err := input.Evaluate(ctx, route.GetPermission())
 	return result == permission.Allowed, err
+}
+
+// allowsUser 检查发起调用的用户是否满足管理员附加的工具用户权限；
+// 未设限制时放行，设置了限制但缺少可信用户上下文时拒绝。
+func allowsUser(extra []string, parent *router.Invocation) bool {
+	if len(extra) == 0 {
+		return true
+	}
+	if parent == nil || parent.Event.GetActor() == nil {
+		return false
+	}
+	return permission.User(permission.Override(extra), parent.Event.GetActor().GetPermissions())
+}
+
+// toolRule 读取工具或操作的全局策略与用户权限覆盖；缺少记录时返回零值。
+func (c *Catalog) toolRule(ctx context.Context, pluginID, service string) (policy.Tool, error) {
+	row, err := c.store.Policy.GetToolRule(ctx, pluginID, service)
+	if errors.Is(err, database.ErrNotFound) {
+		return policy.Tool{}, nil
+	}
+	return row, err
 }
 
 // SetPolicy 原子保存一组 ALLOW、CONFIRM 或 DENY 覆盖；UNSPECIFIED 删除覆盖。
@@ -142,6 +165,7 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 			entry.PluginID, entry.Service = pluginID, spec.GetName()
 			entry.Identities = []string{ToolIdentity}
 			entry.Default, entry.Effect = spec.GetDefaultPolicy(), spec.GetEffect()
+			entry.DeclaredPermission = permission.ExtractUser(route.GetPermission())
 			entries[key] = entry
 		}
 
@@ -168,6 +192,9 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 
 	result := make([]ToolPolicyEntry, 0, len(entries))
 	for _, entry := range entries {
+		if entry.DeclaredPermission == nil {
+			entry.DeclaredPermission = permission.ExtractUser(nil)
+		}
 		result = append(result, entry)
 	}
 	slices.SortFunc(result, func(a, b ToolPolicyEntry) int {
@@ -202,7 +229,13 @@ func (c *Catalog) overrides(ctx context.Context) (map[string]ToolPolicyEntry, er
 	}
 	entries := make(map[string]ToolPolicyEntry, len(rows))
 	for _, row := range rows {
-		entries[row.PluginID+"/"+row.Service] = ToolPolicyEntry{PluginID: row.PluginID, Service: row.Service, Identities: []string{}, Override: row.Policy}
+		entries[row.PluginID+"/"+row.Service] = ToolPolicyEntry{
+			PluginID:    row.PluginID,
+			Service:     row.Service,
+			Identities:  []string{},
+			Override:    row.Policy,
+			Permissions: row.Permissions,
+		}
 	}
 	return entries, nil
 }
@@ -238,9 +271,16 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 				continue
 			}
 			name := pluginID + "/" + spec.GetName()
+			globalEntries, err := global()
+			if err != nil {
+				return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read tool policy: "+err.Error())
+			}
+			globalEntry := globalEntries[name]
+			if !allowsUser(globalEntry.Permissions, parent) {
+				continue
+			}
 			p, err := view.effective(pluginID, spec.GetName(), false, spec.GetDefaultPolicy(), func() (pb.ToolPolicy, error) {
-				entries, err := global()
-				return entries[name].Override, err
+				return globalEntry.Override, nil
 			})
 			if err != nil {
 				return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read tool policy: "+err.Error())

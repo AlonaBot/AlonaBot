@@ -50,31 +50,62 @@ type ScopedOverride struct {
 	Override Override
 }
 
+// PluginOverride 标识批量更新中的单条组件命令覆盖。
+type PluginOverride struct {
+	PluginID string
+	Scope    Scope
+	Override Override
+}
+
 // SetOverride 保存权限与启用覆盖，成功返回前已完成持久化；两项都为 nil 时恢复继承。
 // 重复或非法权限名返回 INVALID_ARGUMENT；有效列表按字典序保存。
 func (p *Policy) SetOverride(ctx context.Context, pluginID string, s Scope, o Override) error {
-	// 1. 在管理入口校验作用域与权限，失败时不触及状态库。
-	if err := checkScope(s); err != nil {
-		return err
-	}
-	permissions := slices.Clone(o.Permissions)
-	slices.Sort(permissions)
-	for i, permission := range permissions {
-		if !validate.IsPermissionName(permission) {
-			return invalidArgument("invalid permission name: " + permission)
+	return p.SetOverrides(ctx, []PluginOverride{{PluginID: pluginID, Scope: s, Override: o}})
+}
+
+// SetOverrides 原子校验并保存多条跨组件命令覆盖；全部提交后只触发一次变更通知。
+func (p *Policy) SetOverrides(ctx context.Context, items []PluginOverride) error {
+	rows := make([]policy.Command, 0, len(items))
+	for index, item := range items {
+		if err := checkScope(item.Scope); err != nil {
+			if len(items) > 1 {
+				return invalidArgument(fmt.Sprintf("items[%d]: %v", index, err))
+			}
+			return err
 		}
-		if i > 0 && permissions[i-1] == permission {
-			return invalidArgument("duplicate permission name: " + permission)
+		permissions := slices.Clone(item.Override.Permissions)
+		slices.Sort(permissions)
+		for i, name := range permissions {
+			if !validate.IsPermissionName(name) {
+				msg := "invalid permission name: " + name
+				if len(items) > 1 {
+					msg = fmt.Sprintf("items[%d]: %s", index, msg)
+				}
+				return invalidArgument(msg)
+			}
+			if i > 0 && permissions[i-1] == name {
+				msg := "duplicate permission name: " + name
+				if len(items) > 1 {
+					msg = fmt.Sprintf("items[%d]: %s", index, msg)
+				}
+				return invalidArgument(msg)
+			}
 		}
+		rows = append(rows, policy.Command{
+			PluginID:    item.PluginID,
+			Scope:       scopeKey(item.Scope),
+			Permissions: permissions,
+			Enabled:     item.Override.Enabled,
+		})
 	}
 
-	// 2. 只保存权限与启用，保留命令名以及 nil 与显式空集合的区别。
-	key := scopeKey(s)
-	err := p.store.Policy.PutCommand(ctx, policy.Command{PluginID: pluginID, Scope: key, Permissions: permissions, Enabled: o.Enabled})
-	if err == nil && p.commandsChanged != nil {
+	if err := p.store.Policy.PutCommands(ctx, rows); err != nil {
+		return err
+	}
+	if len(rows) > 0 && p.commandsChanged != nil {
 		p.commandsChanged()
 	}
-	return err
+	return nil
 }
 
 // CommandOverrides 是单个组件命令覆盖的一次性快照，读取后不再访问数据库。

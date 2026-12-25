@@ -101,11 +101,17 @@ func (c *Catalog) operationPolicies(ctx context.Context, caller router.Caller, i
 		names[name] = spec.GetDefaultPolicy()
 	}
 
-	// 3. 与工具列表和确认复用同一策略优先级，再按名字编码。
+	// 3. 与工具列表和确认复用同一策略优先级与用户权限校验，再按名字编码。
+	parent, _ := router.ParentInvocation(in)
 	result := &pb.ToolOperationPoliciesResponse{}
 	for _, name := range slices.Sorted(maps.Keys(names)) {
+		entry := entries[pluginID+"/"+name]
+		if !allowsUser(entry.Permissions, parent) {
+			result.Policies = append(result.Policies, &pb.ToolOperationPolicy{Name: name, Policy: pb.ToolPolicy_TOOL_POLICY_DENY})
+			continue
+		}
 		policy, err := view.effective(pluginID, name, true, names[name], func() (pb.ToolPolicy, error) {
-			return entries[pluginID+"/"+name].Override, nil
+			return entry.Override, nil
 		})
 		if err != nil {
 			return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read operation policy: "+err.Error())

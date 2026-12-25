@@ -10,3 +10,5 @@ CREATE TABLE model_usage (
 );
 CREATE INDEX model_usage_time ON model_usage(started_at_ms);
 CREATE INDEX model_usage_user ON model_usage(instance_id, user_id, started_at_ms);
+
+ALTER TABLE tool_policy ADD COLUMN permissions TEXT;

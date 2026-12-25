@@ -9,7 +9,7 @@
 
 `GET`/`PUT` `/api/v1/plugins/{id}/policies`。GET 返回在线或已提交休眠路由、策略与名称覆盖。
 
-权限页可用 `GET /api/v1/commands/policies` 一次读取所有已安装组件。`plugins` 以组件 ID 为键，值与单组件 GET 相同。没有命令的组件也会列出，`commands` 为空数组，已保存的覆盖仍保留。任一组件读取失败时，整个请求返回相应错误。
+权限页可用 `GET /api/v1/commands/policies` 一次读取所有已安装组件，并可用 `PUT /api/v1/commands/policies` 通过 `{"items":[{"plugin_id":"demo","scope":{...},"permissions":...,"enabled":...}]}` 原子批量保存跨组件命令覆盖。`plugins` 以组件 ID 为键，值与单组件 GET 相同。没有命令的组件也会列出，`commands` 为空数组，已保存的覆盖仍保留。任一组件读取失败时，整个请求返回相应错误。
 
 这两个 GET 的成功响应都带强 `ETag` 和 `Cache-Control: private, no-cache`。再次读取时用 `If-None-Match` 验证，正文未变时返回 `304`，变更后返回 `200`、新正文和新 `ETag`。
 
@@ -42,9 +42,9 @@
 
 ### 工具策略端点
 
-`GET`/`PUT /api/v1/tools/policies`，写 `{"plugin_id":"demo","service":"echo","policy":"deny"}` 或原子批量 `{"items":[…]}`；allow/confirm/deny/inherit，inherit 删除覆盖。
+`GET`/`PUT /api/v1/tools/policies`，支持单条或原子批量 `{"items":[…]}` 修改执行策略（`policy`: `allow`/`confirm`/`deny`/`inherit`）与全局用户权限限制（`permissions`: `null` 或合法权限名数组）。省略的字段保留现有值；`policy` 为 `inherit` 且 `permissions` 为 `null` 时删除覆盖。
 
-`GET /api/v1/tools/policies` 列出在线及已提交休眠工具声明、当前代次托管操作和已保存覆盖。两类身份可共用 `plugin_id/name` 键。使用 `GET`/`PUT` `/api/v1/profiles/default/tools` 读取或增量更新同一份全局覆盖，`inherit` 删除给定键。
+`GET /api/v1/tools/policies` 列出在线及已提交休眠工具声明、当前代次托管操作和已保存覆盖，并返回 `permissions`、`declared_permission` 与 `effective_permission`。`permissions` 仅用于全局收紧（AND 叠加在组件自身声明之上，不会放宽组件代码声明的权限），要求触发调用的用户满足列表中任一项；设置了用户权限限制的工具拒绝无用户上下文的后台调用，并在发现与执行两端同时生效。使用 `GET`/`PUT` `/api/v1/profiles/default/tools` 读取或增量更新同一份全局执行策略，`inherit` 仅重置执行策略，保留全局 `permissions`。
 
 ### 校验与事务
 
