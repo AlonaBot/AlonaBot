@@ -13,7 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 )
 
-// IsAdapterActionOperation 检查 operation 是否为带版本的动作键，以及动作名是否以 platform 加点号开头。
+// IsAdapterActionOperation 检查 operation 是否为动作键，以及动作名是否以 platform 加点号开头。
 // 它不查在线实例，也不检查动作是否已经注册。
 func IsAdapterActionOperation(platform, operation string) bool {
 	name := adapterops.ActionOperationName(operation)
@@ -21,7 +21,7 @@ func IsAdapterActionOperation(platform, operation string) bool {
 }
 
 // Operation 标识某个组件下的一条策略。
-// 如果是平台动作，PluginID 指 Adapter 的安装 ID，Name 包含动作的限定名和版本。
+// 如果是平台动作，PluginID 指 Adapter 的安装 ID，Name 包含动作的限定名。
 type Operation struct {
 	PluginID string `json:"plugin_id"`
 	Name     string `json:"name"`
@@ -158,7 +158,7 @@ func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies
 }
 
 // checkToolProvider 检查 row 是否属于一个已安装的组件。
-// Adapter 离线也可配置，但只能配置本平台带版本的动作，不能配置成插件工具。
+// Adapter 离线也可配置，但只能配置本平台的动作，不能配置成插件工具。
 // 其他组件仍按插件和 Agent 的安装记录检查。
 func (s *Service) checkToolProvider(row profile.Tool) error {
 	for _, installed := range s.installs {
@@ -168,7 +168,7 @@ func (s *Service) checkToolProvider(row profile.Tool) error {
 		if row.Operation && IsAdapterActionOperation(installed.AdapterID, row.Name) {
 			return nil
 		}
-		return invalid("adapter tool policy requires a versioned action operation in its namespace")
+		return invalid("adapter tool policy requires an action operation in its namespace")
 	}
 	_, err := s.plugin(row.PluginID)
 	return err

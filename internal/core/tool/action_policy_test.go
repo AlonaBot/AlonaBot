@@ -37,7 +37,7 @@ func (p activeAgentFixture) Messages() *i18n.Catalog { return nil }
 // DefaultLocale 返回夹具未设置的账号语言。
 func (p activeAgentFixture) DefaultLocale() string { return "" }
 
-// TestAdapterActionAuthorizationAcrossProfiles 验证同一个动作的不同版本和目标可以有不同策略。
+// TestAdapterActionAuthorizationAcrossProfiles 验证同名动作各版本共用策略，目标 Profile 可覆盖全局策略。
 // 测试在等待确认时改为拒绝，用户点击同意也不能执行。
 func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 	ctx := t.Context()
@@ -73,11 +73,11 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "test", ChatId: "group:restricted"}
 	parent := &router.Invocation{PluginID: agentID, ProfileID: profile.Default, DefaultTarget: source}
 	in := &wire.Inbound{ParentCallID: 1, ParentAttach: parent}
-	operation := adapterops.ActionOperation(action, 1)
+	operation := adapterops.ActionOperation(action)
 	v1 := &pb.ActionDeclaration{Name: action, Version: 1, Effect: pb.ToolEffect_TOOL_EFFECT_DESTRUCTIVE}
 	v2 := &pb.ActionDeclaration{Name: action, Version: 2, Effect: pb.ToolEffect_TOOL_EFFECT_UNSPECIFIED}
 
-	// 1. 先建立不同目标和版本的策略，确认执行使用的是目标会话的设置，不是触发调用的会话。
+	// 1. 先建立不同目标的策略，确认执行使用的是目标会话的设置，不是触发调用的会话。
 	global := func(value pb.ToolPolicy) {
 		t.Helper()
 		if err := catalog.SetPolicy(ctx, policy.Tool{PluginID: provider, Service: operation, Policy: value}); err != nil {
@@ -93,18 +93,15 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 	global(pb.ToolPolicy_TOOL_POLICY_DENY)
 	override("confirm")
 	list, safe := catalog.AdapterActionPolicies(ctx, caller, in, target, []*pb.ActionDeclaration{v1, v2})
-	if safe != nil || list[v1] != pb.ToolPolicy_TOOL_POLICY_CONFIRM || list[v2] != pb.ToolPolicy_TOOL_POLICY_ALLOW {
+	if safe != nil || list[v1] != pb.ToolPolicy_TOOL_POLICY_CONFIRM || list[v2] != pb.ToolPolicy_TOOL_POLICY_CONFIRM {
 		t.Fatalf("cross-target policies=%+v error=%v", list, safe)
 	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, source, action, 1, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, source, action, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("global deny error=%v", safe)
-	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, target, action, 2, "{}"); safe != nil {
-		t.Fatalf("v2 should keep default allow: %v", safe)
 	}
 
 	// 2. 再测试两条不能执行的路线：没有用户可确认，以及等待时管理员收回权限。
-	if safe := catalog.AuthorizeAdapterAction(ctx, caller, &wire.Inbound{}, target, action, 1, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, caller, &wire.Inbound{}, target, action, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("unattended action was not rejected: %v", safe)
 	}
 	catalog.confirmAction = func(_ context.Context, _ router.Caller, gotParent *router.Invocation, name, detail string, arguments bool) (bool, *pb.ErrorInfo) {
@@ -114,12 +111,12 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 		override("deny")
 		return true, nil
 	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, target, action, 1, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, target, action, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("revoked action after confirmation was not denied: %v", safe)
 	}
 
 	// 3. 最后用普通插件重复调用，确认 Agent 的策略没有扩展到普通插件。
-	if safe := catalog.AuthorizeAdapterAction(ctx, router.NewCaller("plugin", "mock"), in, target, action, 1, "{}"); safe != nil {
+	if safe := catalog.AuthorizeAdapterAction(ctx, router.NewCaller("plugin", "mock"), in, target, action, "{}"); safe != nil {
 		t.Fatalf("agent policy leaked into plugin action: %v", safe)
 	}
 }

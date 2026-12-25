@@ -45,7 +45,7 @@ type Service struct {
 	// adapterActionPolicies 决定本次目录查询向 Agent 显示哪些动作。
 	adapterActionPolicies func(context.Context, router.Caller, *wire.Inbound, *pb.Target, []*pb.ActionDeclaration) (map[*pb.ActionDeclaration]pb.ToolPolicy, *pb.ErrorInfo)
 	// authorizeAdapterAction 在提交动作前读取当前策略。需要确认时，等待原会话中的用户答复。
-	authorizeAdapterAction func(context.Context, router.Caller, *wire.Inbound, *pb.Target, string, uint32, string) *pb.ErrorInfo
+	authorizeAdapterAction func(context.Context, router.Caller, *wire.Inbound, *pb.Target, string, string) *pb.ErrorInfo
 	// checkSource 检查调用方能否读取该媒体，以及目标实例能否复用它。
 	// 返回经过核实的来源信息，不在这一步发放下载令牌。
 	checkSource     func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error)

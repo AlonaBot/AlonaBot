@@ -31,7 +31,7 @@ type toolPolicy struct {
 // toolPolicyUpdate 按组件 ID 和服务名修改全局策略。传入 inherit 会删除这条覆盖。
 type toolPolicyUpdate struct {
 	PluginID string `json:"plugin_id"`
-	Service  string `json:"service"` // 平台动作使用 adapter.action/<限定名>@<版本>。
+	Service  string `json:"service"` // 平台动作使用 adapter.action/<限定名>。
 	Policy   string `json:"policy"`
 }
 
@@ -132,7 +132,7 @@ func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (p
 	}
 	if installed.Role == component.RoleAdapter {
 		if !profile.IsAdapterActionOperation(installed.AdapterID, item.Service) {
-			return row, invalid("adapter tool policy requires a versioned action operation in its namespace")
+			return row, invalid("adapter tool policy requires an action operation in its namespace")
 		}
 	} else if !validate.IsServiceName(item.Service) {
 		// 操作名独立于 Service 语法，只接纳目录已记录的完整名字。
