@@ -13,7 +13,7 @@
 
 ### 追踪库
 
-日志文件启用时，Core 在 `logs/trace.sqlite` 记录命令、事件、定时、延续、等待、Service、Hook、工具和发送的调用边界。调高日志阈值只影响日志正文出口，Span 仍然采集。步骤保存可信身份、状态、公开错误码及回执计数。Span 不含正文。官方 Agent 的[执行记录](../../reference/management/observability/logs.md#agent-执行记录)单独分组采集。
+日志文件启用时，Core 在 `logs/trace.sqlite` 记录命令、事件、定时、延续、等待、Service、Hook、工具和发送的调用边界。调高日志阈值只影响日志正文出口，Span 仍然采集。空跑的周期作业不入库：执行成功、没有写日志，处理器内也没有调用其他步骤。写入协程在作业结束前暂存其步骤，出现失败、日志或后续步骤时才写入，因此运行中的作业在此之前查不到，Core 异常退出也不留下记录。旧版本写入的空跑作业在启动后分批删除并归还空间。步骤保存可信身份、状态、公开错误码及回执计数。Span 不含正文。官方 Agent 的[执行记录](../../reference/management/observability/logs.md#agent-执行记录)单独分组采集。
 
 ### SDK 回调的日志归属
 
@@ -39,7 +39,7 @@ Core 接管默认日志时，调用协程内的普通 `slog` 日志自动关联�
 
 ### 保留预算
 
-关闭 `log.file.enabled` 时停止文件与追踪详情写入；模型用量继续写入状态库。追踪库复用 `log.file.max_age_days`，使用独立一份 `log.file.max_total` 保留预算。执行记录按 `log` 下的三项保留天数清理，共用该预算。recent、history 和 stream 的请求方式及响应结构独立于追踪库。
+关闭 `log.file.enabled` 时停止文件与追踪详情写入；模型用量继续写入状态库。追踪库复用 `log.file.max_age_days`，使用独立一份 `log.file.max_total` 保留预算。预算只计主库文件，WAL 另占数 MiB。执行记录按 `log` 下的三项保留天数清理，共用该预算。recent、history 和 stream 的请求方式及响应结构独立于追踪库。
 
 ## 诊断包采集
 

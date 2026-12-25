@@ -36,8 +36,8 @@ const (
 //go:embed sql/schema.sql
 var schema string
 
-//go:embed sql/executions.sql
-var executionSchema string
+//go:embed sql/additions.sql
+var additions string
 
 var errSchemaVersion = errors.New("unrecognized trace database schema")
 
@@ -78,7 +78,10 @@ type Store struct {
 	sealing      bool
 	running      map[*Span]struct{} // 仅写入者拥有的已提交运行步骤。
 	repair       atomic.Bool
-	lastPruneDay string // 写入协程的最近日期清理点。
+	held         map[*Span][]mutation // 写入协程暂存的周期作业，确认有实际活动后才写入。
+	swept        bool                 // 写入协程已检查完旧的空跑记录。
+	sweptTo      int64                // 旧空跑记录的清理进度。
+	lastPruneDay string               // 写入协程的最近日期清理点。
 }
 
 // Open 验证或创建追踪库，标记上次中断并开始回放保留日志。
@@ -118,7 +121,7 @@ func Open(options logging.FileOptions, retention func() Retention, report func(e
 		connection, _ := db.DB()
 		return nil, errors.Join(fmt.Errorf("open read-only trace database: %w", err), connection.Close())
 	}
-	s := &Store{options: options, settings: retention, logRoot: root, db: db, reader: reader, changed: make(chan struct{}), report: report, queue: make(chan mutation, queueCapacity), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	s := &Store{options: options, settings: retention, logRoot: root, db: db, reader: reader, changed: make(chan struct{}), held: make(map[*Span][]mutation), report: report, queue: make(chan mutation, queueCapacity), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	if err := s.begin(replaced); err != nil {
 		connection, _ := db.DB()
 		readConnection, _ := reader.DB()
@@ -251,7 +254,7 @@ func openDatabase(path string) (*gorm.DB, error) {
 			return nil, errors.Join(err, connection.Close())
 		}
 	}
-	if err := db.Exec(executionSchema).Error; err != nil {
+	if err := db.Exec(additions).Error; err != nil {
 		return nil, errors.Join(err, connection.Close())
 	}
 	return db, nil
@@ -441,10 +444,10 @@ func (s *Store) run() {
 			return
 		}
 		var err error
-		if len(batch) > 0 {
-			err = s.write(batch)
-			batch = batch[:0]
+		if ready := s.hold(batch); len(ready) > 0 {
+			err = s.write(ready)
 		}
+		batch = batch[:0]
 		if err == nil {
 			err = s.reconcile()
 		}
@@ -466,6 +469,16 @@ func (s *Store) run() {
 					s.publishIndex(notice)
 				}
 			}
+			// 日志追平后才能判断旧记录是否空跑。
+			if err == nil && !more && !s.swept {
+				more, err = s.sweepIdle()
+				if more {
+					s.Wake()
+				}
+			}
+		}
+		if err == nil {
+			err = s.settle(scan)
 		}
 		if s.writeGap.Swap(err != nil) != (err != nil) {
 			s.signalReaders()
@@ -519,7 +532,11 @@ func (s *Store) seal(batch []mutation) error {
 		if len(batch) == 0 {
 			break
 		}
-		if err := s.write(batch); err != nil {
+		ready := s.hold(batch)
+		if len(ready) == 0 {
+			continue
+		}
+		if err := s.write(ready); err != nil {
 			result = errors.Join(result, err)
 			if corrupt(err) {
 				return result
@@ -527,7 +544,7 @@ func (s *Store) seal(batch []mutation) error {
 		}
 	}
 
-	// 2. 补写已有持久化开始记录的 Span 的丢失终态，再索引剩余日志。
+	// 2. 补写已有持久化开始记录的 Span 的丢失终态，再索引剩余日志并处理暂存的周期作业。
 	if err := s.reconcile(); err != nil {
 		return errors.Join(result, err)
 	}
@@ -539,6 +556,9 @@ func (s *Store) seal(batch []mutation) error {
 		if !more {
 			break
 		}
+	}
+	if err := s.settle(true); err != nil {
+		return errors.Join(result, err)
 	}
 
 	// 3. 完成待执行的保留策略与空间维护。
