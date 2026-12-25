@@ -161,7 +161,7 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 		}
 	}
 
-	// 3. 补入在线 Adapter 的动作。每个动作版本单独列出，不借用插件工具的名称。
+	// 3. 补入在线 Adapter 的动作，同名的多个版本共用一行。
 	if err := c.mergeAdapterActions(ctx, entries); err != nil {
 		return nil, err
 	}
@@ -176,12 +176,16 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 	return result, nil
 }
 
-// mergeOperation 补充操作身份，沿用同名工具缺省策略，使用当前操作的副作用类别。
+// mergeOperation 补充操作身份，沿用同名工具缺省策略，重复操作取最严格的副作用类别。
 func mergeOperation(entries map[string]ToolPolicyEntry, pluginID, name string, fallback pb.ToolPolicy, effect pb.ToolEffect) {
 	key := pluginID + "/" + name
 	entry := entries[key]
 	entry.PluginID, entry.Service = pluginID, name
-	entry.Identities = append(entry.Identities, OperationIdentity)
+	if slices.Contains(entry.Identities, OperationIdentity) {
+		effect = max(entry.Effect, effect)
+	} else {
+		entry.Identities = append(entry.Identities, OperationIdentity)
+	}
 	if entry.Default == pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED {
 		entry.Default = fallback
 	}

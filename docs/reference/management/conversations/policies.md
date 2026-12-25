@@ -52,10 +52,12 @@
 
 ### 平台动作的 Agent 策略
 
-Adapter 动作以提供方的组件 ID 为 `plugin_id`，其 `service` 为 `adapter.action/<限定动作名>@<版本>`，例如 `adapter.action/telegram.get_chat@1`。目录从当前 Adapter 的冻结声明生成，身份为 `operation`。同一平台的其他版本拥有独立覆盖。普通 Profile 写入示例：
+Adapter 动作以提供方的组件 ID 为 `plugin_id`，以 `adapter.action/<限定动作名>` 为 `service`。目录从 Adapter 的冻结声明生成。同名动作的所有版本共用一条 `operation` 策略，目录显示各版本中最严格的副作用类别。执行时仍按请求指定的版本调用。
+
+普通 Profile 写入示例：
 
 ```json
-{"items":[{"operation":{"plugin_id":"alonabot-adapter-telegram","name":"adapter.action/telegram.get_chat@1"},"policy":"confirm"}]}
+{"items":[{"operation":{"plugin_id":"alonabot-adapter-telegram","name":"adapter.action/telegram.get_chat"},"policy":"confirm"}]}
 ```
 
 `default` 的策略写入全局覆盖；其他 Profile 的显式覆盖优先。未设置覆盖时，平台动作默认 `allow`，包括管理、账号和未标注副作用的动作。Effect 只是说明，不参与默认策略决定。确认在可信父调用的当前会话发送，内容标记实际目标与参数；没有可确认的用户时拒绝执行。等待确认后 Core 复核策略，确认结果不能覆盖新禁用的动作。

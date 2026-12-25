@@ -125,7 +125,7 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 
 	// 4. 对 Agent 应用实际目标的策略。需要确认时，向原会话中的用户展示真实目标和原始参数。
 	if s.authorizeAdapterAction != nil {
-		if safe := s.authorizeAdapterAction(ctx, caller, in, target, request.Name, request.Version, request.ParamsJson); safe != nil {
+		if safe := s.authorizeAdapterAction(ctx, caller, in, target, request.Name, request.ParamsJson); safe != nil {
 			return wire.Response{Err: safe}
 		}
 	}

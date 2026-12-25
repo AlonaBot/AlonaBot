@@ -161,7 +161,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 }
 
 // TestAdapterActionPoliciesAcrossProfiles 通过已认证的管理 HTTP 请求验证全局与 Profile 独立写入，
-// 并锁定同名多版本的默认值和错误命名空间的拒绝行为。
+// 并锁定同名动作跨版本共享策略、拒绝其他平台动作的行为。
 func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -174,7 +174,7 @@ func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	// owner 固定平台动作所属的适配器组件，策略键还要区分版本。
+	// owner 固定平台动作所属的适配器组件。
 	const owner = "alonabot-adapter-loop"
 	if err := store.Component.AddInstall(ctx, component.Install{PluginID: owner, Role: component.RoleAdapter, AdapterID: "loop", BuildDigest: []byte{}}); err != nil {
 		t.Fatal(err)
@@ -216,30 +216,30 @@ func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 	}
 	// path 指向全局工具策略管理入口，与具体 Profile 的入口区分。
 	const path = "/api/v1/tools/policies"
-	keys := []string{adapterops.ActionOperation("loop.mute", 1), adapterops.ActionOperation("loop.mute", 2)}
+	// key 是权限页和确认提示共用的动作键。
+	const key = "adapter.action/loop.mute"
 	rows, err := catalog.Policies(ctx)
-	if err != nil || len(rows) != 2 {
+	if err != nil || len(rows) != 1 {
 		t.Fatalf("policies=%+v error=%v", rows, err)
 	}
-	for i, row := range rows {
-		if row.PluginID != owner || row.Service != keys[i] || row.Default != pb.ToolPolicy_TOOL_POLICY_ALLOW || !reflect.DeepEqual(row.Identities, []string{"operation"}) {
-			t.Fatalf("unexpected action policy: %+v", row)
-		}
+	row := rows[0]
+	if row.PluginID != owner || row.Service != key || row.Effect != pb.ToolEffect_TOOL_EFFECT_DESTRUCTIVE || row.Default != pb.ToolPolicy_TOOL_POLICY_ALLOW || !reflect.DeepEqual(row.Identities, []string{"operation"}) {
+		t.Fatalf("unexpected action policy: %+v", row)
 	}
 
-	// 2. 在指定 Profile 配置确认后，同动作的新版本继承自身缺省策略。
-	request(http.MethodPut, path, map[string]string{"plugin_id": owner, "service": keys[0], "policy": "deny"}, http.StatusOK)
+	// 2. 同名动作共用全局拒绝和指定 Profile 的确认策略。
+	request(http.MethodPut, path, map[string]string{"plugin_id": owner, "service": key, "policy": "deny"}, http.StatusOK)
 	// profilePath 固定覆盖策略所属的 Profile，避免测试误改默认策略。
 	const profilePath = "/api/v1/profiles/restricted/tools"
-	item := coreprofile.ToolPolicy{Operation: &coreprofile.Operation{PluginID: owner, Name: keys[0]}, Policy: "confirm"}
+	item := coreprofile.ToolPolicy{Operation: &coreprofile.Operation{PluginID: owner, Name: key}, Policy: "confirm"}
 	request(http.MethodPut, profilePath, coreprofile.ToolPolicies{Items: []coreprofile.ToolPolicy{item}}, http.StatusOK)
-	if got := request(http.MethodGet, profilePath, nil, http.StatusOK); !strings.Contains(got, keys[0]) || !strings.Contains(got, "confirm") || strings.Contains(got, keys[1]) {
+	if got := request(http.MethodGet, profilePath, nil, http.StatusOK); !strings.Contains(got, key) || !strings.Contains(got, "confirm") {
 		t.Fatalf("unexpected profile action policies: %s", got)
 	}
-	bad := coreprofile.ToolPolicy{Operation: &coreprofile.Operation{PluginID: owner, Name: adapterops.ActionOperation("other.mute", 1)}, Policy: "allow"}
+	bad := coreprofile.ToolPolicy{Operation: &coreprofile.Operation{PluginID: owner, Name: adapterops.ActionOperation("other.mute")}, Policy: "allow"}
 	request(http.MethodPut, profilePath, coreprofile.ToolPolicies{Items: []coreprofile.ToolPolicy{bad}}, http.StatusBadRequest)
 	rows, err = catalog.Policies(ctx)
-	if err != nil || len(rows) != 2 || rows[0].Override != pb.ToolPolicy_TOOL_POLICY_DENY || rows[1].Override != pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED {
-		t.Fatalf("unexpected isolated policies: %+v error=%v", rows, err)
+	if err != nil || len(rows) != 1 || rows[0].Override != pb.ToolPolicy_TOOL_POLICY_DENY {
+		t.Fatalf("unexpected global policy: %+v error=%v", rows, err)
 	}
 }
