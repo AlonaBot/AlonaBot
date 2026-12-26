@@ -94,7 +94,17 @@ func (c *Catalog) AdapterActionPolicies(ctx context.Context, caller router.Calle
 	// 2. 按动作名查找每条声明的策略与用户权限。保留拒绝项，让上层目录服务筛选，不在这里执行任何动作。
 	parent, _ := router.ParentInvocation(in)
 	policies := make(map[*pb.ActionDeclaration]pb.ToolPolicy, len(actions))
+	if !sameOriginInstance(parent, target) {
+		for _, action := range actions {
+			policies[action] = pb.ToolPolicy_TOOL_POLICY_DENY
+		}
+		return policies, nil
+	}
 	for _, action := range actions {
+		if !adapterops.AllowsChatType(action, target) {
+			policies[action] = pb.ToolPolicy_TOOL_POLICY_DENY
+			continue
+		}
 		operation := adapterops.ActionOperation(action.GetName())
 		entry := global[provider+"/"+operation]
 		if !allowsActionUser(action, entry.Permissions, parent, target) {
@@ -164,6 +174,24 @@ func sameActionProfileTarget(target, parent *pb.Target) bool {
 	return target.GetChatId() == "" || message.SessionFromProto(target) == message.SessionFromProto(parent)
 }
 
+// originInstanceID 从可信父调用提取触发本次事件的原始 Adapter 实例 ID；无父事件时返回空串。
+func originInstanceID(parent *router.Invocation) string {
+	if parent == nil {
+		return ""
+	}
+	if id := parent.Event.GetAdapterInstanceId(); id != "" {
+		return id
+	}
+	return parent.DefaultTarget.GetAdapterInstanceId()
+}
+
+// sameOriginInstance 报告在途聊天事件中的 Agent 是否仍在触发事件的同一 Adapter 实例内操作。
+// 无父事件（例如定时任务按显式目标发起调用）时返回 true，交由目标策略检查。
+func sameOriginInstance(parent *router.Invocation, target *pb.Target) bool {
+	origin := originInstanceID(parent)
+	return origin == "" || target.GetAdapterInstanceId() == origin
+}
+
 // allowsActionUser 检查触发调用的用户能否对 target 执行 action：须同时满足声明的权限和管理员附加的权限 extra。
 // 平台权限只在事件所属会话内成立，目标是其他会话或账号时只保留 Core 计算的权限，
 // 否则某个群的管理员可以让 Agent 管理其他群。没有可信用户时，只放行不限制用户的动作。
@@ -198,6 +226,9 @@ func (c *Catalog) adapterActionPolicy(ctx context.Context, caller router.Caller,
 		return pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read adapter action policy: "+err.Error()).Err
 	}
 	parent, _ := router.ParentInvocation(in)
+	if !sameOriginInstance(parent, target) || !adapterops.AllowsChatType(action, target) {
+		return pb.ToolPolicy_TOOL_POLICY_DENY, nil
+	}
 	if !allowsActionUser(action, rule.Permissions, parent, target) {
 		return pb.ToolPolicy_TOOL_POLICY_DENY, nil
 	}

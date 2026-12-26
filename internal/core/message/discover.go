@@ -3,6 +3,7 @@ package message
 import (
 	"context"
 
+	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
@@ -121,9 +122,8 @@ func (s *Service) Discover(ctx context.Context, caller router.Caller, in *wire.I
 		if active[key{d.Name, d.Version}] {
 			item.Support = pb.SupportStatus_SUPPORT_STATUS_SUPPORTED
 		}
-		// 如果动作必须指定会话，而请求没有会话，就标记为不可用。
-		// 其余情况下保持未知，由实际平台调用判断。
-		if target.GetChatId() == "" && d.Scope == pb.ActionScope_ACTION_SCOPE_CHAT {
+		// 会话动作缺少会话或会话类型不匹配时标记为不可用；其余情况下由实际平台调用判断。
+		if (target.GetChatId() == "" && d.Scope == pb.ActionScope_ACTION_SCOPE_CHAT) || !adapterops.AllowsChatType(d, target) {
 			item.Availability = pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED
 		}
 		result.Actions = append(result.Actions, item)
