@@ -92,7 +92,7 @@
 | `embedded -> internal/core/{runtime,settings}`；`embedded`、`internal/cli -> internal/app`、`-> internal/development`、`-> internal/console`；`internal/console -> internal/app`、`-> internal/development`、`-> internal/core/{settings,logging}`、`-> sdk/...` | CLI 与建造者共用 Core 和终端控制台装配。嵌入入口只装配宿主挂载所需的公开路由 |
 | `internal/development -> internal/core/runtime`、`-> internal/core/{state,host,supervisor,logging,packages}`、`-> internal/{pluginkit,generate,tune}`、`-> sdk/...`、`-> contracts` | 准备开发描述与构建产物，独立进程复用包清单协议检查；离线测试复用临时状态库与 Session 停止流程；热重载通过消费方接口提交操作 |
 | `internal/cli -> internal/pluginkit`、`internal/pluginkit -> contracts/...`、`-> internal/generate` | CLI 的 init 和 pack 复用生成器与契约包 |
-| `internal/core/manage -> internal/pluginkit`、`-> internal/generate` | 源码安装复用开发 CLI 的打包，并为 go 命令指定下载的工具链与隔离环境 |
+| `internal/core/manage -> internal/pluginkit`、`-> internal/generate` | 源码安装复用开发 CLI 的打包，并为 go 命令指定本机或下载的工具链与隔离环境 |
 | `examples/plugins/... -> sdk/...`、`-> contracts` | 示例只走公共 SDK |
 | `scripts/dist -> contracts/release`、`-> internal/core/packages`、`-> internal/core/trust`、`-> internal/tune`、`-> internal/releasenotes`；`scripts/release-notes -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest`；`scripts/release-check -> contracts/manifest`、`-> contracts/release`、`-> internal/core/packages`、`-> internal/core/trust` | 发行构建复用安装预检核对组件身份与资源，发布复验读取包内声明并复用 WebUI 版本检查；两者从 `internal/core/trust` 读取同一份预装清单与官方来源；其余步骤经 `os/exec` 调用 go 与 alonabot |
 | `scripts/dist -> contracts/validate`（仅测试代码） | 发行收录夹具声明其链接的协议主版本 |
