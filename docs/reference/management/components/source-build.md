@@ -15,7 +15,7 @@
 2. 按需下载与 Core 构建版本相同的 Go 发行版到 `<data_dir>/toolchain/go`：从 `go_download_base` 的 JSON 列表（`?mode=json&include=all`，`go.dev/dl/` 与 `golang.google.cn/dl/` 都提供）读取大小与 SHA-256 并核对。
 3. 按 `alonabot pack` 的方式为 Core 所在平台打包：`CGO_ENABLED=0`、`GOTOOLCHAIN=auto`，模块经 `goproxy` 下载并按 GOSUMDB（缺省 `sum.golang.org`）校验。
 
-   `GOCACHE`、`GOMODCACHE`、`GOTMPDIR`、`TMPDIR` 与 `HOME` 都在 `<data_dir>/cache` 下，因此 scratch 镜像也能构建。
+   `GOCACHE`、`GOMODCACHE`、`GOTMPDIR`、`TMPDIR` 与 `HOME` 都在 `<data_dir>/cache` 下，不使用宿主的 Go 环境。
 
    Go 子进程只从 Core 继承 `PATH`、`HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`，Go 设置由构建显式指定（`GOENV=off`、`GOWORK=off`）。
 4. 归档照常经过安装预检、来源信任与同类替换确认，来源绑定为 `github.com/<owner>/<repo>`。`Ref` 直接填写 SemVer 标签名（如 `v1.2.3`）时版本取标签，并核对 `plugin.yaml` 的版本；其他写法（包括 `refs/tags/v1.2.3`）的版本是 `plugin.yaml` 的版本加 `+<12 位提交>`，例如 `0.3.0+4769d92b0a8f`。
@@ -58,7 +58,7 @@
 
 启动调优项包括 `BUILD_MEMORY_SOFT_LIMIT`（每个 Go 进程的内存软上限）、`BUILD_GOGC`、`BUILD_MEMORY_WARN_BELOW`（仅 Linux）和 `BUILD_STALL_INTERVAL`，缺省值用 `alonabot tune list` 查看，覆盖方式见[调优参数](../access/tuning.md)。这些参数仅作用于 Core 的受管工具链。
 
-源码构建不支持 cgo，也不支持私有仓库与私有模块：Core 在源码构建时不向 GitHub 或模块代理发送凭据，也没有 `GOPRIVATE`/`GONOSUMDB` 设置。镜像不含 git，`goproxy` 中的 `direct` 回退在容器内不可用，依赖须能经代理取得。module 须位于仓库根目录，源码不能含符号链接。Windows 主机与以开发版 Go 构建的 Core 尚不支持源码构建。
+源码构建不支持 cgo，也不支持私有仓库与私有模块：Core 在源码构建时不向 GitHub 或模块代理发送凭据，也没有 `GOPRIVATE`/`GONOSUMDB` 设置。`goproxy` 中的 `direct` 回退需要主机装有 git，官方镜像已预装。module 须位于仓库根目录，源码不能含符号链接。Windows 主机与以开发版 Go 构建的 Core 尚不支持源码构建。
 
 ## Go 下载与模块代理
 

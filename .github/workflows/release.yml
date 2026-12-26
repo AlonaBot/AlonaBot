@@ -126,8 +126,7 @@ jobs:
           image="ghcr.io/alonabot/alonabot:${TAG#v}-$ARCH"
           mkdir -p "$RUNNER_TEMP/distribution"
           tar -xzf "dist/bundle/alonabot-${TAG#v}-linux-$ARCH.tar.gz" -C "$RUNNER_TEMP/distribution" --strip-components=1
-          mkdir -p "$RUNNER_TEMP/distribution/data" "$RUNNER_TEMP/distribution/etc/ssl/certs"
-          cp /etc/ssl/certs/ca-certificates.crt "$RUNNER_TEMP/distribution/etc/ssl/certs/"
+          mkdir -p "$RUNNER_TEMP/distribution/data"
           docker buildx create --use
           docker buildx build --target published --platform "linux/$ARCH" \
             --build-context "distribution=$RUNNER_TEMP/distribution" \
@@ -137,6 +136,13 @@ jobs:
             --label org.opencontainers.image.licenses=MIT \
             -t "$image" --load .
           docker run --rm "$image" --help
+          docker run --rm --entrypoint sh "$image" -ec '
+            for command in 7z bash curl ffmpeg file g++ gcc git jq make node npm npx pdftotext pip python python3 rg sqlite3 ssh tmux unzip uv uvx wget zip; do
+              command -v "$command"
+            done
+            python3 -c "import ssl, sqlite3, venv"
+            pip install --quiet cowsay && npm install --silent --global semver
+            cowsay -t ok >/dev/null && semver 1.2.3'
           docker compose -f dist/bundle/docker-compose.yml config --quiet
       - name: Push verified platform image
         env:

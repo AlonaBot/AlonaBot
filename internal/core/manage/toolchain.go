@@ -87,7 +87,7 @@ func (s *Service) goToolchain(ctx context.Context, log io.Writer) (generate.Tool
 		}
 	}
 
-	// 2. 缓存与临时目录全部放在 data_dir 下：scratch 镜像没有 /tmp，也不读取宿主的 Go 环境。
+	// 2. 缓存与临时目录全部放在 data_dir 下，不读取宿主的 Go 环境。
 	cache := filepath.Join(data, cacheDirectory)
 	paths := map[string]string{"GOCACHE": "go-build", "GOMODCACHE": "mod", "GOTMPDIR": "tmp", "HOME": "home"}
 	v := s.opt.Tuning
