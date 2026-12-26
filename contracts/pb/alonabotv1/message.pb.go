@@ -1009,12 +1009,12 @@ func (x *CommandMenuReadyPayload) GetChatId() string {
 	return ""
 }
 
-// CommandInvokedPayload 记录命令调用结果，不携带参数与聊天内容。
+// CommandInvokedPayload 记录路径命令与文本匹配的调用结果，不携带参数与聊天内容；Raw 不产生该事件。
 type CommandInvokedPayload struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	PluginId string                 `protobuf:"bytes,1,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
 	RouteId  string                 `protobuf:"bytes,2,opt,name=route_id,json=routeId,proto3" json:"route_id,omitempty"`
-	// 路径命令的生效规范名；文本匹配与 Raw 使用 route_id。
+	// 路径命令的生效规范名；文本匹配使用 route_id。
 	CommandName string `protobuf:"bytes,3,opt,name=command_name,json=commandName,proto3" json:"command_name,omitempty"`
 	// ok、error 或 denied。
 	Result string `protobuf:"bytes,4,opt,name=result,proto3" json:"result,omitempty"`
