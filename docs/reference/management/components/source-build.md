@@ -12,10 +12,12 @@
    SemVer 形式的 `Ref` 先按标签下载 `archive/refs/tags/<Ref>.tar.gz`，返回 404 时再按分支或提交下载。其他名称若同时是分支和标签，GitHub 返回 300，构建失败；此时改用 `refs/heads/<名称>` 或 `refs/tags/<名称>`。
 
    GitHub 未公开源码 tarball 的摘要；使用前缀时，构建任务日志会警告源码经前缀获取、内容未经摘要校验，读出的提交号也来自这份归档。请使用可信的下载镜像。
-2. 按需下载与 Core 构建版本相同的 Go 发行版到 `<data_dir>/toolchain/go`：从 `go_download_base` 的 JSON 列表（`?mode=json&include=all`，`go.dev/dl/` 与 `golang.google.cn/dl/` 都提供）读取大小与 SHA-256 并核对。
-3. 按 `alonabot pack` 的方式为 Core 所在平台打包：`CGO_ENABLED=0`、`GOTOOLCHAIN=auto`，模块经 `goproxy` 下载并按 GOSUMDB（缺省 `sum.golang.org`）校验。
+2. 选择 Go。`PATH` 中有 Go 1.21 或更新版本时直接使用；它与 Core 的构建版本不同时，由 Go 自动切换到该版本，所需工具链经 `goproxy` 下载。
 
-   `GOCACHE`、`GOMODCACHE`、`GOTMPDIR`、`TMPDIR` 与 `HOME` 都在 `<data_dir>/cache` 下，不使用宿主的 Go 环境。
+   没有可用的 Go 时，下载与 Core 构建版本相同的 Go 发行版到 `<data_dir>/toolchain/go`：从 `go_download_base` 的 JSON 列表（`?mode=json&include=all`，`go.dev/dl/` 与 `golang.google.cn/dl/` 都提供）读取大小与 SHA-256 并核对。
+3. 按 `alonabot pack` 的方式为 Core 所在平台打包：`CGO_ENABLED=0`、`GOTOOLCHAIN=<Core 的 Go 版本>+auto`，模块经 `goproxy` 下载并按 GOSUMDB（缺省 `sum.golang.org`）校验。
+
+   使用本机的 Go 时，复用它已存在的 `GOCACHE` 与 `GOMODCACHE` 目录。其余情况下这两个目录以及 `GOTMPDIR`、`TMPDIR`、`HOME` 都在 `<data_dir>/cache` 下。构建日志写明所用的 Go 和复用的缓存。
 
    Go 子进程只从 Core 继承 `PATH`、`HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`，Go 设置由构建显式指定（`GOENV=off`、`GOWORK=off`）。
 4. 归档照常经过安装预检、来源信任与同类替换确认，来源绑定为 `github.com/<owner>/<repo>`。`Ref` 直接填写 SemVer 标签名（如 `v1.2.3`）时版本取标签，并核对 `plugin.yaml` 的版本；其他写法（包括 `refs/tags/v1.2.3`）的版本是 `plugin.yaml` 的版本加 `+<12 位提交>`，例如 `0.3.0+4769d92b0a8f`。
@@ -40,9 +42,9 @@
 
 ## 构建环境
 
-`GET /api/v1/core/build-environment` 返回 `{"go_version":"go1.27.5","toolchain_bytes":0,"cache_bytes":0}`，未下载工具链时 `go_version` 为空串。
+`GET /api/v1/core/build-environment` 返回 `{"go_source":"host","go_version":"go1.27.5","toolchain_bytes":0,"cache_bytes":0}`。`go_source` 为 `host`（本机的 Go）或 `downloaded`（Core 下载的 Go），`go_version` 是它的安装版本；两者都没有时，这两个字段为空串。占用只统计 `<data_dir>` 下的目录。
 
-`DELETE /api/v1/core/build-environment?part=toolchain|cache` 删除工具链或缓存，省略 `part` 时两者都删除并返回新的占用；构建运行中返回 412。工具链约占 250 MiB，缓存随构建增长。
+`DELETE /api/v1/core/build-environment?part=toolchain|cache` 删除 `<data_dir>` 下的工具链或缓存，省略 `part` 时两者都删除并返回新的占用，本机的 Go 与缓存不受影响；构建运行中返回 412。工具链约占 250 MiB，缓存随构建增长。
 
 ## 构建内存
 

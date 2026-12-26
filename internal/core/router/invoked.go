@@ -61,8 +61,11 @@ func commandPolicyResult(code pb.ErrorCode) contractmessage.CommandResult {
 	return contractmessage.CommandError
 }
 
-// commandInvoked 只保留调用身份、结果及原 Target/Actor，沿有界事件队列交付。
+// commandInvoked 只保留调用身份、结果及原 Target/Actor，沿有界事件队列交付。Raw 接收每条消息，不算命令调用，不产生事件。
 func (r *Router) commandInvoked(c candidate, original *pb.Event, result contractmessage.CommandResult, duration time.Duration, definitions *adapter.Definitions) {
+	if c.route.GetCommand().GetMatch() == pb.CommandMatch_COMMAND_MATCH_RAW {
+		return
+	}
 	name := c.route.GetRouteId()
 	if c.route.GetCommand().GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH {
 		names := c.names
