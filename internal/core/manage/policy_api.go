@@ -1,7 +1,11 @@
 package manage
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 
@@ -73,6 +77,10 @@ type commandOverride struct {
 	Permissions []string     `json:"permissions"`
 	Enabled     *bool        `json:"enabled"`
 }
+type commandBatchOverride struct {
+	PluginID string `json:"plugin_id"`
+	commandOverride
+}
 type invalidCommandName struct {
 	RouteID string   `json:"route_id"`
 	Name    []string `json:"name"`
@@ -125,6 +133,33 @@ func (s *Service) policyRoutes(mux *http.ServeMux) {
 		}{plugins}, err)
 	})
 
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/commands/policies", func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Items *[]json.RawMessage `json:"items"`
+		}
+		if err := decode(r, &request); err != nil {
+			respond(w, nil, err)
+			return
+		}
+		if request.Items == nil {
+			respond(w, nil, invalid("items array is required"))
+			return
+		}
+
+		items := make([]commandBatchOverride, 0, len(*request.Items))
+		for index, raw := range *request.Items {
+			var item commandBatchOverride
+			decoder := json.NewDecoder(bytes.NewReader(raw))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&item); err != nil {
+				respond(w, nil, invalid(fmt.Sprintf("items[%d]: invalid request JSON: %v", index, err)))
+				return
+			}
+			items = append(items, item)
+		}
+		respond(w, struct{}{}, s.putCommandPolicies(r.Context(), items))
+	})
+
 	mux.HandleFunc("PUT "+adminapi.Prefix+"/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
 		var request commandOverride
 		if err := decode(r, &request); err != nil {
@@ -132,23 +167,16 @@ func (s *Service) policyRoutes(mux *http.ServeMux) {
 			return
 		}
 
-		scope := policy.Scope{Group: request.Scope.Group, RouteID: request.Scope.RouteID}
-		switch request.Scope.Kind {
-		case "plugin":
-			scope.Kind = policy.ScopePlugin
-		case "group":
-			scope.Kind = policy.ScopeGroup
-		case "route":
-			scope.Kind = policy.ScopeRoute
-		default:
-			respond(w, nil, invalid("unknown command scope kind"))
+		scope, err := parseCommandScope(request.Scope)
+		if err != nil {
+			respond(w, nil, err)
 			return
 		}
 
 		id := r.PathValue("id")
 		unlock := s.lock(id)
 		defer unlock()
-		_, err := s.installed(r.Context(), id)
+		_, err = s.installed(r.Context(), id)
 		if err == nil {
 			err = s.opt.Policy.SetOverride(r.Context(), id, scope, policy.Override{Permissions: request.Permissions, Enabled: request.Enabled})
 		}
@@ -186,6 +214,61 @@ func (s *Service) policyRoutes(mux *http.ServeMux) {
 			respond(w, struct{}{}, err)
 		})
 	}
+}
+
+// parseCommandScope 将管理 API 作用域转换为策略服务使用的强类型作用域。
+func parseCommandScope(input commandScope) (policy.Scope, error) {
+	scope := policy.Scope{Group: input.Group, RouteID: input.RouteID}
+	switch input.Kind {
+	case "plugin":
+		scope.Kind = policy.ScopePlugin
+	case "group":
+		scope.Kind = policy.ScopeGroup
+	case "route":
+		scope.Kind = policy.ScopeRoute
+	default:
+		return policy.Scope{}, invalid("unknown command scope kind")
+	}
+	return scope, nil
+}
+
+// putCommandPolicies 按目录锁在前、组件锁按 ID 排序的顺序原子提交多条命令策略覆盖。
+func (s *Service) putCommandPolicies(ctx context.Context, items []commandBatchOverride) error {
+	s.catalog.Lock()
+	defer s.catalog.Unlock()
+
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.PluginID)
+	}
+	slices.Sort(ids)
+	for _, id := range slices.Compact(ids) {
+		unlock := s.lock(id)
+		defer unlock()
+	}
+
+	updates := make([]policy.PluginOverride, 0, len(items))
+	for index, item := range items {
+		if _, err := s.installed(ctx, item.PluginID); err != nil {
+			var detail *validate.Error
+			errors.As(failure(err), &detail)
+			code := detail.Code
+			if code == pb.ErrorCode_ERROR_CODE_NOT_FOUND || code == pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
+				code = pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT
+			}
+			return &validate.Error{Code: code, Message: fmt.Sprintf("items[%d]: %s", index, detail.Message)}
+		}
+		scope, err := parseCommandScope(item.Scope)
+		if err != nil {
+			return invalid(fmt.Sprintf("items[%d]: %s", index, err.Error()))
+		}
+		updates = append(updates, policy.PluginOverride{
+			PluginID: item.PluginID,
+			Scope:    scope,
+			Override: policy.Override{Permissions: item.Permissions, Enabled: item.Enabled},
+		})
+	}
+	return s.opt.Policy.SetOverrides(ctx, updates)
 }
 
 // commandRoutes 从已安装组件的当前路由中筛选命令声明。

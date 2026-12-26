@@ -45,3 +45,42 @@ func TestCallerBranches(t *testing.T) {
 		}
 	}
 }
+
+// TestExtractAndRestrictUser 验证纯用户权限提取与管理员附加权限的 AND 叠加结果。
+func TestExtractAndRestrictUser(t *testing.T) {
+	mustJSON := func(p *pb.Permission) string {
+		t.Helper()
+		raw, err := protojson.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	callerOnly := &pb.Permission{Node: &pb.Permission_Caller{Caller: &pb.CallerPermission{Match: &pb.CallerPermission_Any{Any: true}}}}
+	if got := mustJSON(core.ExtractUser(callerOnly)); got != `{"anyone":true}` {
+		t.Fatalf("caller only extract = %s", got)
+	}
+	callerAndAdmin := &pb.Permission{Node: &pb.Permission_All{All: &pb.PermissionGroup{Children: []*pb.Permission{
+		callerOnly,
+		{Node: &pb.Permission_User{User: "admin"}},
+	}}}}
+	if got := mustJSON(core.ExtractUser(callerAndAdmin)); got != `{"user":"admin"}` {
+		t.Fatalf("caller and admin extract = %s", got)
+	}
+	// 无声明限制叠加单权限时直接返回该用户节点。
+	if got := mustJSON(core.RestrictUser(callerOnly, []string{"chat_admin"})); got != `{"user":"chat_admin"}` {
+		t.Fatalf("restrict anyone = %s", got)
+	}
+	// 叠加与声明相同的单权限时不重复包裹 all。
+	if got := mustJSON(core.RestrictUser(callerAndAdmin, []string{"admin"})); got != `{"user":"admin"}` {
+		t.Fatalf("restrict same admin = %s", got)
+	}
+	// 声明 admin 再叠加平台权限时保留 AND 关系，防止放宽组件声明。
+	restricted := core.RestrictUser(callerAndAdmin, []string{"onebot11.group_owner", "telegram.chat_owner"})
+	if core.User(restricted, []string{"onebot11.group_owner"}) {
+		t.Fatal("missing declared admin should not pass AND restriction")
+	}
+	if !core.User(restricted, []string{"admin", "onebot11.group_owner"}) {
+		t.Fatal("user with both admin and platform permission should pass")
+	}
+}

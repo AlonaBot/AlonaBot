@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
+	corepolicy "github.com/AlonaBot/AlonaBot/internal/core/policy"
 	coreprofile "github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -241,5 +242,174 @@ func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 	rows, err = catalog.Policies(ctx)
 	if err != nil || len(rows) != 1 || rows[0].Override != pb.ToolPolicy_TOOL_POLICY_DENY {
 		t.Fatalf("unexpected global policy: %+v error=%v", rows, err)
+	}
+}
+
+// TestToolPolicyUserPermissions 验证工具全局用户权限的读写、部分字段合并与非法输入拒绝。
+func TestToolPolicyUserPermissions(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	store, err := state.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := store.Component.AddInstall(ctx, component.Install{PluginID: "demo", Role: component.RolePlugin, BuildDigest: []byte{}}); err != nil {
+		t.Fatal(err)
+	}
+	token, err := adminauth.InitToken(ctx, store.Admin, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := router.New(router.Options{})
+	routes.Attach(router.FromInstance(&host.Instance{PluginID: "demo", Routes: []*pb.RouteDescriptor{
+		{
+			RouteId: validate.ToolRoutePrefix + "open", Kind: pb.RouteKind_ROUTE_KIND_TOOL,
+			Permission: &pb.Permission{Node: &pb.Permission_Caller{Caller: &pb.CallerPermission{Match: &pb.CallerPermission_Any{Any: true}}}},
+			Spec: &pb.RouteDescriptor_Tool{Tool: &pb.ToolSpec{
+				Name: "open", DefaultPolicy: pb.ToolPolicy_TOOL_POLICY_ALLOW, Effect: pb.ToolEffect_TOOL_EFFECT_READ_ONLY,
+			}},
+		},
+		{
+			RouteId: validate.ToolRoutePrefix + "install", Kind: pb.RouteKind_ROUTE_KIND_TOOL,
+			Permission: &pb.Permission{Node: &pb.Permission_All{All: &pb.PermissionGroup{Children: []*pb.Permission{
+				{Node: &pb.Permission_Caller{Caller: &pb.CallerPermission{Match: &pb.CallerPermission_Any{Any: true}}}},
+				{Node: &pb.Permission_User{User: "admin"}},
+			}}}},
+			Spec: &pb.RouteDescriptor_Tool{Tool: &pb.ToolSpec{
+				Name: "install", DefaultPolicy: pb.ToolPolicy_TOOL_POLICY_ALLOW, Effect: pb.ToolEffect_TOOL_EFFECT_WRITE,
+			}},
+		},
+	}}), router.Caller{PluginID: "demo"})
+	catalog := tool.New(store, routes, coreprofile.Reader{Store: store}, nil)
+	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	handler := manage.New(manage.Options{Store: store, Router: routes, Tools: catalog, Components: offlineComponents{}}).Handler(auth)
+	call := func(method, path, body string, status int) []byte {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s %s: got %d want %d body=%s", method, path, w.Code, status, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+
+	const path = "/api/v1/tools/policies"
+	type policyRow struct {
+		PluginID            string          `json:"plugin_id"`
+		Service             string          `json:"service"`
+		Override            string          `json:"override"`
+		Permissions         []string        `json:"permissions"`
+		DeclaredPermission  json.RawMessage `json:"declared_permission"`
+		EffectivePermission json.RawMessage `json:"effective_permission"`
+	}
+	readRows := func() map[string]policyRow {
+		t.Helper()
+		var body struct {
+			Policies []policyRow `json:"policies"`
+		}
+		if err := json.Unmarshal(call(http.MethodGet, path, "", http.StatusOK), &body); err != nil {
+			t.Fatal(err)
+		}
+		out := make(map[string]policyRow, len(body.Policies))
+		for _, row := range body.Policies {
+			out[row.Service] = row
+		}
+		return out
+	}
+
+	// 1. 仅设置权限不改变策略；再仅设置策略时保留已有权限；权限列表按字典序存储。
+	call(http.MethodPut, path, `{"plugin_id":"demo","service":"open","permissions":["onebot11.group_owner","admin"]}`, http.StatusOK)
+	call(http.MethodPut, path, `{"plugin_id":"demo","service":"open","policy":"confirm"}`, http.StatusOK)
+	call(http.MethodPut, path, `{"plugin_id":"demo","service":"install","permissions":["onebot11.group_owner"]}`, http.StatusOK)
+	rows := readRows()
+	if rows["open"].Override != "confirm" || !reflect.DeepEqual(rows["open"].Permissions, []string{"admin", "onebot11.group_owner"}) {
+		t.Fatalf("unexpected open row: %+v", rows["open"])
+	}
+	if string(rows["install"].DeclaredPermission) != `{"user":"admin"}` || !strings.Contains(string(rows["install"].EffectivePermission), `"all"`) {
+		t.Fatalf("install effective permission should AND declared admin with extra: %+v", rows["install"])
+	}
+
+	// 2. 通过默认 Profile 修改策略不清空全局权限；传 null 或空数组可清除权限限制。
+	call(http.MethodPut, "/api/v1/profiles/default/tools", `{"items":[{"tool":"demo/open","policy":"allow"}]}`, http.StatusOK)
+	rows = readRows()
+	if rows["open"].Override != "allow" || !reflect.DeepEqual(rows["open"].Permissions, []string{"admin", "onebot11.group_owner"}) {
+		t.Fatalf("default profile write cleared permissions: %+v", rows["open"])
+	}
+	call(http.MethodPut, path, `{"plugin_id":"demo","service":"open","permissions":null}`, http.StatusOK)
+	rows = readRows()
+	if rows["open"].Override != "allow" || rows["open"].Permissions != nil {
+		t.Fatalf("clearing permissions should preserve policy: %+v", rows["open"])
+	}
+
+	// 3. 缺少修改字段、非法权限名或重复权限名均拒绝。
+	call(http.MethodPut, path, `{"plugin_id":"demo","service":"open"}`, http.StatusBadRequest)
+	call(http.MethodPut, path, `{"plugin_id":"demo","service":"open","permissions":["Invalid!"]}`, http.StatusBadRequest)
+	call(http.MethodPut, path, `{"plugin_id":"demo","service":"open","permissions":["admin","admin"]}`, http.StatusBadRequest)
+}
+
+// TestBatchCommandPolicies 验证 PUT /api/v1/commands/policies 跨组件原子提交与整批回滚行为。
+func TestBatchCommandPolicies(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	store, err := state.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, id := range []string{"alpha", "beta"} {
+		if err := store.Component.AddInstall(ctx, component.Install{PluginID: id, Role: component.RolePlugin, BuildDigest: []byte{}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	token, err := adminauth.InitToken(ctx, store.Admin, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := router.New(router.Options{})
+	policies := corepolicy.New(store)
+	changes := 0
+	policies.SetCommandsChanged(func() { changes++ })
+	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	handler := manage.New(manage.Options{Store: store, Router: routes, Policy: policies, Components: offlineComponents{}}).Handler(auth)
+	call := func(method, path, body string, status int) []byte {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s %s: got %d want %d body=%s", method, path, w.Code, status, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+
+	const batchPath = "/api/v1/commands/policies"
+	call(http.MethodPut, batchPath, `{"items":[{"plugin_id":"alpha","scope":{"kind":"route","route_id":"cmd.ping"},"permissions":["admin"],"enabled":false},{"plugin_id":"beta","scope":{"kind":"route","route_id":"cmd.help"},"permissions":["chat_admin"],"enabled":true}]}`, http.StatusOK)
+	if changes != 1 {
+		t.Fatalf("expected single commandsChanged notification, got %d", changes)
+	}
+
+	// 任一项不合法时整批拒绝，已有覆盖保持不变。
+	call(http.MethodPut, batchPath, `{"items":[{"plugin_id":"alpha","scope":{"kind":"route","route_id":"cmd.ping"},"permissions":[],"enabled":true},{"plugin_id":"beta","scope":{"kind":"route","route_id":"cmd.help"},"permissions":["Invalid!"],"enabled":true}]}`, http.StatusBadRequest)
+	overrides, err := policies.CommandOverrides(ctx, "alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := overrides.List()
+	if err != nil || len(list) != 1 || !reflect.DeepEqual(list[0].Override.Permissions, []string{"admin"}) || list[0].Override.Enabled == nil || *list[0].Override.Enabled {
+		t.Fatalf("unexpected alpha overrides after failed batch: %+v err=%v", list, err)
 	}
 }

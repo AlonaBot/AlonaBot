@@ -1,0 +1,115 @@
+package manage_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/AlonaBot/AlonaBot/contracts/execution"
+	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/manage"
+	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
+)
+
+// TestUsageMonthlyBuckets 验证 GET /api/v1/usage 按自然月聚合、跨年与夏令时边界切分及非法粒度校验。
+func TestUsageMonthlyBuckets(t *testing.T) {
+	dir := t.TempDir()
+	store, err := state.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	token, err := adminauth.InitToken(t.Context(), store.Admin, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	handler := manage.New(manage.Options{Store: store, Router: router.New(router.Options{}), Components: offlineComponents{}}).Handler(auth)
+
+	zone, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input100, output50 := 100, 50
+	for i, at := range []time.Time{
+		time.Date(2025, 12, 15, 10, 0, 0, 0, zone),
+		time.Date(2026, 2, 10, 8, 30, 0, 0, zone),
+		// 2026-03-08 发生夏令时跳变，三月首尾请求应落在同一个自然月桶内。
+		time.Date(2026, 3, 2, 9, 0, 0, 0, zone),
+		time.Date(2026, 3, 25, 22, 0, 0, 0, zone),
+	} {
+		if err := store.RecordUsage(t.Context(), state.ModelUsage{
+			ID:          fmt.Sprintf("req-%d", i),
+			InstanceID:  "tg-main",
+			UserID:      "u-1",
+			ChatID:      "c-1",
+			PluginID:    "alonabot-agent",
+			StartedAtMS: at.UnixMilli(),
+			DurationMS:  420,
+			Status:      "succeeded",
+			Attempt: execution.Attempt{
+				Provider:     "openai",
+				Model:        "gpt-4.1",
+				InputTokens:  &input100,
+				OutputTokens: &output50,
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	from := time.Date(2025, 12, 1, 0, 0, 0, 0, zone).UnixMilli()
+	to := time.Date(2026, 4, 1, 0, 0, 0, 0, zone).UnixMilli()
+
+	// 1. 按自然月统计 2025-12 至 2026-03（共 4 个月），校验空月与跨夏令时月桶。
+	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/usage?from=%d&to=%d&bucket=month&timezone=America/New_York", from, to), nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("month usage: %d %s", rec.Code, rec.Body.String())
+	}
+	var summary state.UsageSummary
+	if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil {
+		t.Fatal(err)
+	}
+	if summary.Totals.Requests != 4 {
+		t.Fatalf("totals requests = %d, want 4", summary.Totals.Requests)
+	}
+	if len(summary.Trend) != 4 {
+		t.Fatalf("trend buckets = %d, want 4", len(summary.Trend))
+	}
+	wantCounts := []int64{1, 0, 1, 2}
+	for i, want := range wantCounts {
+		if got := summary.Trend[i].Requests; got != want {
+			t.Fatalf("bucket[%d] (%s..%s) requests = %d, want %d",
+				i,
+				time.UnixMilli(summary.Trend[i].FromMS).In(zone).Format(time.RFC3339),
+				time.UnixMilli(summary.Trend[i].ToMS).In(zone).Format(time.RFC3339),
+				got, want,
+			)
+		}
+	}
+	// 验证 2026-04-01 边界精确落在当地零点（不受三月夏令时偏移变化影响）。
+	if got := time.UnixMilli(summary.Trend[3].ToMS).In(zone); !got.Equal(time.Date(2026, 4, 1, 0, 0, 0, 0, zone)) {
+		t.Fatalf("march bucket end = %s, want 2026-04-01 00:00 EDT", got.Format(time.RFC3339))
+	}
+
+	// 2. 非法粒度仍返回 400。
+	bad := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/usage?from=%d&to=%d&bucket=year", from, to), nil)
+	bad.Header.Set("Authorization", "Bearer "+token)
+	badRec := httptest.NewRecorder()
+	handler.ServeHTTP(badRec, bad)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid bucket status = %d, want 400", badRec.Code)
+	}
+}

@@ -12,27 +12,54 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/core/permission"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 )
 
 // toolPolicy 描述管理界面的一行策略。它说明怎样保存配置，不表示动作现在可以执行。
 type toolPolicy struct {
-	PluginID   string   `json:"plugin_id"`
-	Service    string   `json:"service"`
-	Identities []string `json:"identities"` // 空数组表示只保存了覆盖，没有可用的目录身份。
-	Default    string   `json:"default"`    // unknown 表示没有已知的缺省策略。
-	Override   string   `json:"override"`   // inherit 表示没有全局覆盖。
-	Effect     string   `json:"effect"`     // 副作用说明不参与执行授权。
+	PluginID            string         `json:"plugin_id"`
+	Service             string         `json:"service"`
+	Identities          []string       `json:"identities"` // 空数组表示只保存了覆盖，没有可用的目录身份。
+	Default             string         `json:"default"`    // unknown 表示没有已知的缺省策略。
+	Override            string         `json:"override"`   // inherit 表示没有全局覆盖。
+	Effect              string         `json:"effect"`     // 副作用说明不参与执行授权。
+	Permissions         []string       `json:"permissions"`
+	DeclaredPermission  permissionTree `json:"declared_permission"`
+	EffectivePermission permissionTree `json:"effective_permission"`
 }
 
-// toolPolicyUpdate 按组件 ID 和服务名修改全局策略。传入 inherit 会删除这条覆盖。
+// optionalPermissions 区分 JSON 中省略 permissions 与显式传入 null 或数组。
+type optionalPermissions struct {
+	set   bool
+	value []string
+}
+
+// UnmarshalJSON 在请求出现 permissions 字段时记录覆盖意图；null 与空数组都表示清除额外限制。
+func (o *optionalPermissions) UnmarshalJSON(data []byte) error {
+	o.set = true
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		o.value = nil
+		return nil
+	}
+	var names []string
+	if err := json.Unmarshal(data, &names); err != nil {
+		return err
+	}
+	o.value = names
+	return nil
+}
+
+// toolPolicyUpdate 按组件 ID 和服务名修改全局策略或用户权限；省略的字段保留现有值。
 type toolPolicyUpdate struct {
-	PluginID string `json:"plugin_id"`
-	Service  string `json:"service"` // 平台动作使用 adapter.action/<限定名>。
-	Policy   string `json:"policy"`
+	PluginID    string              `json:"plugin_id"`
+	Service     string              `json:"service"` // 平台动作使用 adapter.action/<限定名>。
+	Policy      *string             `json:"policy"`
+	Permissions optionalPermissions `json:"permissions"`
 }
 
 // toolRoutes 注册工具策略查询和写入，批量修改先完整校验再事务提交。
@@ -41,7 +68,22 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 		entries, err := s.opt.Tools.Policies(r.Context())
 		result := make([]toolPolicy, 0, len(entries))
 		for _, entry := range entries {
-			result = append(result, toolPolicy{entry.PluginID, entry.Service, entry.Identities, toolDefaultPolicyName(entry.Default), toolPolicyName(entry.Override), toolEffectName(entry.Effect)})
+			declared := entry.DeclaredPermission
+			if declared == nil {
+				declared = permission.ExtractUser(nil)
+			}
+			effective := permission.RestrictUser(declared, entry.Permissions)
+			result = append(result, toolPolicy{
+				PluginID:            entry.PluginID,
+				Service:             entry.Service,
+				Identities:          entry.Identities,
+				Default:             toolDefaultPolicyName(entry.Default),
+				Override:            toolPolicyName(entry.Override),
+				Effect:              toolEffectName(entry.Effect),
+				Permissions:         entry.Permissions,
+				DeclaredPermission:  permissionTree{declared},
+				EffectivePermission: permissionTree{effective},
+			})
 		}
 		respond(w, struct {
 			Policies []toolPolicy `json:"policies"`
@@ -95,10 +137,20 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 		defer unlock()
 	}
 
-	// 2. 为整批策略核对安装归属与策略值。有无效条目时只返回错误，不写库。
+	// 2. 为整批策略核对安装归属、策略值与用户权限，保留未提交字段的现有值。有无效条目时只返回错误，不写库。
+	pending := make(map[string]policy.Tool, len(items))
 	rows := make([]policy.Tool, 0, len(items))
 	for index, item := range items {
-		row, err := s.checkToolPolicy(ctx, item)
+		key := item.PluginID + "/" + item.Service
+		base, exists := pending[key]
+		if !exists {
+			existing, err := s.opt.Store.Policy.GetToolRule(ctx, item.PluginID, item.Service)
+			if err != nil && !errors.Is(err, database.ErrNotFound) {
+				return err
+			}
+			base = policy.Tool{PluginID: item.PluginID, Service: item.Service, Policy: existing.Policy, Permissions: existing.Permissions}
+		}
+		row, err := s.checkToolPolicy(ctx, item, base)
 		if err != nil {
 			if !batch {
 				return err
@@ -113,6 +165,7 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 			return &validate.Error{Code: code, Message: fmt.Sprintf("items[%d]: %s", index, detail.Message)}
 		}
 
+		pending[key] = row
 		rows = append(rows, row)
 	}
 
@@ -120,12 +173,13 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 	return s.opt.Tools.SetPolicy(ctx, rows...)
 }
 
-// checkToolPolicy 检查 item 是否属于已安装组件，返回要写入的全局策略。
-// 即使 Adapter 离线，也能为它的动作设置策略。
+// checkToolPolicy 检查 item 是否属于已安装组件，并在 base 上合并更新字段。
+// 即使 Adapter 离线，也能为它的动作设置策略或用户权限。
 // 设置策略不会注册动作，也不会触发执行。
-func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (policy.Tool, error) {
+func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate, base policy.Tool) (policy.Tool, error) {
 	// 按安装记录判断组件角色。请求中的动作键不能替组件声明身份。
-	row := policy.Tool{PluginID: item.PluginID, Service: item.Service}
+	row := base
+	row.PluginID, row.Service = item.PluginID, item.Service
 	installed, err := s.installed(ctx, item.PluginID)
 	if err != nil {
 		return row, err
@@ -147,18 +201,41 @@ func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (p
 		}
 	}
 
+	if item.Policy == nil && !item.Permissions.set {
+		return row, invalid("policy or permissions is required")
+	}
+
 	// inherit 只移除全局覆盖，不修改已注册的动作或默认策略。
-	switch item.Policy {
-	case "inherit":
-		row.Policy = pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED
-	case "allow":
-		row.Policy = pb.ToolPolicy_TOOL_POLICY_ALLOW
-	case "confirm":
-		row.Policy = pb.ToolPolicy_TOOL_POLICY_CONFIRM
-	case "deny":
-		row.Policy = pb.ToolPolicy_TOOL_POLICY_DENY
-	default:
-		return row, invalid("unknown tool policy")
+	if item.Policy != nil {
+		switch *item.Policy {
+		case "inherit":
+			row.Policy = pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED
+		case "allow":
+			row.Policy = pb.ToolPolicy_TOOL_POLICY_ALLOW
+		case "confirm":
+			row.Policy = pb.ToolPolicy_TOOL_POLICY_CONFIRM
+		case "deny":
+			row.Policy = pb.ToolPolicy_TOOL_POLICY_DENY
+		default:
+			return row, invalid("unknown tool policy")
+		}
+	}
+
+	if item.Permissions.set {
+		permissions := slices.Clone(item.Permissions.value)
+		slices.Sort(permissions)
+		for i, name := range permissions {
+			if !validate.IsPermissionName(name) {
+				return row, invalid("invalid permission name: " + name)
+			}
+			if i > 0 && permissions[i-1] == name {
+				return row, invalid("duplicate permission name: " + name)
+			}
+		}
+		if len(permissions) == 0 {
+			permissions = nil
+		}
+		row.Permissions = permissions
 	}
 	return row, nil
 }

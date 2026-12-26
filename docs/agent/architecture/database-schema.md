@@ -351,7 +351,8 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | `plugin_id` | TEXT | 是 | 联合主键第 1 列；外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
 | `service_name` | TEXT | 是 | 联合主键第 2 列 | — | 工具或完整操作的策略键名称。 | — |
-| `policy` | INTEGER | 是 | — | — | 显式权限策略，保存 ToolPolicy 枚举数值 | 未指定时删除覆盖。 |
+| `policy` | INTEGER | 是 | — | — | 显式执行策略，保存 ToolPolicy 枚举数值 | `policy` 与 `permissions` 均未覆盖时删除记录。 |
+| `permissions` | TEXT | 否 | — | — | 管理员附加的全局用户权限 JSON 数组（仅收紧 AND 叠加） | `NULL` 表示不附加用户权限限制；非空数组表示需满足任一项。 |
 
 ### `conversation_entry`
 

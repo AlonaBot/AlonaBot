@@ -113,8 +113,19 @@ func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.In
 		}
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
 	}
+	rule, err := i.catalog.toolRule(ctx, caller.PluginID, request.GetOperation())
+	if ctx.Err() != nil {
+		return contextFailure(ctx)
+	}
+	if err != nil {
+		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read operation policy: "+err.Error())
+	}
+	parent, _ := router.ParentInvocation(in)
+	if !allowsUser(rule.Permissions, parent) {
+		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "operation permission denied")
+	}
 	policy, err := view.effective(caller.PluginID, request.GetOperation(), true, fallback, func() (pb.ToolPolicy, error) {
-		return i.catalog.store.Policy.GetTool(ctx, caller.PluginID, request.GetOperation())
+		return rule.Policy, nil
 	})
 	if ctx.Err() != nil {
 		return contextFailure(ctx)
@@ -128,7 +139,6 @@ func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.In
 
 	// 2. 仅在策略或调用方要求时签发确认；等待期间优先返回父调用的结束原因。
 	if policy == pb.ToolPolicy_TOOL_POLICY_CONFIRM || request.GetRequireConfirmation() {
-		parent, _ := router.ParentInvocation(in)
 		_, err := i.confirmation(ctx, caller, parent, request.GetOperation(), request.GetSummary(), false)
 		if ctx.Err() != nil {
 			return contextFailure(ctx)

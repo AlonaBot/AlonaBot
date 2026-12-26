@@ -20,8 +20,8 @@ func (s *Service) usage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bucket := q.Get("bucket")
-	if bucket != "hour" && bucket != "day" {
-		respond(w, nil, invalid("bucket must be hour or day"))
+	if bucket != "hour" && bucket != "day" && bucket != "month" {
+		respond(w, nil, invalid("bucket must be hour, day or month"))
 		return
 	}
 	zone := time.Local
@@ -36,7 +36,7 @@ func (s *Service) usage(w http.ResponseWriter, r *http.Request) {
 		PluginID: q.Get("plugin"), Provider: q.Get("provider"), Model: q.Get("model")}
 
 	// 2. 先计算当地时间边界，再从同一个快照生成所有图表。
-	bounds, err := usageBounds(r.Context(), from, to, bucket == "day", zone)
+	bounds, err := usageBounds(r.Context(), from, to, bucket, zone)
 	if err != nil {
 		respond(w, nil, err)
 		return
@@ -45,8 +45,8 @@ func (s *Service) usage(w http.ResponseWriter, r *http.Request) {
 	respond(w, out, err)
 }
 
-// usageBounds 按当地日历或整点切分 [from,to)，保留重复小时，跳过不存在的日期。
-func usageBounds(ctx context.Context, from, to int64, day bool, zone *time.Location) ([]int64, error) {
+// usageBounds 按当地日历（整点、整天或自然月）切分 [from,to)，保留重复小时，跳过不存在的日期。
+func usageBounds(ctx context.Context, from, to int64, bucket string, zone *time.Location) ([]int64, error) {
 	bounds := []int64{from}
 	end := time.UnixMilli(to)
 	for at := time.UnixMilli(from).In(zone); at.Before(end); {
@@ -56,17 +56,26 @@ func usageBounds(ctx context.Context, from, to int64, day bool, zone *time.Locat
 
 		// 在独立日历上求下一边界，用当前时区段的偏移还原为实际时刻。
 		y, m, d := at.Date()
-		target := time.Date(y, m, d, at.Hour()+1, 0, 0, 0, time.UTC)
-		if day {
+		var target time.Time
+		switch bucket {
+		case "month":
+			target = time.Date(y, m+1, 1, 0, 0, 0, 0, time.UTC)
+		case "day":
 			target = time.Date(y, m, d+1, 0, 0, 0, 0, time.UTC)
+		default:
+			target = time.Date(y, m, d, at.Hour()+1, 0, 0, 0, time.UTC)
 		}
 		_, offset := at.Zone()
 		next := target.Add(-time.Duration(offset) * time.Second).In(zone)
 
-		// 边界前发生跳时，先走到切换点；同一天内的切换无需切分日桶。
+		// 边界前发生跳时，先走到切换点；同一天或同一月内的切换无需切分对应桶。
 		if _, change := at.ZoneBounds(); change.After(at) && !change.After(next) {
 			next = change.In(zone)
-			if day && next.Year() == y && next.YearDay() == at.YearDay() {
+			if bucket == "day" && next.Year() == y && next.YearDay() == at.YearDay() {
+				at = next
+				continue
+			}
+			if bucket == "month" && next.Year() == y && next.Month() == m {
 				at = next
 				continue
 			}

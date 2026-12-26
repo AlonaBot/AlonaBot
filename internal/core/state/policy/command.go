@@ -42,8 +42,36 @@ func (GlobalDeny) TableName() string { return "global_deny" }
 // PutCommand 保存权限与启用覆盖，保留命令名；调用方负责作用域和权限名校验。
 // 三列均为 nil 时在同一事务内删除空行，失败时整体回滚。
 func (s *Store) PutCommand(ctx context.Context, row Command) error {
-	return s.updateCommand(ctx, row.PluginID, row.Scope, func(stored *Command) {
-		stored.Permissions, stored.Enabled = row.Permissions, row.Enabled
+	return s.PutCommands(ctx, []Command{row})
+}
+
+// PutCommands 在同一事务内批量保存多条命令的权限与启用覆盖，保留已有命令名。
+// 任意记录三列均为 nil 时删除该空行，任一步失败则整批回滚。
+func (s *Store) PutCommands(ctx context.Context, rows []Command) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
+		for _, item := range rows {
+			stored := Command{PluginID: item.PluginID, Scope: item.Scope}
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&stored).Error; err != nil {
+				return err
+			}
+			if err := tx.Where(commandKey(item.PluginID, item.Scope)).Take(&stored).Error; err != nil {
+				return err
+			}
+			stored.Permissions, stored.Enabled = item.Permissions, item.Enabled
+			if stored.Permissions == nil && stored.Enabled == nil && stored.Names == nil {
+				if err := tx.Where(commandKey(item.PluginID, item.Scope)).Delete(&Command{}).Error; err != nil {
+					return err
+				}
+				continue
+			}
+			if err := tx.Save(&stored).Error; err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

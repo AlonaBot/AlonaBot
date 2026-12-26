@@ -114,8 +114,12 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
 	}
+	rule, err := i.catalog.toolRule(ctx, located.pluginID, located.name)
+	if err != nil {
+		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read tool policy: "+err.Error())
+	}
 	policy, err := view.effective(located.pluginID, located.name, false, spec.GetDefaultPolicy(), func() (pb.ToolPolicy, error) {
-		return i.catalog.store.Policy.GetTool(ctx, located.pluginID, located.name)
+		return rule.Policy, nil
 	})
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read tool policy: "+err.Error())
@@ -137,6 +141,13 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 			return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "resolve tool access: " + err.Error()}
 		}
 		if !allowed {
+			return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "tool permission denied"}
+		}
+		latestRule, err := i.catalog.toolRule(ctx, located.pluginID, located.name)
+		if err != nil {
+			return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "read tool policy: " + err.Error()}
+		}
+		if !allowsUser(latestRule.Permissions, parent) {
 			return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "tool permission denied"}
 		}
 		return nil

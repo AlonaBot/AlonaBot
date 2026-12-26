@@ -302,7 +302,8 @@ func (s *Service) putDefaultProfileTools(w http.ResponseWriter, r *http.Request)
 		}
 
 		seen[key] = item.Policy
-		items = append(items, toolPolicyUpdate{PluginID: key.pluginID, Service: key.name, Policy: item.Policy})
+		policyValue := item.Policy
+		items = append(items, toolPolicyUpdate{PluginID: key.pluginID, Service: key.name, Policy: &policyValue})
 	}
 
 	// 2. 全局入口负责加锁、查找目录与写入事务。

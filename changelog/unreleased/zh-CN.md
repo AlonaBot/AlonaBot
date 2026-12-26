@@ -2,6 +2,9 @@
 
 ### Added
 
+- 全局工具策略支持按用户权限收紧调用门槛。管理员可通过 `PUT /api/v1/tools/policies` 为任意插件工具、托管操作（含内置工具与 MCP）及平台动作设置全局 `permissions`（如 `admin`、`chat_admin` 或平台扩展权限），以 AND 叠加在组件声明之上，不放宽组件原有保护；无用户上下文的后台调用在存在用户权限限制时会被拒绝。`GET /api/v1/tools/policies` 同步返回 `permissions`、`declared_permission` 与 `effective_permission`。
+- 新增 `PUT /api/v1/commands/policies`，支持原子批量修改跨组件的命令权限与启用状态覆盖。
+- `GET /api/v1/usage` 新增 `bucket=month` 按自然月聚合粒度，支持在调用方时区下按月统计近一年及更长周期的模型用量。
 - `GET /api/v1/core/telemetry` 支持用 `since` 只获取新增历史点。`GET /api/v1/logs/history` 支持用 `from` 和 `to` 查询含首尾两天的日志。 ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
 - 管理客户端可一次查询所有已安装组件的 GitHub 最新版本，按仓库获取结果或错误。批量查询与单仓库发布预览共用 10 分钟缓存并合并相同并发查询。Core 支持配置 GitHub API 令牌，令牌只发送到官方 API，发布预览和组件安装、更新遇到限流或令牌无效时会返回对应的管理错误。Core 自更新在更新状态中记录失败原因。 ([#551](https://github.com/AlonaBot/AlonaBot/pull/551))
 - 管理客户端可通过 `GET /api/v1/commands/policies` 一次读取全部已安装组件的命令策略。组件配置、单个和批量命令策略均支持 `ETag` 验证，内容未变时返回 `304`。 ([#549](https://github.com/AlonaBot/AlonaBot/pull/549))
