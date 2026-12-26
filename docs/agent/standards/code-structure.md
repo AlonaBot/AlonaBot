@@ -10,6 +10,11 @@
 - 不建跨领域的 `dto.go`、`types.go`、`constants.go`、`utils.go`，也不要求一个类型一个文件。
 - 不按行数拆分文件。判断标准是：改一个操作需要跳转多少文件、状态是否仍有唯一所有者、调用者是否更容易用对。
 
+### 组件入口文件与 `internal/` 分层
+
+- 组件仓库根目录的声明文件按 `plugin.yaml` 的 `role` 统一命名：`plugin` 用 `plugin.go`、`agent` 用 `agent.go`、`webui` 用 `webui.go`、`adapter` 用 `adapter.go`；根包使用表达组件语义的 Go 包名（如 `webui`、`agent`、`builtin`、`telegram`、`onebot11`、`qq`），避免库模式同文件导入多组件时发生包名冲突。
+- 禁止在 `internal/` 下建立与组件或角色同名的单一包裹层（例如 `internal/admin/`）。单一职责的轻量组件不建 `internal/`，直接与入口文件平铺在根包；多职责或含持久化的组件直接在 `internal/` 下按业务域或消息流向平铺子包（例如 `internal/store`、`internal/stats`、`internal/catalog`、`internal/totp`）。
+
 文件组织不改变[依赖方向](../architecture/dependencies.md#依赖方向)允许的 import 边。
 
 主流程按执行顺序组织同一层级的操作，区分长期依赖、本轮状态和单次输入。遇到参数过多、重复判断或多层转发，先找出谁持有状态、谁做决定，再判断是否合并或拆分。复杂度指标用于定位问题，沿用现有 CI 门禁。

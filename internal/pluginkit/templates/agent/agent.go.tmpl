@@ -1,0 +1,12 @@
+package agent
+
+import "github.com/AlonaBot/AlonaBot/sdk"
+
+// New 创建独立 Agent 组件并登记业务入口。
+func New() *sdk.Plugin {
+	p := sdk.NewPlugin()
+	p.Command("hello").Menu().Description("Show a greeting").Handle(func(c *sdk.CommandContext) error {
+		return c.Reply("Hello AlonaBot Agent")
+	})
+	return p
+}
