@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/version"
 	"io"
 	"io/fs"
 	"math"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -29,6 +31,15 @@ const (
 	cacheDirectory     = "cache"     // GOCACHE、GOMODCACHE、GOTMPDIR 与 HOME。
 )
 
+// 源码构建所用 Go 的来源。
+const (
+	goSourceHost       = "host"
+	goSourceDownloaded = "downloaded"
+)
+
+// oldestHostGo 是首个支持 GOTOOLCHAIN 的版本；更早的 Go 不能切换到 Core 的版本。
+const oldestHostGo = "go1.21"
+
 // goRelease 是 Go 下载目录 JSON 列表（?mode=json&include=all）中的一个文件。
 type goRelease struct {
 	Version string `json:"version"`
@@ -42,7 +53,7 @@ type goRelease struct {
 // dataDirectory 返回包含程序包与构建缓存的 Core 数据目录。
 func (s *Service) dataDirectory() string { return filepath.Dir(s.opt.Packages) }
 
-// goVersion 返回 Core 自身的 Go 发行版本，源码构建下载同一版本作为起始工具链。
+// goVersion 返回 Core 自身的 Go 发行版本，源码构建以同一版本作为起始工具链。
 func goVersion() (string, error) {
 	version := strings.Fields(runtime.Version())[0]
 	if !strings.HasPrefix(version, "go1.") {
@@ -60,38 +71,72 @@ func (s *Service) installedGoVersion() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	version, _, _ := strings.Cut(string(raw), "\n")
-	return version, nil
+	installed, _, _ := strings.Cut(string(raw), "\n")
+	return installed, nil
 }
 
-// goToolchain 返回源码构建使用的 go 命令与隔离环境；工具链缺失或版本不同时先下载。
+// hostGo 记录 PATH 中 go 命令报告的安装目录、版本与缓存目录，字段名与 go env 的键一致。
+type hostGo struct{ GOROOT, GOVERSION, GOCACHE, GOMODCACHE string }
+
+// findHostGo 在数据目录中查询 PATH 里的 go，只读取本机版本，不触发工具链下载；没有可用的 Go 时返回原因。
+func (s *Service) findHostGo(ctx context.Context) (hostGo, error) {
+	command := exec.CommandContext(ctx, "go", "env", "-json", "GOROOT", "GOVERSION", "GOCACHE", "GOMODCACHE")
+	command.Dir = s.dataDirectory()
+	command.Env = append(command.Environ(), "GOTOOLCHAIN=local")
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	output, err := command.Output()
+	if err != nil {
+		return hostGo{}, fmt.Errorf("%w %s", err, bytes.TrimSpace(stderr.Bytes()))
+	}
+	var host hostGo
+	if err := json.Unmarshal(output, &host); err != nil {
+		return hostGo{}, fmt.Errorf("decode go env: %w", err)
+	}
+	if version.Compare(host.GOVERSION, oldestHostGo) < 0 {
+		return hostGo{}, fmt.Errorf("%s at %s is older than %s", host.GOVERSION, host.GOROOT, oldestHostGo)
+	}
+	return host, nil
+}
+
+// goToolchain 返回源码构建使用的 go 命令与隔离环境。优先使用本机的 Go 及其已有缓存，没有时使用按需下载的工具链。
 // 调用方持有 s.builds。
 func (s *Service) goToolchain(ctx context.Context, log io.Writer) (generate.Toolchain, error) {
-	// 1. 复用版本一致的已下载工具链。
+	// 1. 选择本机的 Go；不可用时复用或下载版本一致的工具链。
 	if runtime.GOOS == "windows" {
 		return generate.Toolchain{}, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: "source builds are not supported on Windows"}
 	}
-	version, err := goVersion()
+	coreVersion, err := goVersion()
 	if err != nil {
 		return generate.Toolchain{}, err
 	}
 	data := s.dataDirectory()
-	root := filepath.Join(data, toolchainDirectory, "go")
-	installed, err := s.installedGoVersion()
+	host, err := s.findHostGo(ctx)
+	root := host.GOROOT
 	if err != nil {
-		return generate.Toolchain{}, err
-	}
-	if installed != version {
-		if err := s.downloadGo(ctx, version, log); err != nil {
+		if ctx.Err() != nil {
+			return generate.Toolchain{}, ctx.Err()
+		}
+		_, _ = fmt.Fprintf(log, "no usable Go in PATH: %v\n", err)
+		root = filepath.Join(data, toolchainDirectory, "go")
+		installed, err := s.installedGoVersion()
+		if err != nil {
 			return generate.Toolchain{}, err
 		}
+		if installed != coreVersion {
+			if err := s.downloadGo(ctx, coreVersion, log); err != nil {
+				return generate.Toolchain{}, err
+			}
+		}
+	} else {
+		_, _ = fmt.Fprintf(log, "use %s at %s to build with %s\n", host.GOVERSION, root, coreVersion)
 	}
 
-	// 2. 缓存与临时目录全部放在 data_dir 下：scratch 镜像没有 /tmp，也不读取宿主的 Go 环境。
+	// 2. 缓存与临时目录缺省放在 data_dir 下，不读取本机的其他 Go 设置。组件不能由比 Core 更新的 Go 编译，因此指定 Core 的版本。
 	cache := filepath.Join(data, cacheDirectory)
 	paths := map[string]string{"GOCACHE": "go-build", "GOMODCACHE": "mod", "GOTMPDIR": "tmp", "HOME": "home"}
 	v := s.opt.Tuning
-	env := []string{"GOROOT=", "GOPATH=", "GOENV=off", "GOWORK=off", "GOFLAGS=-modcacherw -p=1", "GOTOOLCHAIN=auto", "CGO_ENABLED=0",
+	env := []string{"GOROOT=", "GOPATH=", "GOENV=off", "GOWORK=off", "GOFLAGS=-modcacherw -p=1", "GOTOOLCHAIN=" + coreVersion + "+auto", "CGO_ENABLED=0",
 		fmt.Sprintf("GOMEMLIMIT=%dB", v.BuildMemorySoftLimit), fmt.Sprintf("GOGC=%d", v.BuildGOGC),
 		"GOPROXY=" + s.opt.Settings.Settings().GoProxy, "TMPDIR=" + filepath.Join(cache, "tmp")}
 	for name, directory := range paths {
@@ -100,6 +145,17 @@ func (s *Service) goToolchain(ctx context.Context, log io.Writer) (generate.Tool
 			return generate.Toolchain{}, err
 		}
 		env = append(env, name+"="+path)
+	}
+	// 本机缓存已存在时才复用；同名变量以后面的为准。
+	for name, path := range map[string]string{"GOCACHE": host.GOCACHE, "GOMODCACHE": host.GOMODCACHE} {
+		if info, err := os.Stat(path); err == nil && info.IsDir() {
+			_, _ = fmt.Fprintf(log, "reuse %s %s\n", name, path)
+			env = append(env, name+"="+path)
+			if name == "GOMODCACHE" {
+				// 不改变本机模块缓存缺省的只读权限。
+				env = append(env, "GOFLAGS=-p=1")
+			}
+		}
 	}
 	for name, value := range s.opt.BuildEnvironment {
 		env = append(env, name+"="+value)
@@ -199,25 +255,48 @@ func (s *Service) get(ctx context.Context, address string) (*http.Response, erro
 	return response, nil
 }
 
-// buildEnvironment 是源码构建工具链与缓存的磁盘占用。
+// buildEnvironment 描述源码构建使用的 Go，以及 data_dir 下工具链与缓存的磁盘占用，不含本机 Go 的目录。
 type buildEnvironment struct {
-	GoVersion      string `json:"go_version"` // 已下载工具链的版本；未下载时为空串。
+	GoSource       string `json:"go_source"`  // host 或 downloaded；本机没有可用的 Go 且尚未下载时为空串。
+	GoVersion      string `json:"go_version"` // 所用 Go 的安装版本；GoSource 为空时为空串。
 	ToolchainBytes int64  `json:"toolchain_bytes"`
 	CacheBytes     int64  `json:"cache_bytes"`
 }
 
-// buildEnvironment 返回已安装的 Go 版本及工具链和构建缓存占用。
-func (s *Service) buildEnvironment() (buildEnvironment, error) {
-	version, err := s.installedGoVersion()
+// buildEnvironment 返回源码构建将使用的 Go 及 data_dir 下工具链和构建缓存的占用。
+func (s *Service) buildEnvironment(ctx context.Context) (buildEnvironment, error) {
+	source := goSourceHost
+	host, err := s.findHostGo(ctx)
+	installed := host.GOVERSION
 	if err != nil {
-		return buildEnvironment{}, err
+		if installed, err = s.installedGoVersion(); err != nil {
+			return buildEnvironment{}, err
+		}
+		source = goSourceDownloaded
+		if installed == "" {
+			source = ""
+		}
 	}
 	toolchain, err := directorySize(filepath.Join(s.dataDirectory(), toolchainDirectory))
 	if err != nil {
 		return buildEnvironment{}, err
 	}
 	cache, err := directorySize(filepath.Join(s.dataDirectory(), cacheDirectory))
-	return buildEnvironment{GoVersion: version, ToolchainBytes: toolchain, CacheBytes: cache}, err
+	return buildEnvironment{GoSource: source, GoVersion: installed, ToolchainBytes: toolchain, CacheBytes: cache}, err
+}
+
+// removeBuildDirectory 删除 root。Go 切换版本时下载的工具链目录是只读的，因此先恢复目录的写权限；不跟随符号链接。
+func removeBuildDirectory(root string) error {
+	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil || !entry.IsDir() {
+			return err
+		}
+		return os.Chmod(name, 0o700)
+	})
+	return errors.Join(err, os.RemoveAll(root))
 }
 
 // directorySize 累加目录内普通文件的字节数，目录不存在时返回零。
@@ -243,7 +322,7 @@ func directorySize(root string) (int64, error) {
 // buildEnvironmentRoutes 注册构建环境查询与缓存清理，清理时排除正在运行的源码构建。
 func (s *Service) buildEnvironmentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+adminapi.Prefix+"/core/build-environment", func(w http.ResponseWriter, r *http.Request) {
-		result, err := s.buildEnvironment()
+		result, err := s.buildEnvironment(r.Context())
 		respond(w, result, err)
 	})
 
@@ -274,7 +353,7 @@ func (s *Service) buildEnvironmentRoutes(mux *http.ServeMux) {
 
 		var removeErr error
 		for _, part := range parts {
-			removeErr = errors.Join(removeErr, os.RemoveAll(filepath.Join(s.dataDirectory(), part)))
+			removeErr = errors.Join(removeErr, removeBuildDirectory(filepath.Join(s.dataDirectory(), part)))
 		}
 		s.builds.Unlock()
 		if removeErr != nil {
@@ -283,7 +362,7 @@ func (s *Service) buildEnvironmentRoutes(mux *http.ServeMux) {
 		}
 
 		// 3. 删除成功后读取清理后的构建环境，作为响应返回。
-		result, err := s.buildEnvironment()
+		result, err := s.buildEnvironment(r.Context())
 		respond(w, result, err)
 	})
 }
