@@ -60,7 +60,7 @@
 
 启动调优项包括 `BUILD_MEMORY_SOFT_LIMIT`（每个 Go 进程的内存软上限）、`BUILD_GOGC`、`BUILD_MEMORY_WARN_BELOW`（仅 Linux）和 `BUILD_STALL_INTERVAL`，缺省值用 `alonabot tune list` 查看，覆盖方式见[调优参数](../access/tuning.md)。这些参数仅作用于 Core 的受管工具链。
 
-源码构建不支持 cgo，也不支持私有仓库与私有模块：Core 在源码构建时不向 GitHub 或模块代理发送凭据，也没有 `GOPRIVATE`/`GONOSUMDB` 设置。镜像不含 git，`goproxy` 中的 `direct` 回退在容器内不可用，依赖须能经代理取得。module 须位于仓库根目录，源码不能含符号链接。Windows 主机与以开发版 Go 构建的 Core 尚不支持源码构建。
+源码构建不支持 cgo，也不支持私有仓库与私有模块：Core 在源码构建时不向 GitHub 或模块代理发送凭据，也没有 `GOPRIVATE`/`GONOSUMDB` 设置。`goproxy` 中的 `direct` 回退需要主机装有 git，官方镜像已预装。module 须位于仓库根目录，源码不能含符号链接。Windows 主机与以开发版 Go 构建的 Core 尚不支持源码构建。
 
 ## Go 下载与模块代理
 
