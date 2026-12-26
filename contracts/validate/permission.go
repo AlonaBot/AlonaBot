@@ -22,7 +22,7 @@ func RoutePermission(r *pb.RouteDescriptor) error {
 			}
 		}
 	}
-	if unknownRouteFields(r.ProtoReflect()) {
+	if unknownFields(r.ProtoReflect()) {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has unknown fields", r.GetRouteId())
 	}
 	if !required && p == nil {
@@ -84,8 +84,8 @@ func permissionNode(p *pb.Permission, mixed, httpRoute bool) (bool, bool) {
 	return false, false
 }
 
-// unknownRouteFields 检查路由及其嵌套消息，避免忽略未识别的准入条件。
-func unknownRouteFields(m protoreflect.Message) bool {
+// unknownFields 检查声明及其嵌套消息，避免忽略未识别的准入条件。
+func unknownFields(m protoreflect.Message) bool {
 	if len(m.GetUnknown()) != 0 {
 		return true
 	}
@@ -97,10 +97,10 @@ func unknownRouteFields(m protoreflect.Message) bool {
 		if field.IsList() {
 			list := value.List()
 			for i := 0; i < list.Len() && !unknown; i++ {
-				unknown = unknownRouteFields(list.Get(i).Message())
+				unknown = unknownFields(list.Get(i).Message())
 			}
 		} else {
-			unknown = unknownRouteFields(value.Message())
+			unknown = unknownFields(value.Message())
 		}
 		return !unknown
 	})

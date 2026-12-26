@@ -6,13 +6,21 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/permission"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"google.golang.org/protobuf/proto"
 )
 
-// defaultAdapterActionPolicy 是平台动作没有策略覆盖时使用的默认值。
-const defaultAdapterActionPolicy = pb.ToolPolicy_TOOL_POLICY_ALLOW
+// defaultActionPolicy 返回平台动作没有策略覆盖时使用的默认值。
+// 只有声明为只读的动作默认允许；未标注副作用的动作按可能改动内容处理。
+func defaultActionPolicy(action *pb.ActionDeclaration) pb.ToolPolicy {
+	if action.GetEffect() == pb.ToolEffect_TOOL_EFFECT_READ_ONLY {
+		return pb.ToolPolicy_TOOL_POLICY_ALLOW
+	}
+	return pb.ToolPolicy_TOOL_POLICY_DENY
+}
 
 // SetAdapterDescriptors 在服务发布前绑定只读的 Adapter 声明查询。
 // describe 接收已安装组件 ID；返回 nil 表示没有在线声明，不删除该组件已有的策略覆盖。
@@ -21,6 +29,7 @@ func (c *Catalog) SetAdapterDescriptors(describe func(string) *pb.AdapterDescrip
 }
 
 // mergeAdapterActions 将在线 Adapter 注册过的动作加入 entries，按组件 ID 和限定动作名合并。
+// 同名动作有多个版本时，目录行显示最严格的默认策略和全部版本声明的权限；执行时按实际版本判断。
 // 这一步不调用平台，Agent 未启动也可以查看目录。
 // 如果某个动作没有在线声明，之前保存的覆盖仍保留。
 func (c *Catalog) mergeAdapterActions(ctx context.Context, entries map[string]ToolPolicyEntry) error {
@@ -36,7 +45,23 @@ func (c *Catalog) mergeAdapterActions(ctx context.Context, entries map[string]To
 			continue
 		}
 		for _, action := range c.adapterDescriptors(installed.PluginID).GetActions() {
-			mergeOperation(entries, installed.PluginID, adapterops.ActionOperation(action.GetName()), defaultAdapterActionPolicy, action.GetEffect())
+			operation := adapterops.ActionOperation(action.GetName())
+			fallback := defaultActionPolicy(action)
+			mergeOperation(entries, installed.PluginID, operation, fallback, action.GetEffect())
+
+			key := installed.PluginID + "/" + operation
+			entry := entries[key]
+			if fallback == pb.ToolPolicy_TOOL_POLICY_DENY {
+				entry.Default = fallback
+			}
+			declared := permission.ExtractUser(action.GetPermission())
+			if entry.DeclaredPermission != nil && !proto.Equal(entry.DeclaredPermission, declared) {
+				declared = permission.ExtractUser(&pb.Permission{Node: &pb.Permission_All{All: &pb.PermissionGroup{
+					Children: []*pb.Permission{entry.DeclaredPermission, declared},
+				}}})
+			}
+			entry.DeclaredPermission = declared
+			entries[key] = entry
 		}
 	}
 	return nil
@@ -72,11 +97,11 @@ func (c *Catalog) AdapterActionPolicies(ctx context.Context, caller router.Calle
 	for _, action := range actions {
 		operation := adapterops.ActionOperation(action.GetName())
 		entry := global[provider+"/"+operation]
-		if !allowsUser(entry.Permissions, parent) {
+		if !allowsActionUser(action, entry.Permissions, parent, target) {
 			policies[action] = pb.ToolPolicy_TOOL_POLICY_DENY
 			continue
 		}
-		policy, err := view.effective(provider, operation, true, defaultAdapterActionPolicy, func() (pb.ToolPolicy, error) {
+		policy, err := view.effective(provider, operation, true, defaultActionPolicy(action), func() (pb.ToolPolicy, error) {
 			return entry.Override, nil
 		})
 		if err != nil {
@@ -139,12 +164,26 @@ func sameActionProfileTarget(target, parent *pb.Target) bool {
 	return target.GetChatId() == "" || message.SessionFromProto(target) == message.SessionFromProto(parent)
 }
 
-// adapterActionPolicy 为本次动作调用选出允许、确认或拒绝。
-// name 是动作限定名。普通插件不读取 Agent 策略。
-func (c *Catalog) adapterActionPolicy(ctx context.Context, caller router.Caller, in *wire.Inbound, target *pb.Target, name string) (pb.ToolPolicy, *pb.ErrorInfo) {
+// allowsActionUser 检查触发调用的用户能否对 target 执行 action：须同时满足声明的权限和管理员附加的权限 extra。
+// 平台权限只在事件所属会话内成立，目标是其他会话或账号时只保留 Core 计算的权限，
+// 否则某个群的管理员可以让 Agent 管理其他群。没有可信用户时，只放行不限制用户的动作。
+func allowsActionUser(action *pb.ActionDeclaration, extra []string, parent *router.Invocation, target *pb.Target) bool {
+	var granted []string
+	if parent != nil {
+		granted = parent.Event.GetActor().GetPermissions()
+		origin := parent.Event.GetTarget()
+		if target.GetChatId() == "" || target.GetAdapterInstanceId() != origin.GetAdapterInstanceId() || target.GetChatId() != origin.GetChatId() {
+			granted = permission.CoreGranted(granted)
+		}
+	}
+	return permission.User(permission.RestrictUser(action.GetPermission(), extra), granted)
+}
+
+// adapterActionPolicy 为本次动作调用选出允许、确认或拒绝。普通插件不读取 Agent 策略，始终允许。
+func (c *Catalog) adapterActionPolicy(ctx context.Context, caller router.Caller, in *wire.Inbound, target *pb.Target, action *pb.ActionDeclaration) (pb.ToolPolicy, *pb.ErrorInfo) {
 	provider, safe := c.adapterActionProvider(ctx, caller, target)
 	if safe != nil || provider == "" {
-		return defaultAdapterActionPolicy, safe
+		return pb.ToolPolicy_TOOL_POLICY_ALLOW, safe
 	}
 
 	view, err := c.adapterActionView(ctx, in, target)
@@ -153,16 +192,16 @@ func (c *Catalog) adapterActionPolicy(ctx context.Context, caller router.Caller,
 	}
 
 	// 按全局用户权限与目标 Profile、全局覆盖、默认值的顺序查找这个动作的策略。
-	operation := adapterops.ActionOperation(name)
+	operation := adapterops.ActionOperation(action.GetName())
 	rule, err := c.toolRule(ctx, provider, operation)
 	if err != nil {
 		return pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read adapter action policy: "+err.Error()).Err
 	}
 	parent, _ := router.ParentInvocation(in)
-	if !allowsUser(rule.Permissions, parent) {
+	if !allowsActionUser(action, rule.Permissions, parent, target) {
 		return pb.ToolPolicy_TOOL_POLICY_DENY, nil
 	}
-	policy, err := view.effective(provider, operation, true, defaultAdapterActionPolicy, func() (pb.ToolPolicy, error) {
+	policy, err := view.effective(provider, operation, true, defaultActionPolicy(action), func() (pb.ToolPolicy, error) {
 		return rule.Policy, nil
 	})
 	if err != nil {
@@ -171,13 +210,13 @@ func (c *Catalog) adapterActionPolicy(ctx context.Context, caller router.Caller,
 	return policy, nil
 }
 
-// AuthorizeAdapterAction 检查 Agent 现在能否在 target 上执行 name 指定的动作。
+// AuthorizeAdapterAction 检查 Agent 现在能否在 target 上执行 action。
 // 如果需要确认，从 in 取得原始会话，把 arguments 中的原始 JSON 展示给用户。
 // 用户拒绝、无法确认、确认期间权限被收回或调用结束时，返回错误。
 // 返回 nil 只表示策略检查通过。调用方仍须检查目标权限和实例是否被替换，再提交动作。
-func (c *Catalog) AuthorizeAdapterAction(ctx context.Context, caller router.Caller, in *wire.Inbound, target *pb.Target, name, arguments string) *pb.ErrorInfo {
+func (c *Catalog) AuthorizeAdapterAction(ctx context.Context, caller router.Caller, in *wire.Inbound, target *pb.Target, action *pb.ActionDeclaration, arguments string) *pb.ErrorInfo {
 	// 1. 读取目标的当前策略。若策略拒绝就返回，不能沿用查目录时的结果。
-	policy, safe := c.adapterActionPolicy(ctx, caller, in, target, name)
+	policy, safe := c.adapterActionPolicy(ctx, caller, in, target, action)
 	if safe != nil {
 		return safe
 	}
@@ -191,9 +230,9 @@ func (c *Catalog) AuthorizeAdapterAction(ctx context.Context, caller router.Call
 		if !ok {
 			return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "adapter action confirmation requires an interactive parent").Err
 		}
-		title := adapterops.ActionOperation(name) + " [" + target.GetAdapterInstanceId()
+		title := adapterops.ActionOperation(action.GetName()) + " [" + target.GetAdapterInstanceId()
 		if sid := message.SessionFromProto(target); sid != "" {
-			title = adapterops.ActionOperation(name) + " [" + sid
+			title = adapterops.ActionOperation(action.GetName()) + " [" + sid
 		}
 		title += "]"
 		if c.confirmAction == nil {
@@ -205,7 +244,7 @@ func (c *Catalog) AuthorizeAdapterAction(ctx context.Context, caller router.Call
 		}
 
 		// 3. 用户同意后重新读取同一动作的策略。等待期间如果改为拒绝，同意也不能放行。
-		policy, safe = c.adapterActionPolicy(ctx, caller, in, target, name)
+		policy, safe = c.adapterActionPolicy(ctx, caller, in, target, action)
 		if safe != nil {
 			return safe
 		}

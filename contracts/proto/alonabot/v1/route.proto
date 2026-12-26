@@ -7,6 +7,7 @@ import "alonabot/v1/control.proto";
 import "alonabot/v1/adapter.proto";
 import "alonabot/v1/envelope.proto";
 import "alonabot/v1/message.proto";
+import "alonabot/v1/permission.proto";
 import "alonabot/v1/tool.proto";
 
 option go_package = "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1";
@@ -275,38 +276,6 @@ message HookSpec {
   HookPhase phase = 1;
   // PreEvent 恰好指定一种事件；出站 Hook 留空。
   repeated string event_type_filter = 2;
-}
-
-// Permission 保留条件组合的顺序和分组。
-message Permission {
-  oneof node {
-    bool anyone = 1;
-    string user = 2;
-    CallerPermission caller = 3;
-    RequestPermission request = 4;
-    PermissionGroup all = 5;
-    PermissionGroup any = 6;
-  }
-}
-
-// PermissionGroup 至少包含一个条件。
-message PermissionGroup { repeated Permission children = 1; }
-
-// CallerPermission 由 Core 按直接调用者身份判断。
-message CallerPermission {
-  oneof match {
-    bool self = 1;
-    bool any = 2;
-    string id = 3;
-  }
-}
-
-// RequestPermission 的 CHECK 交给提供方执行。
-enum RequestPermission {
-  REQUEST_PERMISSION_UNSPECIFIED = 0;
-  REQUEST_PERMISSION_OWN_PAGE = 1;
-  REQUEST_PERMISSION_WEB_UI = 2;
-  REQUEST_PERMISSION_CHECK = 3;
 }
 
 // ServiceSpec 描述服务路由的专属描述；请求/响应 Schema 使用公共字段 input_*/output_*。

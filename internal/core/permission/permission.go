@@ -12,6 +12,13 @@ import (
 // AgentAlias 表示当前安装的 Agent 组件。
 const AgentAlias = "@agent"
 
+const (
+	// userPermission 表示 Core 已核实身份的用户。
+	userPermission = "user"
+	// adminPermission 表示 Core 管理员。
+	adminPermission = "admin"
+)
+
 // Result 只有 HTTP 回调需要提供方继续判断。
 type Result int
 
@@ -95,6 +102,17 @@ func (in Input) Evaluate(ctx context.Context, p *pb.Permission) (Result, error) 
 func User(p *pb.Permission, granted []string) bool {
 	v, _ := (Input{Granted: granted}).Evaluate(context.Background(), p)
 	return v == Allowed
+}
+
+// CoreGranted 保留 Core 自行计算、不依赖会话的权限名称，去掉平台给出的权限。
+func CoreGranted(granted []string) []string {
+	var kept []string
+	for _, name := range granted {
+		if name == userPermission || name == adminPermission {
+			kept = append(kept, name)
+		}
+	}
+	return kept
 }
 
 // Override 将显式覆盖列表转换为任一条件，空列表允许任何人。

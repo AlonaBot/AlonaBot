@@ -1,6 +1,6 @@
-// Package packages lists installed components and installs packages from GitHub.
+// Package packages lists, installs and updates components from GitHub.
 //
-// [List] and [Install] require the context of an active handler whose parent
+// [List], [Install] and [Update] require the context of an active handler whose parent
 // event actor is a Core administrator.
 //
 // See [Manage components as an administrator].
@@ -60,6 +60,29 @@ func Install(ctx context.Context, source string) (Info, []string, error) {
 		return Info{}, nil, errcode.FailedPrecondition.New("package install requires an active handler context")
 	}
 	result, err := registry.Proto[*pb.PackageInstallRequest, *pb.PackageInstallResponse](wire.ServicePackageInstall).Call(ctx, &pb.PackageInstallRequest{Source: source})
+	return fromProto(result.GetPackage()), result.GetAffected(), err
+}
+
+// Update updates an installed component to the latest GitHub release and returns its record.
+//
+//	updated, affected, err := packages.Update(ctx, "alonabot-plugin-example")
+//
+// If the component is already up to date, Update leaves it running and returns
+// its current record. Compare Version with the record from [List] to detect a
+// change. Update returns [errcode.FailedPrecondition] if the latest release is
+// older than the installed version, if the component is part of the current
+// call chain, or if another management operation is in progress. The same code
+// with affected component IDs means that the new version would break those
+// components. A record returned with an error shows the version now installed.
+//
+// Core waits for the component to finish its current events before it restarts
+// the component. A missing active invocation returns
+// [errcode.FailedPrecondition], and a non-admin actor is denied.
+func Update(ctx context.Context, id string) (Info, []string, error) {
+	if _, active := registry.Parent(ctx); !active {
+		return Info{}, nil, errcode.FailedPrecondition.New("package update requires an active handler context")
+	}
+	result, err := registry.Proto[*pb.PackageUpdateRequest, *pb.PackageUpdateResponse](wire.ServicePackageUpdate).Call(ctx, &pb.PackageUpdateRequest{Id: id})
 	return fromProto(result.GetPackage()), result.GetAffected(), err
 }
 

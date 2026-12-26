@@ -184,7 +184,7 @@ func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. 由冻结的 Adapter 声明生成目录，动作副作用不影响默认策略。
+	// 1. 由冻结的 Adapter 声明生成目录，会改动内容的动作默认禁用。
 	token, err := adminauth.InitToken(ctx, store.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 		t.Fatalf("policies=%+v error=%v", rows, err)
 	}
 	row := rows[0]
-	if row.PluginID != owner || row.Service != key || row.Effect != pb.ToolEffect_TOOL_EFFECT_DESTRUCTIVE || row.Default != pb.ToolPolicy_TOOL_POLICY_ALLOW || !reflect.DeepEqual(row.Identities, []string{"operation"}) {
+	if row.PluginID != owner || row.Service != key || row.Effect != pb.ToolEffect_TOOL_EFFECT_DESTRUCTIVE || row.Default != pb.ToolPolicy_TOOL_POLICY_DENY || !reflect.DeepEqual(row.Identities, []string{"operation"}) {
 		t.Fatalf("unexpected action policy: %+v", row)
 	}
 

@@ -1430,9 +1430,12 @@ type ActionDeclaration struct {
 	ResultSchemaJson string                 `protobuf:"bytes,5,opt,name=result_schema_json,json=resultSchemaJson,proto3" json:"result_schema_json,omitempty"`
 	Description      string                 `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
 	ExampleJson      string                 `protobuf:"bytes,7,opt,name=example_json,json=exampleJson,proto3" json:"example_json,omitempty"`
-	Effect           ToolEffect             `protobuf:"varint,8,opt,name=effect,proto3,enum=alonabot.v1.ToolEffect" json:"effect,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Agent 执行该动作没有策略覆盖时，READ_ONLY 默认允许，其余类别默认拒绝。
+	Effect ToolEffect `protobuf:"varint,8,opt,name=effect,proto3,enum=alonabot.v1.ToolEffect" json:"effect,omitempty"`
+	// 触发 Agent 执行该动作的用户须满足的条件，只含用户权限；缺省时不限制。
+	Permission    *Permission `protobuf:"bytes,9,opt,name=permission,proto3" json:"permission,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ActionDeclaration) Reset() {
@@ -1519,6 +1522,13 @@ func (x *ActionDeclaration) GetEffect() ToolEffect {
 		return x.Effect
 	}
 	return ToolEffect_TOOL_EFFECT_UNSPECIFIED
+}
+
+func (x *ActionDeclaration) GetPermission() *Permission {
+	if x != nil {
+		return x.Permission
+	}
+	return nil
 }
 
 // AdapterDiscoverRequest 查询一个会话或一个账号；无显式目标时跟随父调用。
@@ -2853,7 +2863,7 @@ var File_alonabot_v1_adapter_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"\n" +
-	"\x19alonabot/v1/adapter.proto\x12\valonabot.v1\x1a\x1aalonabot/v1/identity.proto\x1a\x19alonabot/v1/message.proto\x1a\x18alonabot/v1/errors.proto\x1a\x16alonabot/v1/tool.proto\"\x82\x04\n" +
+	"\x19alonabot/v1/adapter.proto\x12\valonabot.v1\x1a\x1aalonabot/v1/identity.proto\x1a\x19alonabot/v1/message.proto\x1a\x18alonabot/v1/errors.proto\x1a\x1calonabot/v1/permission.proto\x1a\x16alonabot/v1/tool.proto\"\x82\x04\n" +
 	"\x11AdapterDescriptor\x12\x1d\n" +
 	"\n" +
 	"adapter_id\x18\x01 \x01(\tR\tadapterId\x12;\n" +
@@ -2961,7 +2971,7 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"instanceId\x12+\n" +
 	"\x06target\x18\x02 \x01(\v2\x13.alonabot.v1.TargetR\x06target\x120\n" +
 	"\x14platform_message_ids\x18\x03 \x03(\tR\x12platformMessageIds\x12/\n" +
-	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\"\xc3\x02\n" +
+	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\"\xfc\x02\n" +
 	"\x11ActionDeclaration\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\rR\aversion\x12.\n" +
@@ -2970,7 +2980,10 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"\x12result_schema_json\x18\x05 \x01(\tR\x10resultSchemaJson\x12 \n" +
 	"\vdescription\x18\x06 \x01(\tR\vdescription\x12!\n" +
 	"\fexample_json\x18\a \x01(\tR\vexampleJson\x12/\n" +
-	"\x06effect\x18\b \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\"m\n" +
+	"\x06effect\x18\b \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\x127\n" +
+	"\n" +
+	"permission\x18\t \x01(\v2\x17.alonabot.v1.PermissionR\n" +
+	"permission\"m\n" +
 	"\x16AdapterDiscoverRequest\x12#\n" +
 	"\x02to\x18\x01 \x01(\v2\x13.alonabot.v1.TargetR\x02to\x12.\n" +
 	"\x13adapter_instance_id\x18\x02 \x01(\tR\x11adapterInstanceId\"\xfb\x01\n" +
@@ -3159,10 +3172,11 @@ var file_alonabot_v1_adapter_proto_goTypes = []any{
 	(*MessageChain)(nil),                 // 50: alonabot.v1.MessageChain
 	(*Event)(nil),                        // 51: alonabot.v1.Event
 	(ToolEffect)(0),                      // 52: alonabot.v1.ToolEffect
-	(SupportStatus)(0),                   // 53: alonabot.v1.SupportStatus
-	(ToolPolicy)(0),                      // 54: alonabot.v1.ToolPolicy
-	(*MessageDescription)(nil),           // 55: alonabot.v1.MessageDescription
-	(*ForwardSegment)(nil),               // 56: alonabot.v1.ForwardSegment
+	(*Permission)(nil),                   // 53: alonabot.v1.Permission
+	(SupportStatus)(0),                   // 54: alonabot.v1.SupportStatus
+	(ToolPolicy)(0),                      // 55: alonabot.v1.ToolPolicy
+	(*MessageDescription)(nil),           // 56: alonabot.v1.MessageDescription
+	(*ForwardSegment)(nil),               // 57: alonabot.v1.ForwardSegment
 }
 var file_alonabot_v1_adapter_proto_depIdxs = []int32{
 	45, // 0: alonabot.v1.AdapterDescriptor.capabilities:type_name -> alonabot.v1.Capability
@@ -3186,36 +3200,37 @@ var file_alonabot_v1_adapter_proto_depIdxs = []int32{
 	49, // 18: alonabot.v1.AdapterDeleteRequest.target:type_name -> alonabot.v1.Target
 	2,  // 19: alonabot.v1.ActionDeclaration.scope:type_name -> alonabot.v1.ActionScope
 	52, // 20: alonabot.v1.ActionDeclaration.effect:type_name -> alonabot.v1.ToolEffect
-	49, // 21: alonabot.v1.AdapterDiscoverRequest.to:type_name -> alonabot.v1.Target
-	22, // 22: alonabot.v1.DiscoveredAction.declaration:type_name -> alonabot.v1.ActionDeclaration
-	53, // 23: alonabot.v1.DiscoveredAction.support:type_name -> alonabot.v1.SupportStatus
-	53, // 24: alonabot.v1.DiscoveredAction.availability:type_name -> alonabot.v1.SupportStatus
-	54, // 25: alonabot.v1.DiscoveredAction.policy:type_name -> alonabot.v1.ToolPolicy
-	49, // 26: alonabot.v1.AdapterDiscoverResponse.target:type_name -> alonabot.v1.Target
-	24, // 27: alonabot.v1.AdapterDiscoverResponse.actions:type_name -> alonabot.v1.DiscoveredAction
-	55, // 28: alonabot.v1.AdapterDiscoverResponse.messages:type_name -> alonabot.v1.MessageDescription
-	6,  // 29: alonabot.v1.AdapterDiscoverResponse.events:type_name -> alonabot.v1.EventDeclaration
-	5,  // 30: alonabot.v1.AdapterDiscoverResponse.permissions:type_name -> alonabot.v1.PermissionDeclaration
-	4,  // 31: alonabot.v1.AdapterDiscoverResponse.extensions:type_name -> alonabot.v1.ExtensionDeclaration
-	49, // 32: alonabot.v1.ActionRequest.to:type_name -> alonabot.v1.Target
-	49, // 33: alonabot.v1.AdapterActionRequest.target:type_name -> alonabot.v1.Target
-	44, // 34: alonabot.v1.CommandMenuItem.descriptions:type_name -> alonabot.v1.CommandMenuItem.DescriptionsEntry
-	31, // 35: alonabot.v1.AdapterCommandsSyncRequest.commands:type_name -> alonabot.v1.CommandMenuItem
-	35, // 36: alonabot.v1.CommandMenu.scope:type_name -> alonabot.v1.CommandMenuScope
-	36, // 37: alonabot.v1.CommandMenu.commands:type_name -> alonabot.v1.CommandMenuEntry
-	37, // 38: alonabot.v1.CommandMenuRequest.menu:type_name -> alonabot.v1.CommandMenu
-	35, // 39: alonabot.v1.CommandMenuPosition.scope:type_name -> alonabot.v1.CommandMenuScope
-	36, // 40: alonabot.v1.CommandMenuResponse.commands:type_name -> alonabot.v1.CommandMenuEntry
-	34, // 41: alonabot.v1.CommandMenuResponse.config:type_name -> alonabot.v1.CommandMenuConfig
-	39, // 42: alonabot.v1.CommandMenuResponse.positions:type_name -> alonabot.v1.CommandMenuPosition
-	49, // 43: alonabot.v1.AdapterReadNodesRequest.target:type_name -> alonabot.v1.Target
-	56, // 44: alonabot.v1.AdapterReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
-	22, // 45: alonabot.v1.AdapterOperationsResponse.operations:type_name -> alonabot.v1.ActionDeclaration
-	46, // [46:46] is the sub-list for method output_type
-	46, // [46:46] is the sub-list for method input_type
-	46, // [46:46] is the sub-list for extension type_name
-	46, // [46:46] is the sub-list for extension extendee
-	0,  // [0:46] is the sub-list for field type_name
+	53, // 21: alonabot.v1.ActionDeclaration.permission:type_name -> alonabot.v1.Permission
+	49, // 22: alonabot.v1.AdapterDiscoverRequest.to:type_name -> alonabot.v1.Target
+	22, // 23: alonabot.v1.DiscoveredAction.declaration:type_name -> alonabot.v1.ActionDeclaration
+	54, // 24: alonabot.v1.DiscoveredAction.support:type_name -> alonabot.v1.SupportStatus
+	54, // 25: alonabot.v1.DiscoveredAction.availability:type_name -> alonabot.v1.SupportStatus
+	55, // 26: alonabot.v1.DiscoveredAction.policy:type_name -> alonabot.v1.ToolPolicy
+	49, // 27: alonabot.v1.AdapterDiscoverResponse.target:type_name -> alonabot.v1.Target
+	24, // 28: alonabot.v1.AdapterDiscoverResponse.actions:type_name -> alonabot.v1.DiscoveredAction
+	56, // 29: alonabot.v1.AdapterDiscoverResponse.messages:type_name -> alonabot.v1.MessageDescription
+	6,  // 30: alonabot.v1.AdapterDiscoverResponse.events:type_name -> alonabot.v1.EventDeclaration
+	5,  // 31: alonabot.v1.AdapterDiscoverResponse.permissions:type_name -> alonabot.v1.PermissionDeclaration
+	4,  // 32: alonabot.v1.AdapterDiscoverResponse.extensions:type_name -> alonabot.v1.ExtensionDeclaration
+	49, // 33: alonabot.v1.ActionRequest.to:type_name -> alonabot.v1.Target
+	49, // 34: alonabot.v1.AdapterActionRequest.target:type_name -> alonabot.v1.Target
+	44, // 35: alonabot.v1.CommandMenuItem.descriptions:type_name -> alonabot.v1.CommandMenuItem.DescriptionsEntry
+	31, // 36: alonabot.v1.AdapterCommandsSyncRequest.commands:type_name -> alonabot.v1.CommandMenuItem
+	35, // 37: alonabot.v1.CommandMenu.scope:type_name -> alonabot.v1.CommandMenuScope
+	36, // 38: alonabot.v1.CommandMenu.commands:type_name -> alonabot.v1.CommandMenuEntry
+	37, // 39: alonabot.v1.CommandMenuRequest.menu:type_name -> alonabot.v1.CommandMenu
+	35, // 40: alonabot.v1.CommandMenuPosition.scope:type_name -> alonabot.v1.CommandMenuScope
+	36, // 41: alonabot.v1.CommandMenuResponse.commands:type_name -> alonabot.v1.CommandMenuEntry
+	34, // 42: alonabot.v1.CommandMenuResponse.config:type_name -> alonabot.v1.CommandMenuConfig
+	39, // 43: alonabot.v1.CommandMenuResponse.positions:type_name -> alonabot.v1.CommandMenuPosition
+	49, // 44: alonabot.v1.AdapterReadNodesRequest.target:type_name -> alonabot.v1.Target
+	57, // 45: alonabot.v1.AdapterReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
+	22, // 46: alonabot.v1.AdapterOperationsResponse.operations:type_name -> alonabot.v1.ActionDeclaration
+	47, // [47:47] is the sub-list for method output_type
+	47, // [47:47] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_adapter_proto_init() }
@@ -3226,6 +3241,7 @@ func file_alonabot_v1_adapter_proto_init() {
 	file_alonabot_v1_identity_proto_init()
 	file_alonabot_v1_message_proto_init()
 	file_alonabot_v1_errors_proto_init()
+	file_alonabot_v1_permission_proto_init()
 	file_alonabot_v1_tool_proto_init()
 	file_alonabot_v1_adapter_proto_msgTypes[5].OneofWrappers = []any{}
 	file_alonabot_v1_adapter_proto_msgTypes[9].OneofWrappers = []any{}

@@ -129,6 +129,12 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		if _, known := pb.ToolEffect_name[int32(action.GetEffect())]; !known {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter action %q effect", key.name)
 		}
+		if permission := action.GetPermission(); permission != nil {
+			// 动作权限只接受用户条件；未识别的条件须拒绝，不能当作不限制。
+			if valid, _ := permissionNode(permission, false, false); !valid || unknownFields(permission.ProtoReflect()) {
+				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter action %q permission", key.name)
+			}
+		}
 		for _, entry := range []struct{ name, raw string }{{"params", action.GetParamsSchemaJson()}, {"result", action.GetResultSchemaJson()}} {
 			if err := DefinitionSchema(entry.raw); err != nil {
 				return fmt.Errorf("adapter action %q %s schema: %w", key.name, entry.name, err)

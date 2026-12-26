@@ -10,6 +10,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
+	"github.com/AlonaBot/AlonaBot/internal/core/permission"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -101,12 +102,12 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 	if safe != nil || list[v1] != pb.ToolPolicy_TOOL_POLICY_CONFIRM || list[v2] != pb.ToolPolicy_TOOL_POLICY_CONFIRM {
 		t.Fatalf("cross-target policies=%+v error=%v", list, safe)
 	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, source, action, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, source, v1, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("global deny error=%v", safe)
 	}
 
 	// 2. 再测试两条不能执行的路线：没有用户可确认，以及等待时管理员收回权限。
-	if safe := catalog.AuthorizeAdapterAction(ctx, caller, &wire.Inbound{}, target, action, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, caller, &wire.Inbound{}, target, v1, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("unattended action was not rejected: %v", safe)
 	}
 	catalog.confirmAction = func(_ context.Context, _ router.Caller, gotParent *router.Invocation, name, detail string, arguments bool) (bool, *pb.ErrorInfo) {
@@ -116,12 +117,12 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 		override("deny")
 		return true, nil
 	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, target, action, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, target, v1, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("revoked action after confirmation was not denied: %v", safe)
 	}
 
 	// 3. 最后用普通插件重复调用，确认 Agent 的策略没有扩展到普通插件。
-	if safe := catalog.AuthorizeAdapterAction(ctx, router.NewCaller("plugin", "mock"), in, target, action, "{}"); safe != nil {
+	if safe := catalog.AuthorizeAdapterAction(ctx, router.NewCaller("plugin", "mock"), in, target, v1, "{}"); safe != nil {
 		t.Fatalf("agent policy leaked into plugin action: %v", safe)
 	}
 }
@@ -185,7 +186,7 @@ func TestToolUserPermissionRestrictions(t *testing.T) {
 	if err := catalog.SetPolicy(ctx,
 		policy.Tool{PluginID: pluginID, Service: "echo", Permissions: []string{"onebot11.group_owner"}},
 		policy.Tool{PluginID: agentID, Service: "mcp/fs/write", Permissions: []string{"admin"}},
-		policy.Tool{PluginID: adapter, Service: operation, Permissions: []string{"admin", "onebot11.group_owner"}},
+		policy.Tool{PluginID: adapter, Service: operation, Policy: pb.ToolPolicy_TOOL_POLICY_ALLOW, Permissions: []string{"admin", "onebot11.group_owner"}},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -281,8 +282,8 @@ func TestToolUserPermissionRestrictions(t *testing.T) {
 
 	// 3. 平台动作：普通用户与无 Actor 后台调用被发现与执行拒绝；群主或管理员放行。
 	decl := &pb.ActionDeclaration{Name: action, Version: 1, Effect: pb.ToolEffect_TOOL_EFFECT_DESTRUCTIVE}
-	inUser := &wire.Inbound{ParentCallID: 1, ParentAttach: &router.Invocation{PluginID: agentID, ProfileID: profile.Default, DefaultTarget: source, Event: &pb.Event{Actor: &pb.Actor{ExternalUserId: "u1", Permissions: []string{"user"}}}}}
-	inOwner := &wire.Inbound{ParentCallID: 1, ParentAttach: &router.Invocation{PluginID: agentID, ProfileID: profile.Default, DefaultTarget: source, Event: &pb.Event{Actor: &pb.Actor{ExternalUserId: "u2", Permissions: []string{"onebot11.group_owner"}}}}}
+	inUser := &wire.Inbound{ParentCallID: 1, ParentAttach: &router.Invocation{PluginID: agentID, ProfileID: profile.Default, DefaultTarget: source, Event: &pb.Event{Target: source, Actor: &pb.Actor{ExternalUserId: "u1", Permissions: []string{"user"}}}}}
+	inOwner := &wire.Inbound{ParentCallID: 1, ParentAttach: &router.Invocation{PluginID: agentID, ProfileID: profile.Default, DefaultTarget: source, Event: &pb.Event{Target: source, Actor: &pb.Actor{ExternalUserId: "u2", Permissions: []string{"onebot11.group_owner"}}}}}
 	if list, safe := catalog.AdapterActionPolicies(ctx, agentCaller, inUser, source, []*pb.ActionDeclaration{decl}); safe != nil || list[decl] != pb.ToolPolicy_TOOL_POLICY_DENY {
 		t.Fatalf("plain user action discovery = %v err=%v", list, safe)
 	}
@@ -292,13 +293,84 @@ func TestToolUserPermissionRestrictions(t *testing.T) {
 	if list, safe := catalog.AdapterActionPolicies(ctx, agentCaller, inOwner, source, []*pb.ActionDeclaration{decl}); safe != nil || list[decl] != pb.ToolPolicy_TOOL_POLICY_ALLOW {
 		t.Fatalf("owner action discovery = %v err=%v", list, safe)
 	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, agentCaller, inUser, source, action, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, agentCaller, inUser, source, decl, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("plain user action execute not denied: %v", safe)
 	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, agentCaller, &wire.Inbound{}, source, action, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, agentCaller, &wire.Inbound{}, source, decl, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("background action execute not denied: %v", safe)
 	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, agentCaller, inOwner, source, action, "{}"); safe != nil {
+	if safe := catalog.AuthorizeAdapterAction(ctx, agentCaller, inOwner, source, decl, "{}"); safe != nil {
 		t.Fatalf("owner action execute failed: %v", safe)
 	}
+}
+
+// TestDeclaredActionPermissions 验证平台动作的默认策略与声明权限在发现和执行两端一致，
+// 且来源会话的群管理员身份不能用于其他会话或账号动作。
+func TestDeclaredActionPermissions(t *testing.T) {
+	ctx := t.Context()
+	store, err := state.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	const (
+		agentID = "alonabot-agent-fixture"
+		adapter = "alonabot-adapter-loop"
+		action  = "loop.mute"
+	)
+	if err := store.Component.AddInstall(ctx, component.Install{PluginID: adapter, Role: component.RoleAdapter, AdapterID: "loop", BuildDigest: []byte{}}); err != nil {
+		t.Fatal(err)
+	}
+	routes := router.New(router.Options{})
+	agent := router.NewCaller(agentID, "fixtures")
+	routes.Attach(activeAgentFixture{id: agentID}, agent)
+	catalog := New(store, routes, profile.Reader{Store: store}, func(context.Context) (string, error) { return agentID, nil })
+
+	source := &pb.Target{AdapterId: "loop", AdapterInstanceId: "test", ChatId: "group:source"}
+	other := &pb.Target{AdapterId: "loop", AdapterInstanceId: "test", ChatId: "group:other"}
+	account := &pb.Target{AdapterId: "loop", AdapterInstanceId: "test"}
+	from := func(permissions ...string) *wire.Inbound {
+		return &wire.Inbound{ParentCallID: 1, ParentAttach: &router.Invocation{PluginID: agentID, ProfileID: profile.Default, DefaultTarget: source,
+			Event: &pb.Event{Target: source, Actor: &pb.Actor{ExternalUserId: "u1", Permissions: permissions}}}}
+	}
+	check := func(name string, caller router.Caller, in *wire.Inbound, target *pb.Target, declaration *pb.ActionDeclaration, allowed bool) {
+		t.Helper()
+		if caller == agent {
+			policies, safe := catalog.AdapterActionPolicies(ctx, caller, in, target, []*pb.ActionDeclaration{declaration})
+			if got := policies[declaration] == pb.ToolPolicy_TOOL_POLICY_ALLOW; safe != nil || got != allowed {
+				t.Errorf("%s: discovery allowed=%v want=%v error=%v", name, got, allowed, safe)
+			}
+		}
+		if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, target, declaration, "{}"); (safe == nil) != allowed {
+			t.Errorf("%s: execution error=%v want allowed=%v", name, safe, allowed)
+		}
+	}
+
+	// 1. 没有覆盖时只有只读动作可用；普通插件不受影响。
+	for effect, allowed := range map[pb.ToolEffect]bool{
+		pb.ToolEffect_TOOL_EFFECT_UNSPECIFIED: false,
+		pb.ToolEffect_TOOL_EFFECT_READ_ONLY:   true,
+		pb.ToolEffect_TOOL_EFFECT_WRITE:       false,
+		pb.ToolEffect_TOOL_EFFECT_DESTRUCTIVE: false,
+	} {
+		declaration := &pb.ActionDeclaration{Name: action, Version: 1, Effect: effect}
+		check(effect.String(), agent, from("admin", "user"), source, declaration, allowed)
+		check("plugin "+effect.String(), router.NewCaller("plugin", "mock"), from("user"), source, declaration, true)
+	}
+
+	// 2. 启用后仍须满足声明的权限。
+	if err := catalog.SetPolicy(ctx, policy.Tool{PluginID: adapter, Service: adapterops.ActionOperation(action), Policy: pb.ToolPolicy_TOOL_POLICY_ALLOW}); err != nil {
+		t.Fatal(err)
+	}
+	mute := &pb.ActionDeclaration{Name: action, Version: 1, Effect: pb.ToolEffect_TOOL_EFFECT_WRITE, Permission: permission.Override([]string{"chat_admin", "admin"})}
+	check("member", agent, from("user"), source, mute, false)
+	check("background", agent, &wire.Inbound{}, source, mute, false)
+	check("chat admin", agent, from("chat_admin", "user"), source, mute, true)
+	check("chat admin in another chat", agent, from("chat_admin", "user"), other, mute, false)
+	check("chat admin on the account", agent, from("chat_admin", "user"), account, mute, false)
+	check("core admin in another chat", agent, from("admin", "user"), other, mute, true)
 }

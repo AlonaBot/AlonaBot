@@ -9,6 +9,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/platform"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/AlonaBot/sdk/tool"
 )
 
@@ -141,23 +142,69 @@ func (d ChatDefinition[P, R]) Example(p P) ChatDefinition[P, R] { d.snapshotExam
 // Use representative values without real account data or credentials.
 func (d AccountDefinition[P, R]) Example(p P) AccountDefinition[P, R] { d.snapshotExample(p); return d }
 
-// Effect describes the operation to clients without granting access.
+// Effect describes the operation and selects its default Agent policy.
 //
 //	def = def.Effect(action.ReadOnly)
 //
-// It does not replace the Agent policy or the platform's own checks.
+// The Agent can use a [ReadOnly] action unless an administrator disables it.
+// Other actions, including those without an effect, stay disabled for the
+// Agent until an administrator enables them. Calls from plugins are unaffected.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (d ChatDefinition[P, R]) Effect(effect tool.Effect) ChatDefinition[P, R] {
 	d.effect = pb.ToolEffect(effect)
 	return d
 }
 
-// Effect describes the operation to clients without granting access.
+// Permission limits which users can have the Agent run this action.
+//
+//	def = def.Permission(permission.ChatAdmin.Or(permission.Admin))
+//
+// The default is [permission.Anyone]. Platform permissions such as
+// [permission.ChatAdmin] count only for the conversation in which the user
+// sent the message. An administrator can add restrictions but cannot remove
+// this one. Calls from plugins are unaffected.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
+func (d ChatDefinition[P, R]) Permission(required permission.Permission) ChatDefinition[P, R] {
+	d.permission = required
+	return d
+}
+
+// Effect describes the operation and selects its default Agent policy.
 //
 //	def = def.Effect(action.ReadOnly)
 //
-// It does not replace the Agent policy or the platform's own checks.
+// The Agent can use a [ReadOnly] action unless an administrator disables it.
+// Other actions, including those without an effect, stay disabled for the
+// Agent until an administrator enables them. Calls from plugins are unaffected.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (d AccountDefinition[P, R]) Effect(effect tool.Effect) AccountDefinition[P, R] {
 	d.effect = pb.ToolEffect(effect)
+	return d
+}
+
+// Permission limits which users can have the Agent run this action.
+//
+//	def = def.Permission(permission.Admin)
+//
+// The default is [permission.Anyone]. Platform permissions such as
+// [permission.ChatAdmin] count only for the conversation in which the user
+// sent the message. An administrator can add restrictions but cannot remove
+// this one. Calls from plugins are unaffected.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
+func (d AccountDefinition[P, R]) Permission(required permission.Permission) AccountDefinition[P, R] {
+	d.permission = required
 	return d
 }
 

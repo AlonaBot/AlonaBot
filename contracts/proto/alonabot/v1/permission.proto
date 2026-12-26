@@ -1,0 +1,38 @@
+// 路由与平台动作共用的权限条件树。
+syntax = "proto3";
+
+package alonabot.v1;
+
+option go_package = "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1";
+
+// Permission 保留条件组合的顺序和分组。
+message Permission {
+  oneof node {
+    bool anyone = 1;
+    string user = 2;
+    CallerPermission caller = 3;
+    RequestPermission request = 4;
+    PermissionGroup all = 5;
+    PermissionGroup any = 6;
+  }
+}
+
+// PermissionGroup 至少包含一个条件。
+message PermissionGroup { repeated Permission children = 1; }
+
+// CallerPermission 由 Core 按直接调用者身份判断。
+message CallerPermission {
+  oneof match {
+    bool self = 1;
+    bool any = 2;
+    string id = 3;
+  }
+}
+
+// RequestPermission 的 CHECK 交给提供方执行。
+enum RequestPermission {
+  REQUEST_PERMISSION_UNSPECIFIED = 0;
+  REQUEST_PERMISSION_OWN_PAGE = 1;
+  REQUEST_PERMISSION_WEB_UI = 2;
+  REQUEST_PERMISSION_CHECK = 3;
+}

@@ -9,14 +9,16 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
 
-// RegisterPackages 将管理员包查询与安装服务接入固定服务分流器。
+// RegisterPackages 将管理员包查询、安装与更新服务接入固定服务分流器。
 func (s *Service) RegisterPackages(mux *router.Mux) {
 	mux.Handle(wire.ServicePackageList, s.callPackage)
 	mux.Handle(wire.ServicePackageInstall, s.callPackage)
+	mux.Handle(wire.ServicePackageUpdate, s.callPackage)
 }
 
 // callPackage 使用父调用中可信的 Core Admin 身份执行固定程序包服务。
@@ -39,6 +41,8 @@ func (s *Service) callPackage(ctx context.Context, _ router.Caller, in *wire.Inb
 		request = &pb.PackageListRequest{}
 	case wire.ServicePackageInstall:
 		request = &pb.PackageInstallRequest{}
+	case wire.ServicePackageUpdate:
+		request = &pb.PackageUpdateRequest{}
 	}
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != 1 {
 		return packageFailure(invalid("invalid package service payload metadata"))
@@ -47,7 +51,7 @@ func (s *Service) callPackage(ctx context.Context, _ router.Caller, in *wire.Inb
 		return packageFailure(invalid("decode package service request: " + err.Error()))
 	}
 
-	// 2. 查询保留安装记录与 manifest 原值；安装复用管理流程及其完整错误。
+	// 2. 查询保留安装记录与 manifest 原值；安装与更新复用管理流程及其完整错误。
 	switch request := request.(type) {
 	case *pb.PackageListRequest:
 		installs, err := s.opt.Store.Component.Installs(ctx)
@@ -63,17 +67,12 @@ func (s *Service) callPackage(ctx context.Context, _ router.Caller, in *wire.Inb
 			if !mutex.TryLock() {
 				return packageFailure(precondition("component management is in progress: " + in.PluginID))
 			}
-			m, err := s.manifest(ctx, in.PluginID)
-			if err != nil {
-				mutex.Unlock()
-				return packageFailure(err)
-			}
-			enabled, err := s.opt.Store.Component.Enabled(ctx, in.PluginID)
+			info, err := s.packageInfo(ctx, in)
 			mutex.Unlock()
 			if err != nil {
 				return packageFailure(err)
 			}
-			result.Packages = append(result.Packages, &pb.PackageInfo{Id: in.PluginID, Name: m.Name, Version: in.Version, Role: string(in.Role), Enabled: enabled, Source: in.Source})
+			result.Packages = append(result.Packages, info)
 		}
 		slices.SortFunc(result.Packages, func(a, b *pb.PackageInfo) int { return strings.Compare(a.GetId(), b.GetId()) })
 		return packageResponse(result)
@@ -95,8 +94,54 @@ func (s *Service) callPackage(ctx context.Context, _ router.Caller, in *wire.Inb
 			response.Err = packageFailure(err).Err
 		}
 		return response
+	case *pb.PackageUpdateRequest:
+		return s.updatePackage(ctx, parent, request.GetId())
 	}
 	panic("unregistered package service")
+}
+
+// updatePackage 将 id 更新到来源的最新发布，并返回更新后的安装记录；已是最新版本时不重启组件。
+// 更新须先等目标处理完已接纳的事件，因此拒绝更新当前调用链中的组件，否则两边会互相等待。
+func (s *Service) updatePackage(ctx context.Context, parent *router.Invocation, id string) wire.Response {
+	if id == parent.PluginID || slices.Contains(parent.Chain, id) {
+		return packageFailure(precondition("component is handling this call and cannot be updated from it: " + id))
+	}
+	_, updateErr := s.Update(ctx, id, InstallRequest{invocation: true}, false)
+	if errors.Is(updateErr, errUpToDate) {
+		updateErr = nil
+	}
+
+	// 更新提交后仍可能启动失败，此时安装记录与错误一并返回。
+	result := &pb.PackageUpdateResponse{}
+	var confirmation *ErrNeedsConfirm
+	if errors.As(updateErr, &confirmation) {
+		result.Affected = confirmation.Affected
+	}
+	in, err := s.installed(ctx, id)
+	if err == nil {
+		result.Package, err = s.packageInfo(ctx, in)
+	}
+	response := packageResponse(result)
+	if updateErr != nil {
+		err = updateErr
+	}
+	if err != nil {
+		response.Err = packageFailure(failure(err)).Err
+	}
+	return response
+}
+
+// packageInfo 合并安装记录、manifest 名称与启用状态。
+func (s *Service) packageInfo(ctx context.Context, in component.Install) (*pb.PackageInfo, error) {
+	m, err := s.manifest(ctx, in.PluginID)
+	if err != nil {
+		return nil, err
+	}
+	enabled, err := s.opt.Store.Component.Enabled(ctx, in.PluginID)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.PackageInfo{Id: in.PluginID, Name: m.Name, Version: in.Version, Role: string(in.Role), Enabled: enabled, Source: in.Source}, nil
 }
 
 // packageFailure 将确认要求和类型化管理错误转换为程序包服务的安全错误。

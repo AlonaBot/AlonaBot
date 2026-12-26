@@ -877,7 +877,7 @@ func TestActionFieldNumbers(t *testing.T) {
 		names   []protoreflect.Name
 		kinds   []protoreflect.Kind
 	}{
-		{&pb.ActionDeclaration{}, []protoreflect.Name{"name", "version", "scope", "params_schema_json", "result_schema_json", "description", "example_json", "effect"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind}},
+		{&pb.ActionDeclaration{}, []protoreflect.Name{"name", "version", "scope", "params_schema_json", "result_schema_json", "description", "example_json", "effect", "permission"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.MessageKind}},
 		{&pb.ActionRequest{}, []protoreflect.Name{"to", "adapter_instance_id", "name", "version", "params_json", "use_default_target", "resolve_scope", "registry_epoch", "expected_account"}, []protoreflect.Kind{protoreflect.MessageKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.BoolKind, protoreflect.Uint64Kind, protoreflect.StringKind}},
 		{&pb.AdapterActionRequest{}, []protoreflect.Name{"instance_id", "target", "name", "version", "params_json", "instance_generation"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.StringKind, protoreflect.Uint64Kind}},
 		{&pb.ActionResponse{}, []protoreflect.Name{"result_json"}, []protoreflect.Kind{protoreflect.StringKind}},
@@ -892,8 +892,8 @@ func TestActionFieldNumbers(t *testing.T) {
 			if f == nil || f.Name() != name || f.Kind() != tc.kinds[i] || f.IsList() || f.HasPresence() != (tc.kinds[i] == protoreflect.MessageKind) || f.ContainingOneof() != nil {
 				t.Errorf("%s field %d should be singular %s %s, got %v", descriptor.Name(), i+1, tc.kinds[i], name, f)
 			}
-			if f != nil && f.Kind() == protoreflect.MessageKind && f.Message().FullName() != "alonabot.v1.Target" {
-				t.Errorf("%s.%s target type = %v", descriptor.Name(), name, f.Message().FullName())
+			if f != nil && f.Kind() == protoreflect.MessageKind && f.Message().FullName() != map[protoreflect.Name]protoreflect.FullName{"to": "alonabot.v1.Target", "target": "alonabot.v1.Target", "permission": "alonabot.v1.Permission"}[name] {
+				t.Errorf("%s.%s message type = %v", descriptor.Name(), name, f.Message().FullName())
 			}
 			if f != nil && f.Kind() == protoreflect.EnumKind && f.Enum().FullName() != map[protoreflect.Name]protoreflect.FullName{"scope": "alonabot.v1.ActionScope", "effect": "alonabot.v1.ToolEffect"}[name] {
 				t.Errorf("%s.%s scope type = %v", descriptor.Name(), name, f.Enum().FullName())
@@ -1103,6 +1103,8 @@ func TestPackageServiceFieldNumbers(t *testing.T) {
 		{message: &pb.PackageListResponse{}, names: []protoreflect.Name{"packages"}, kinds: []protoreflect.Kind{protoreflect.MessageKind}, lists: map[int]bool{1: true}, messages: map[int]protoreflect.FullName{1: "alonabot.v1.PackageInfo"}},
 		{message: &pb.PackageInstallRequest{}, names: []protoreflect.Name{"source"}, kinds: []protoreflect.Kind{protoreflect.StringKind}},
 		{message: &pb.PackageInstallResponse{}, names: []protoreflect.Name{"package", "affected"}, kinds: []protoreflect.Kind{protoreflect.MessageKind, protoreflect.StringKind}, lists: map[int]bool{2: true}, messages: map[int]protoreflect.FullName{1: "alonabot.v1.PackageInfo"}},
+		{message: &pb.PackageUpdateRequest{}, names: []protoreflect.Name{"id"}, kinds: []protoreflect.Kind{protoreflect.StringKind}},
+		{message: &pb.PackageUpdateResponse{}, names: []protoreflect.Name{"package", "affected"}, kinds: []protoreflect.Kind{protoreflect.MessageKind, protoreflect.StringKind}, lists: map[int]bool{2: true}, messages: map[int]protoreflect.FullName{1: "alonabot.v1.PackageInfo"}},
 	} {
 		fields := c.message.ProtoReflect().Descriptor().Fields()
 		if fields.Len() != len(c.names) {

@@ -41,7 +41,11 @@ type InstallRequest struct {
 	built      *builtSource // Install 与 Update 在取得目录锁之前完成的构建产物。
 	log        io.Writer    // 源码构建日志；nil 时丢弃。
 	invocation bool         // 固定服务立即尝试管理锁，避免与调用方排空互等。
+	newerThan  string       // 仅接受高于此版本的 GitHub 发布；空串不比较。
 }
+
+// errUpToDate 表示来源的最新发布就是已安装版本。
+var errUpToDate = precondition("component is up to date")
 
 var repositoryName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
@@ -220,7 +224,7 @@ func (s *Service) planInstallReplacement(ctx context.Context, in component.Insta
 	return replaced, confirmation, nil
 }
 
-// lock 获取安装所需的管理锁，来自插件调用时仅尝试加锁以免阻塞父调用。
+// lock 获取安装和更新所需的管理锁，来自插件调用时仅尝试加锁以免阻塞父调用。
 func (req InstallRequest) lock(mutex *sync.Mutex) bool {
 	if req.invocation {
 		return mutex.TryLock()
@@ -293,6 +297,14 @@ func (s *Service) prepare(ctx context.Context, req InstallRequest) (_ *packages.
 		if err != nil {
 			return nil, err
 		}
+		input.Version = strings.TrimPrefix(publication.Tag, "v")
+		if req.newerThan != "" {
+			if order := compareBundledVersions(input.Version, req.newerThan); order == 0 {
+				return nil, errUpToDate
+			} else if order < 0 {
+				return nil, precondition("latest release " + input.Version + " is older than the installed version " + req.newerThan)
+			}
+		}
 		asset, err = publication.Select(runtime.GOOS, runtime.GOARCH)
 		if err != nil {
 			return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: err.Error()}
@@ -305,7 +317,7 @@ func (s *Service) prepare(ctx context.Context, req InstallRequest) (_ *packages.
 			return nil, err
 		}
 		defer os.Remove(input.ArchivePath)
-		input.Source, input.Version = "github.com/"+req.Source, strings.TrimPrefix(publication.Tag, "v")
+		input.Source = "github.com/" + req.Source
 	}
 
 	// 2. 本地与下载归档共用身份、平台和受控解压检查。
