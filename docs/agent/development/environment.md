@@ -7,7 +7,7 @@
 
 | 工具 | 版本 | 何时需要 |
 | --- | --- | --- |
-| Go | 1.27.1，见 `go.mod` | Go 开发与组件构建 |
+| Go | 1.27.5，见 `go.mod` | Go 开发与组件构建 |
 | protoc | 36.0，输出 `libprotoc 36.0` | 修改 `.proto` 后重新生成 |
 | protoc-gen-go | v1.36.12，由 `go.mod` 的 `tool` 指令管理 | 协议生成，不需要全局安装 |
 | Node | 26.5.1，见 WebUI 仓库 `package.json` | 官方 WebUI 前端开发 |

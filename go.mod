@@ -1,6 +1,6 @@
 module github.com/AlonaBot/AlonaBot
 
-go 1.27.1
+go 1.27.5
 
 tool google.golang.org/protobuf/cmd/protoc-gen-go
 

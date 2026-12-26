@@ -1,6 +1,6 @@
 module github.com/AlonaBot/AlonaBot/tests
 
-go 1.27.1
+go 1.27.5
 
 require (
 	github.com/AlonaBot/AlonaBot v0.0.0

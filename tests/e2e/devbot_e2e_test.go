@@ -84,7 +84,7 @@ func prepareDevbotExample(t *testing.T) (string, string, string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	developmentWrite(t, filepath.Join(project, "go.mod"), fmt.Sprintf("module example.com/devbot\n\ngo 1.27.1\n\nrequire github.com/AlonaBot/AlonaBot v0.0.0\nreplace github.com/AlonaBot/AlonaBot => %s\n", filepath.ToSlash(repository)))
+	developmentWrite(t, filepath.Join(project, "go.mod"), fmt.Sprintf("module example.com/devbot\n\ngo 1.27.5\n\nrequire github.com/AlonaBot/AlonaBot v0.0.0\nreplace github.com/AlonaBot/AlonaBot => %s\n", filepath.ToSlash(repository)))
 	// 薄入口从副本构建；依赖仍使用仓库已锁定的版本。
 	developmentWrite(t, filepath.Join(project, "main.go"), strings.ReplaceAll(string(developmentRead(t, filepath.Join(project, "main.go"))), "github.com/AlonaBot/AlonaBot/examples/devbot/", "example.com/devbot/"))
 	command := exec.CommandContext(t.Context(), "go", "mod", "tidy")
