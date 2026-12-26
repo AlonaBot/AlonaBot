@@ -169,7 +169,8 @@ var (
 	BotOnline = rewriteAccount[*message.BotOnlinePayload]{accountEvent[*message.BotOnlinePayload]{standard[*message.BotOnlinePayload]("bot.online")}}
 	// BotOffline binds an account going offline to [message.BotOfflinePayload].
 	BotOffline = rewriteAccount[*message.BotOfflinePayload]{accountEvent[*message.BotOfflinePayload]{standard[*message.BotOfflinePayload]("bot.offline")}}
-	// CommandInvoked reports a command outcome through [message.CommandInvokedPayload].
+	// CommandInvoked reports the outcome of a command or text match through [message.CommandInvokedPayload].
+	// Raw handlers receive every message and do not produce this event.
 	CommandInvoked = conversation[*message.CommandInvokedPayload]{standard[*message.CommandInvokedPayload]("command.invoked")}
 	// CommandMenuReady reports menu availability through [message.CommandMenuReadyPayload].
 	CommandMenuReady = accountEvent[*message.CommandMenuReadyPayload]{standard[*message.CommandMenuReadyPayload]("bot.command_menu_ready")}
