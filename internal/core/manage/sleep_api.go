@@ -2,6 +2,7 @@ package manage
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -132,6 +133,9 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 			Warnings []string `json:"warnings,omitempty"`
 		}{warnings}, err)
 	})
+	mux.HandleFunc("POST "+adminapi.Prefix+"/plugins/{id}/wake", func(w http.ResponseWriter, r *http.Request) {
+		respond(w, struct{}{}, s.Wake(r.Context(), r.PathValue("id")))
+	})
 	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/runtime", s.sleepRuntime)
 }
 
@@ -150,6 +154,46 @@ func (s *Service) Suspend(ctx context.Context, id string) (warnings []string, er
 		return nil, err
 	}
 	return s.opt.Components.Suspend(ctx, id)
+}
+
+// Wake 唤醒处于休眠态的插件或 Agent；组件已在运行且激活时直接成功。
+func (s *Service) Wake(ctx context.Context, id string) (err error) {
+	defer finish(&err)
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return err
+	}
+	defer doneWork()
+
+	unlock := s.lock(id)
+	defer unlock()
+	if _, err := s.sleepInstall(ctx, id); err != nil {
+		return err
+	}
+	enabled, err := s.opt.Store.Component.Enabled(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		return precondition("component " + id + " cannot be woken because it is not enabled")
+	}
+	status, err := s.opt.Store.Component.RuntimeStatus(ctx, id)
+	if err != nil {
+		return err
+	}
+	switch status.State {
+	case component.RuntimeActive:
+		return nil
+	case component.RuntimeSuspended, component.RuntimeWaking:
+		release, err := s.opt.Components.EnsureActive(ctx, id, 0)
+		if err != nil {
+			return err
+		}
+		release()
+		return nil
+	default:
+		return precondition(fmt.Sprintf("component %s cannot be woken from state %s", id, status.State))
+	}
 }
 
 // sleepInstall 查询可配置休眠的已安装插件或 Agent。
