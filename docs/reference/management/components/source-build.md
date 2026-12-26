@@ -40,7 +40,7 @@
 
 ## 构建环境
 
-`GET /api/v1/core/build-environment` 返回 `{"go_version":"go1.27.1","toolchain_bytes":0,"cache_bytes":0}`，未下载工具链时 `go_version` 为空串。
+`GET /api/v1/core/build-environment` 返回 `{"go_version":"go1.27.5","toolchain_bytes":0,"cache_bytes":0}`，未下载工具链时 `go_version` 为空串。
 
 `DELETE /api/v1/core/build-environment?part=toolchain|cache` 删除工具链或缓存，省略 `part` 时两者都删除并返回新的占用；构建运行中返回 412。工具链约占 250 MiB，缓存随构建增长。
 

@@ -8,7 +8,7 @@ English · [简体中文](README.zh-CN.md)
 <p align="center">
   <a href="https://github.com/AlonaBot/AlonaBot/actions/workflows/ci.yml"><img src="https://github.com/AlonaBot/AlonaBot/actions/workflows/ci.yml/badge.svg?branch=main" alt="Quality gate"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-129463?style=flat-square&amp;labelColor=1F2A44" alt="MIT"></a>
-  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.1-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white&amp;labelColor=1F2A44" alt="Go 1.27.1"></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.5-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white&amp;labelColor=1F2A44" alt="Go 1.27.5"></a>
   <a href="https://github.com/AlonaBot/AlonaBot/releases/latest"><img src="https://img.shields.io/github/v/release/AlonaBot/AlonaBot?style=flat-square&amp;color=22B8CF&amp;labelColor=1F2A44" alt="Release"></a>
   <a href="https://hits.sh/github.com/AlonaBot/AlonaBot/"><img src="https://hits.sh/github.com/AlonaBot/AlonaBot.svg?style=flat-square&amp;label=Views&amp;color=18A7BE&amp;labelColor=1F2A44" alt="Views"></a>
   <a href="https://qm.qq.com/q/YD36YEiCqI"><img src="https://img.shields.io/badge/QQ-Group-0284C7?style=flat-square&amp;logo=qq&amp;logoColor=white&amp;labelColor=1F2A44" alt="QQ Group"></a>

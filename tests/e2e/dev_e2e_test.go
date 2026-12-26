@@ -245,7 +245,7 @@ func developmentFixture(t *testing.T) (string, string, string) {
 		{plugin, "hello", "plugin", developmentPluginSource},
 		{adapter, "loop", "adapter", developmentAdapterSource},
 	} {
-		developmentWrite(t, filepath.Join(project.dir, "go.mod"), fmt.Sprintf("module example.com/%s\n\ngo 1.27.1\n\nrequire github.com/AlonaBot/AlonaBot v0.0.0\nreplace github.com/AlonaBot/AlonaBot => %s\n", project.id, filepath.ToSlash(repository)))
+		developmentWrite(t, filepath.Join(project.dir, "go.mod"), fmt.Sprintf("module example.com/%s\n\ngo 1.27.5\n\nrequire github.com/AlonaBot/AlonaBot v0.0.0\nreplace github.com/AlonaBot/AlonaBot => %s\n", project.id, filepath.ToSlash(repository)))
 		manifest := fmt.Sprintf("id: %s\nname: Development\nversion: 0.1.0\nauthor: AlonaBot\nsource: github.com/AlonaBot/AlonaBot\nrole: %s\n", project.id, project.role)
 		if project.role == contractmanifest.RoleAdapter {
 			manifest += "adapter_id: loopback\n"

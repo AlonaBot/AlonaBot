@@ -84,7 +84,7 @@ func buildCommandFixture() error {
 		return err
 	}
 	for name, source := range map[string]string{
-		"go.mod":      "module example.com/commands\ngo 1.27.1\nrequire github.com/AlonaBot/AlonaBot v0.0.0\nreplace github.com/AlonaBot/AlonaBot => " + strconv.Quote(root) + "\n",
+		"go.mod":      "module example.com/commands\ngo 1.27.5\nrequire github.com/AlonaBot/AlonaBot v0.0.0\nreplace github.com/AlonaBot/AlonaBot => " + strconv.Quote(root) + "\n",
 		"plugin.yaml": "id: commands\nname: Commands\nversion: 1.0.0\nsource: github.com/example/commands\nrole: plugin\n",
 		"plugin.go":   commandFixtureSource, "registertool/register.go": commandToolWrapperSource,
 	} {
@@ -1193,7 +1193,7 @@ func packWebUIFixture(t *testing.T, version, source string, files map[string]str
 	files["assets/index.html"] = "static-original"
 	if source != "" {
 		files["main.go"] = source
-		files["go.mod"] = "module example.com/webui\ngo 1.27.1\nrequire github.com/AlonaBot/AlonaBot v0.0.0\nreplace github.com/AlonaBot/AlonaBot => " + strconv.Quote(root) + "\n"
+		files["go.mod"] = "module example.com/webui\ngo 1.27.5\nrequire github.com/AlonaBot/AlonaBot v0.0.0\nreplace github.com/AlonaBot/AlonaBot => " + strconv.Quote(root) + "\n"
 		// 只让临时 module 填充 SDK 的传递依赖。
 		t.Setenv("GOFLAGS", os.Getenv("GOFLAGS")+" -mod=mod")
 	}

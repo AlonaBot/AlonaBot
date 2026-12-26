@@ -53,7 +53,7 @@ func TestExternalResourceBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	const wrapperPath = "example.com/streamwrapper"
-	mod := fmt.Sprintf("go 1.27.1\n\nrequire %s %s\n", externalResourceSDK, externalResourceVersion)
+	mod := fmt.Sprintf("go 1.27.5\n\nrequire %s %s\n", externalResourceSDK, externalResourceVersion)
 	developmentWrite(t, filepath.Join(wrapper, "go.mod"), "module "+wrapperPath+"\n\n"+mod)
 	developmentWrite(t, filepath.Join(wrapper, "wrapper.go"), externalStreamWrapper)
 	mod += "require " + wrapperPath + " v0.0.0\n"
@@ -124,7 +124,7 @@ func TestExternalResourceBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	work := filepath.Join(root, "go.work")
-	developmentWrite(t, work, fmt.Sprintf("go 1.27.1\n\nuse (\n ./author\n %q\n)\nreplace %s => ./wrapper\n", relative, wrapperPath))
+	developmentWrite(t, work, fmt.Sprintf("go 1.27.5\n\nuse (\n ./author\n %q\n)\nreplace %s => ./wrapper\n", relative, wrapperPath))
 	workSum := work + ".sum"
 	developmentWrite(t, workSum, string(originals[filepath.Join(app, "go.sum")]))
 	t.Setenv("GOWORK", work)
