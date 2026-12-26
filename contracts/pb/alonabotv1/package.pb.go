@@ -288,6 +288,104 @@ func (x *PackageInstallResponse) GetAffected() []string {
 	return nil
 }
 
+// PackageUpdateRequest 将已安装包更新到来源的最新发布；已是最新版本时保持原样。
+type PackageUpdateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PackageUpdateRequest) Reset() {
+	*x = PackageUpdateRequest{}
+	mi := &file_alonabot_v1_package_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PackageUpdateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PackageUpdateRequest) ProtoMessage() {}
+
+func (x *PackageUpdateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_package_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PackageUpdateRequest.ProtoReflect.Descriptor instead.
+func (*PackageUpdateRequest) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_package_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *PackageUpdateRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// PackageUpdateResponse 返回更新后的安装记录；因影响其他组件而拒绝时，affected 列出这些组件。
+type PackageUpdateResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Package       *PackageInfo           `protobuf:"bytes,1,opt,name=package,proto3" json:"package,omitempty"`
+	Affected      []string               `protobuf:"bytes,2,rep,name=affected,proto3" json:"affected,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PackageUpdateResponse) Reset() {
+	*x = PackageUpdateResponse{}
+	mi := &file_alonabot_v1_package_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PackageUpdateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PackageUpdateResponse) ProtoMessage() {}
+
+func (x *PackageUpdateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_package_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PackageUpdateResponse.ProtoReflect.Descriptor instead.
+func (*PackageUpdateResponse) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_package_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *PackageUpdateResponse) GetPackage() *PackageInfo {
+	if x != nil {
+		return x.Package
+	}
+	return nil
+}
+
+func (x *PackageUpdateResponse) GetAffected() []string {
+	if x != nil {
+		return x.Affected
+	}
+	return nil
+}
+
 var File_alonabot_v1_package_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_package_proto_rawDesc = "" +
@@ -307,6 +405,11 @@ const file_alonabot_v1_package_proto_rawDesc = "" +
 	"\x06source\x18\x01 \x01(\tR\x06source\"h\n" +
 	"\x16PackageInstallResponse\x122\n" +
 	"\apackage\x18\x01 \x01(\v2\x18.alonabot.v1.PackageInfoR\apackage\x12\x1a\n" +
+	"\baffected\x18\x02 \x03(\tR\baffected\"&\n" +
+	"\x14PackageUpdateRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"g\n" +
+	"\x15PackageUpdateResponse\x122\n" +
+	"\apackage\x18\x01 \x01(\v2\x18.alonabot.v1.PackageInfoR\apackage\x12\x1a\n" +
 	"\baffected\x18\x02 \x03(\tR\baffectedB6Z4github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1b\x06proto3"
 
 var (
@@ -321,22 +424,25 @@ func file_alonabot_v1_package_proto_rawDescGZIP() []byte {
 	return file_alonabot_v1_package_proto_rawDescData
 }
 
-var file_alonabot_v1_package_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_alonabot_v1_package_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_alonabot_v1_package_proto_goTypes = []any{
 	(*PackageListRequest)(nil),     // 0: alonabot.v1.PackageListRequest
 	(*PackageInfo)(nil),            // 1: alonabot.v1.PackageInfo
 	(*PackageListResponse)(nil),    // 2: alonabot.v1.PackageListResponse
 	(*PackageInstallRequest)(nil),  // 3: alonabot.v1.PackageInstallRequest
 	(*PackageInstallResponse)(nil), // 4: alonabot.v1.PackageInstallResponse
+	(*PackageUpdateRequest)(nil),   // 5: alonabot.v1.PackageUpdateRequest
+	(*PackageUpdateResponse)(nil),  // 6: alonabot.v1.PackageUpdateResponse
 }
 var file_alonabot_v1_package_proto_depIdxs = []int32{
 	1, // 0: alonabot.v1.PackageListResponse.packages:type_name -> alonabot.v1.PackageInfo
 	1, // 1: alonabot.v1.PackageInstallResponse.package:type_name -> alonabot.v1.PackageInfo
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	1, // 2: alonabot.v1.PackageUpdateResponse.package:type_name -> alonabot.v1.PackageInfo
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_package_proto_init() }
@@ -350,7 +456,7 @@ func file_alonabot_v1_package_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_package_proto_rawDesc), len(file_alonabot_v1_package_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -62,7 +62,7 @@ type ToolPolicyEntry struct {
 	Identities         []string       // 按 tool、operation 排列；仅保存覆盖时为空数组。
 	Default            pb.ToolPolicy  // UNSPECIFIED 表示目录没有可用的缺省策略。
 	Override           pb.ToolPolicy  // UNSPECIFIED 表示没有已保存覆盖。
-	Effect             pb.ToolEffect  // 仅描述副作用，不授予执行权限。
+	Effect             pb.ToolEffect  // 副作用类别；平台动作据此决定缺省策略。
 	Permissions        []string       // 管理员附加的全局用户权限；空表示不额外限制。
 	DeclaredPermission *pb.Permission // 组件自身声明的纯用户权限；无声明时为 anyone。
 }

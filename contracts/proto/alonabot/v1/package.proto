@@ -33,3 +33,14 @@ message PackageInstallResponse {
   PackageInfo package = 1;
   repeated string affected = 2;
 }
+
+// PackageUpdateRequest 将已安装包更新到来源的最新发布；已是最新版本时保持原样。
+message PackageUpdateRequest {
+  string id = 1;
+}
+
+// PackageUpdateResponse 返回更新后的安装记录；因影响其他组件而拒绝时，affected 列出这些组件。
+message PackageUpdateResponse {
+  PackageInfo package = 1;
+  repeated string affected = 2;
+}

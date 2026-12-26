@@ -6,6 +6,7 @@ package alonabot.v1;
 import "alonabot/v1/identity.proto";
 import "alonabot/v1/message.proto";
 import "alonabot/v1/errors.proto";
+import "alonabot/v1/permission.proto";
 import "alonabot/v1/tool.proto";
 
 option go_package = "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1";
@@ -200,7 +201,10 @@ message ActionDeclaration {
   string result_schema_json = 5;
   string description = 6;
   string example_json = 7;
+  // Agent 执行该动作没有策略覆盖时，READ_ONLY 默认允许，其余类别默认拒绝。
   ToolEffect effect = 8;
+  // 触发 Agent 执行该动作的用户须满足的条件，只含用户权限；缺省时不限制。
+  Permission permission = 9;
 }
 
 // AdapterDiscoverRequest 查询一个会话或一个账号；无显式目标时跟随父调用。

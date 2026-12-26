@@ -10,6 +10,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/expr"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/messagecodec"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/permission"
@@ -44,15 +45,17 @@ type ActionDeclaration struct {
 	scope                int
 	description, example string
 	effect               pb.ToolEffect
+	permission           permission.Permission
 }
 
 // Describe returns a copy with discovery metadata. An example encoding
 // error is joined with parameter schema errors so neither is lost at
-// freeze. Effect is descriptive and does not grant permission.
-func (d ActionDeclaration) Describe(description string, example string, effect pb.ToolEffect, err error) ActionDeclaration {
+// freeze. Core derives the default Agent policy from effect.
+func (d ActionDeclaration) Describe(description string, example string, effect pb.ToolEffect, required permission.Permission, err error) ActionDeclaration {
 	d.description = description
 	d.example = example
 	d.effect = effect
+	d.permission = required
 	d.params.err = errors.Join(d.params.err, err)
 	return d
 }
@@ -185,7 +188,7 @@ func DescriptorToProto(d *Descriptor) (*pb.AdapterDescriptor, error) {
 		if a.result.err != nil {
 			return nil, a.result.err
 		}
-		out.Actions = append(out.Actions, &pb.ActionDeclaration{Name: a.params.name, Version: a.params.version, Scope: pb.ActionScope(a.scope), ParamsSchemaJson: a.params.schema, ResultSchemaJson: a.result.schema, Description: a.description, ExampleJson: a.example, Effect: a.effect})
+		out.Actions = append(out.Actions, &pb.ActionDeclaration{Name: a.params.name, Version: a.params.version, Scope: pb.ActionScope(a.scope), ParamsSchemaJson: a.params.schema, ResultSchemaJson: a.result.schema, Description: a.description, ExampleJson: a.example, Effect: a.effect, Permission: expr.Tree(a.permission)})
 	}
 	return out, nil
 }

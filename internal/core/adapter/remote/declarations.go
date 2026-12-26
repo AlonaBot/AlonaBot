@@ -17,7 +17,7 @@ type actionKey struct {
 }
 
 type declaredAction struct {
-	scope  pb.ActionScope
+	*pb.ActionDeclaration
 	params *jsonschema.Resolved
 	result *jsonschema.Resolved
 }
@@ -79,7 +79,7 @@ func compileDeclarations(descriptor *pb.AdapterDescriptor) (declarations, error)
 			}
 			resolved = append(resolved, compiled)
 		}
-		result.actions[actionKey{action.GetName(), action.GetVersion()}] = declaredAction{scope: action.GetScope(), params: resolved[0], result: resolved[1]}
+		result.actions[actionKey{action.GetName(), action.GetVersion()}] = declaredAction{ActionDeclaration: action, params: resolved[0], result: resolved[1]}
 	}
 	return result, nil
 }

@@ -111,6 +111,7 @@ type UpdateResult struct {
 }
 
 // Update 更新已安装组件，并返回候选安装包的预检警告。
+// 固定服务发起的更新只接受更高版本，已是最新版本时返回 errUpToDate。
 func (s *Service) Update(ctx context.Context, id string, req InstallRequest, manualMigrationApproved bool) (result UpdateResult, err error) {
 	defer finish(&err)
 	doneWork, err := s.lifecycle.tryBeginWork()
@@ -135,10 +136,15 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 	}
 
 	// 2. 持目录锁和组件锁确定更新来源并预检归档；源码构建的安装包仍须核对来源绑定。
-	s.catalog.Lock()
+	if !req.lock(&s.catalog) {
+		return result, precondition("component management is in progress")
+	}
 	defer s.catalog.Unlock()
-	unlock := s.lock(id)
-	defer unlock()
+	mutex := s.packageLock(id)
+	if !req.lock(mutex) {
+		return result, precondition("component management is in progress: " + id)
+	}
+	defer mutex.Unlock()
 	in, err := s.installed(ctx, id)
 	if err != nil {
 		return result, err
@@ -156,6 +162,9 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 			req = bundled
 		} else {
 			req.Source = strings.TrimPrefix(in.Source, "github.com/")
+			if req.invocation {
+				req.newerThan = in.Version
+			}
 		}
 	}
 	staged, err := s.prepare(ctx, req)

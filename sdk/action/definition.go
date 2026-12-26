@@ -9,6 +9,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
 // Definition stores the shared wire identity and payload types of an action.
@@ -22,6 +23,7 @@ type Definition[P, R any] struct {
 	example     string
 	exampleErr  error
 	effect      pb.ToolEffect
+	permission  permission.Permission
 	version     uint32
 	scope       adapter.ActionScope
 }
@@ -41,7 +43,7 @@ func (d Definition[P, R]) LocalName() string { return d.name }
 // Parameter and result type inference errors are reported during
 // registration. Producing a declaration does not register the handler.
 func (d Definition[P, R]) Declaration() adapter.ActionDeclaration {
-	return convert.DeclareAction[P, R](d.prefix.Qualify(d.name), d.version, int(d.scope)).Describe(d.description, d.example, d.effect, d.exampleErr)
+	return convert.DeclareAction[P, R](d.prefix.Qualify(d.name), d.version, int(d.scope)).Describe(d.description, d.example, d.effect, d.permission, d.exampleErr)
 }
 
 // EncodeParams marshals params without calling the platform.

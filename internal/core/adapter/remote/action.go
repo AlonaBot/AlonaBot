@@ -26,19 +26,19 @@ func (i *instance) actionDeclaration(name string, version uint32) (declaredActio
 }
 
 // CheckAction 用绑定 Session 的已解析声明核对动作版本与参数。
-func (i *instance) CheckAction(name string, version uint32, paramsJSON string) (pb.ActionScope, *pb.ErrorInfo) {
+func (i *instance) CheckAction(name string, version uint32, paramsJSON string) (*pb.ActionDeclaration, *pb.ErrorInfo) {
 	action, declared := i.actionDeclaration(name, version)
 	if !declared {
-		return pb.ActionScope_ACTION_SCOPE_UNSPECIFIED, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "adapter action is not declared"}
+		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "adapter action is not declared"}
 	}
 	var value any
 	if err := json.Unmarshal([]byte(paramsJSON), &value); err != nil {
-		return action.scope, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "invalid action params JSON"}
+		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "invalid action params JSON"}
 	}
 	if err := action.params.Validate(value); err != nil {
-		return action.scope, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "action params do not match schema"}
+		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "action params do not match schema"}
 	}
-	return action.scope, nil
+	return action.ActionDeclaration, nil
 }
 
 // Action 经创建实例时的 Session 调用一次，并按注册的结果 Schema 校验 JSON 原文。
@@ -57,7 +57,7 @@ func (i *instance) Action(ctx context.Context, target *pb.Target, name string, v
 	}
 
 	// 2. 账号动作省略目标，Core 补齐的账号只参与准入检查。
-	if action.scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
+	if action.GetScope() == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
 		target = nil
 	}
 	request, err := payload(&pb.AdapterActionRequest{InstanceId: i.id, InstanceGeneration: i.generation, Target: target, Name: name, Version: version, ParamsJson: paramsJSON})

@@ -152,6 +152,9 @@ const ServicePackageList = "core.package.list"
 // ServicePackageInstall 按 GitHub 来源安装包，要求父调用的 Actor 为管理员。
 const ServicePackageInstall = "core.package.install"
 
+// ServicePackageUpdate 将已安装包更新到来源的最新发布，要求父调用的 Actor 为管理员。
+const ServicePackageUpdate = "core.package.update"
+
 // ServiceProfileList 列出全部配置文件。
 const ServiceProfileList = "core.profile.list"
 

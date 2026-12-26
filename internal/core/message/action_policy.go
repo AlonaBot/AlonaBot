@@ -14,7 +14,7 @@ import (
 // 两个回调收到的都是 Core 已检查过的 target 与原始调用信息。
 func (s *Service) SetAdapterActionPolicy(
 	policy func(context.Context, router.Caller, *wire.Inbound, *pb.Target, []*pb.ActionDeclaration) (map[*pb.ActionDeclaration]pb.ToolPolicy, *pb.ErrorInfo),
-	authorize func(context.Context, router.Caller, *wire.Inbound, *pb.Target, string, string) *pb.ErrorInfo,
+	authorize func(context.Context, router.Caller, *wire.Inbound, *pb.Target, *pb.ActionDeclaration, string) *pb.ErrorInfo,
 ) {
 	s.adapterActionPolicies, s.authorizeAdapterAction = policy, authorize
 }

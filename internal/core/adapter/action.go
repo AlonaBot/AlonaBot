@@ -7,8 +7,9 @@ import (
 )
 
 // ActionExecutor 在执行平台动作前检查声明与参数；结果与安全错误可以同时返回。
+// CheckAction 返回的声明只读，失败时为 nil。
 type ActionExecutor interface {
-	CheckAction(name string, version uint32, paramsJSON string) (pb.ActionScope, *pb.ErrorInfo)
+	CheckAction(name string, version uint32, paramsJSON string) (*pb.ActionDeclaration, *pb.ErrorInfo)
 	Action(ctx context.Context, target *pb.Target, name string, version uint32, paramsJSON string) (resultJSON string, safe *pb.ErrorInfo)
 }
 
