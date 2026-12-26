@@ -14,8 +14,8 @@
 - 清单新增 `platforms` 和 `adapters`，分别控制打包与运行平台、提供适配器选装和版本建议。管理员可通过 `POST /api/v1/packages/install/preview` 查看安装目标。
 - 插件作者可通过 `sdk/ai/speech`、`sdk/ai/rerank` 和 `sdk/ai/decide` 转写语音、合成语音、按相关性重排文档，并对同一段内容提出是非题、选择题和评分题。四项服务均需指定模型并安装支持相应服务的配套 Agent。 ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
 - 插件作者可用 `jsonschema` 描述工具参数，用 `enum:"add,patch,remove"` 等标签限定可选值。使用新版 CLI 重新构建插件，普通 Go 构建则升级 SDK 后重新构建。模型可在工具定义中看到说明和可选值，列表外的值会在调用处理函数前被拒绝。
-- Core 新增实时任务管理：管理端提供 `GET /api/v1/execution/tasks`、任务取消和工具确认审批接口；Core 通过官方 Agent 内部 JSON RPC 查询和取消任务，确认审批与平台按钮共用原子状态，并记录管理员审计结果。
-- Core 接收官方 Agent 的执行记录，管理员可按 `trace_id` 查询详情。管理员可通过 `GET/PUT /api/v1/logs/execution-settings` 分组开关采集、设置执行信息、正文和媒体预览的保留天数；模型请求用量独立保存，可通过 `GET /api/v1/usage` 按时间、用户、会话、插件、供应商和模型统计，官方 Agent 可查询请求者本人的用量。SDK 的 `llm.Response` 和 `agent.RunResult` 新增可选的推理及缓存读写 Token 计数。
+- Core 新增实时任务管理：管理端提供 `GET /api/v1/execution/tasks`、任务取消和工具确认审批接口；Core 动态通过当前在任的任意 `RoleAgent` JSON RPC 查询和取消任务，确认审批与平台按钮共用原子状态，并记录管理员审计结果。
+- Core 接收任意在任已安装组件按契约上报的执行记录，管理员可按 `trace_id` 查询详情。管理员可通过 `GET/PUT /api/v1/logs/execution-settings` 分组开关采集、设置执行信息、正文和媒体预览的保留天数；模型请求用量独立保存，可通过 `GET /api/v1/usage` 按时间、用户、会话、插件、供应商和模型统计，任意在任已安装组件可在活跃父调用内查询请求者本人的用量。SDK 的 `llm.Response` 和 `agent.RunResult` 新增可选的推理及缓存读写 Token 计数。
 - 管理员可开关渲染服务、查询后端能力并试渲染预览图。新安装默认关闭。组件可用 `render.Available` 查询受限渲染能力，使用 `render.Request.Restricted` 渲染模型内容。
 - 插件可通过 `slider.range` 声明整数或浮点数区间，也可声明 `date`、`time` 和 `datetime` 字段。Core 校验区间边界和日期时间格式，SDK 提供对应的类型化读取方法。
 - 插件可通过 `Visible()` 声明工具常驻可见，或通过 `Visible(check)` 按当前调用身份判断。`sdk/visible` 提供私聊、群聊、权限和来源平台判断，可用 `Any` 组合多种判断，或在 `Has` 内用 `And` 组合权限。配套 Agent 可根据 `tool.List` 返回的 `Info.AlwaysVisible` 直接向模型提供完整工具定义。
@@ -36,6 +36,7 @@
 
 ### Changed
 
+- 解除执行记录、模型用量与实时任务接口对官方 Agent 组件 ID 的硬编码限制：任意在任已安装组件均可在活跃父调用内通过 `core.agent.execution` 与 `core.agent.usage` 上报执行/模型用量及查询当前请求者本人用量；管理端实时任务接口（`GET /api/v1/execution/tasks`、`POST /api/v1/execution/tasks/{run_id}/cancel`）动态对接任意在任 `RoleAgent`；Broker 移除对任务管理服务的硬编码拦截，交由目标路由自身权限声明控制，并移除未发布的 `contracts/execution.OfficialAgentID` 常量。
 - 全局休眠模式（`sleep.mode`）缺省值由 `always_on` 改为 `component_idle`（默认空闲时长保持 `15m`）。新部署或未显式写入 `sleep.mode` 的配置将默认启用空闲插件自动休眠；已有 `core_config.json` 中显式写有 `always_on` 的部署保持不变。 ([#553](https://github.com/AlonaBot/AlonaBot/pull/553))
 - 浏览器接受 gzip 时，Core 会压缩 WebUI 的 HTML、JavaScript、CSS 等文本资源，减少下载量。 ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
 - SDK 路由统一通过 `.Permission` 声明嵌套条件。工具须显式声明调用方，HTTP 默认仅允许本插件页面访问。命令策略分别返回声明树、生效树与覆盖列表。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))

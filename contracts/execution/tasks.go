@@ -1,20 +1,18 @@
 package execution
 
 const (
-	// OfficialAgentID 标识由 Core 管理执行记录和实时任务的官方 Agent。
-	OfficialAgentID = "alonabot-agent-official"
-	// LiveTasksService 查询官方 Agent 当前的实时和排队任务。
+	// LiveTasksService 查询当前 Agent 的实时和排队任务。
 	LiveTasksService = "agent.tasks.list"
-	// CancelTaskService 请求官方 Agent 取消指定任务。
+	// CancelTaskService 请求当前 Agent 取消指定任务。
 	CancelTaskService = "agent.tasks.cancel"
-	// SchemaVersion 是官方 Agent 实时任务内部契约版本。
+	// SchemaVersion 是 Agent 实时任务内部契约版本。
 	SchemaVersion = 1
 )
 
 // LiveTasksRequest 查询实时任务，不需要请求字段。
 type LiveTasksRequest struct{}
 
-// LiveTasksResponse 返回官方 Agent 当前任务快照。
+// LiveTasksResponse 返回 Agent 当前任务快照。
 type LiveTasksResponse struct {
 	Tasks []LiveTask `json:"tasks"`
 }
@@ -25,13 +23,13 @@ type CancelTaskRequest struct {
 	Operator string `json:"operator"`
 }
 
-// CancelTaskResponse 返回官方 Agent 对取消请求的处理结果。
+// CancelTaskResponse 返回 Agent 对取消请求的处理结果。
 type CancelTaskResponse struct {
 	Status string `json:"status"`
 	Detail string `json:"detail"`
 }
 
-// LiveTask 描述官方 Agent 当前的一条实时或排队任务。
+// LiveTask 描述 Agent 当前的一条实时或排队任务。
 type LiveTask struct {
 	RunID          string `json:"run_id"`
 	TurnID         string `json:"turn_id,omitempty"`

@@ -123,11 +123,11 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 
 `trend` 和各排行的每一项都带有与 `totals` 相同的统计字段，示例只保留 `requests`。`trend` 覆盖整个查询区间，空桶的 `requests` 为 0；夏令时回拨时重复的小时按 Unix 毫秒区分，跳过的日期不生成桶。无分组时返回 `[]`。排行按请求数降序，包含全部分组；后台任务没有用户或会话时省略对应 ID。`first_delta_ms` 和 `duration_ms` 是平均值，样本数分别为 `first_delta_samples`、`duration_samples`，没有样本时平均值为 `null`。`cooldowns` 统计报告 `cooldown_ms` 的请求数。成功率、回退率分别用 `succeeded`、`fallbacks` 除以 `requests`，空桶不计算比率。`models` 按实际处理请求的模型统计，失败请求计入 `requests`。推理属于输出，缓存读写属于输入，不要与总量相加；`*_reported` 是上游报告了该项的请求数，小于 `requests` 时合计不完整。
 
-官方 Agent 用 `core.agent.usage`（[契约](../../../../contracts/execution/usage.go)）查询本人用量。请求只接受 `from_ms` 和 `to_ms`，时间区间同上；响应为 `requests`、`tokens` 和按实际供应商、模型分组的 `models`。用户与平台实例取自 Core 持有的父调用，没有请求者时返回 `FAILED_PRECONDITION`。
+在任已安装组件均可用 `core.agent.usage`（[契约](../../../../contracts/execution/usage.go)）在活跃父调用内查询请求者本人用量。请求只接受 `from_ms` 和 `to_ms`，时间区间同上；响应为 `requests`、`tokens` 和按实际供应商、模型分组的 `models`。用户与平台实例取自 Core 持有的父调用，没有请求者时返回 `FAILED_PRECONDITION`。
 
 ## 实时任务管理
 
-管理端在认证路由下提供三组接口。官方 Agent 的内部 JSON RPC 契约定义在 [`contracts/execution/tasks.go`](../../../../contracts/execution/tasks.go)，Schema 版本为 `1`；Core 只通过官方 Agent 的当前 `RoleAgent` Session 调用，SDK 使用 `p.RPC(rpc.JSON[In, Out]("/agent.tasks.list"))` 或 `/agent.tasks.cancel` 注册，Core 将 JSON 放入 `pb.ServiceInvocation`，目标为 `svc.` 加服务名。Broker 在解析 `@agent` 后拒绝组件转发（`PERMISSION_DENIED`）。三个接口未认证均返回 `401`。
+管理端在认证路由下提供三组接口。Agent 的实时任务 JSON RPC 契约定义在 [`contracts/execution/tasks.go`](../../../../contracts/execution/tasks.go)，Schema 版本为 `1`；Core 动态通过当前在任的任意 `RoleAgent` Session 调用，SDK 使用 `p.RPC(rpc.JSON[In, Out]("/agent.tasks.list"))` 或 `/agent.tasks.cancel` 注册，Core 将 JSON 放入 `pb.ServiceInvocation`，目标为 `svc.` 加服务名。跨组件访问由目标服务自身的路由权限声明控制，Broker 不再做硬编码拦截。三个接口未认证均返回 `401`。
 
 ### 查询实时任务
 
@@ -171,7 +171,7 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 
 任务的 `trace_id` 由 Core 按 `run_id` 从已保存的执行事件取得，与同一次调用的确认项相同。追踪关闭、不可用或尚无事件时省略。
 
-官方 Agent 离线或尚未实现 `agent.tasks.list` 时返回 `200`、`agent_online: false`、空 `tasks`，Core 内存中的 `confirmations` 仍照常返回。其他查询故障返回 `503 SERVICE_UNAVAILABLE`。平台和管理端共用先脱敏再截断的确认详情。
+Agent 离线或尚未实现 `agent.tasks.list` 时返回 `200`、`agent_online: false`、空 `tasks`，Core 内存中的 `confirmations` 仍照常返回。其他查询故障返回 `503 SERVICE_UNAVAILABLE`。平台和管理端共用先脱敏再截断的确认详情。
 
 ### 取消任务
 
@@ -183,7 +183,7 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 {"run_id":"run-1","status":"canceled","detail":"task canceled","operator":"admin","handled_at_ms":1797580800456}
 ```
 
-Core 向 `agent.tasks.cancel` 发送 `{"run_id":"run-1","operator":"admin"}`。`400` 表示 `run_id` 为空，`404` 表示官方 Agent 返回 `not_found`，`503 SERVICE_UNAVAILABLE` 表示 Agent 离线、服务未注册、Session 已替换或 RPC 失败。查询关联追踪和取消固定在同一 Session。成功和失败结果均以结构化 INFO 审计日志记录；有关联追踪时追加 `stage: run` 的不可变执行事件。操作人写在 `name`，结果写在 `status`。取消和确认事件均遵循执行采集设置，关闭 `capture_tools` 时省略 `body.result`。
+Core 向 `agent.tasks.cancel` 发送 `{"run_id":"run-1","operator":"admin"}`。`400` 表示 `run_id` 为空，`404` 表示 Agent 返回 `not_found`，`503 SERVICE_UNAVAILABLE` 表示 Agent 离线、服务未注册、Session 已替换或 RPC 失败。查询关联追踪和取消固定在同一 Session。成功和失败结果均以结构化 INFO 审计日志记录；有关联追踪时追加 `stage: run` 的不可变执行事件。操作人写在 `name`，结果写在 `status`。取消和确认事件均遵循执行采集设置，关闭 `capture_tools` 时省略 `body.result`。
 
 ### 处理确认
 

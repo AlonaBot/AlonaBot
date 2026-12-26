@@ -1,6 +1,6 @@
 package execution
 
-// UsageService 是官方 Agent 查询本人用量的固定目标，用户身份取自 Core 持有的父调用。
+// UsageService 是组件查询当前请求者本人用量的固定目标，用户身份取自 Core 持有的父调用。
 const UsageService = "core.agent.usage"
 
 // UsageRequest 指定时间范围 [FromMS, ToMS)，Unix 毫秒。
