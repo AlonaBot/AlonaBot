@@ -31,9 +31,10 @@ import (
 
 // Meta links a hook input to its run and request. RunID is empty for standalone generation and manual compaction. Iteration starts at 1 in a run.
 type Meta struct {
-	RunID     string `json:"run_id"`
-	RequestID string `json:"request_id"`
-	Iteration int    `json:"iteration"`
+	InjectionPositions bool   `json:"injection_positions,omitempty"` // True when the Agent honors Turn and RequestEnd.
+	RunID              string `json:"run_id"`
+	RequestID          string `json:"request_id"`
+	Iteration          int    `json:"iteration"`
 
 	Session    string `json:"session,omitempty"`     // Chat SID, present for conversation turns and scheduled jobs.
 	HistoryKey string `json:"history_key,omitempty"` // Agent history key, present for conversation turns.
@@ -50,6 +51,18 @@ const (
 	Run Scope = "run"
 )
 
+// Position selects where an injection appears, independently of its Scope.
+type Position string
+
+const (
+	// System keeps instructions in the system prompt. The zero value has the same effect.
+	System Position = "system"
+	// Turn places reference material after the current input, before tool exchanges.
+	Turn Position = "turn"
+	// RequestEnd places live context after the latest tool results.
+	RequestEnd Position = "request_end"
+)
+
 // Operation selects an injection update or removal.
 type Operation string
 
@@ -61,20 +74,27 @@ const (
 )
 
 // InjectionChange changes an injection under the owner identity assigned by the Agent.
+// Position is independent of Scope and does not participate in the key.
+// Return reference material after the input on Agents with Meta.InjectionPositions:
+//
+//	change := hook.InjectionChange{Op: hook.Upsert, Scope: hook.Run, Key: "notes", Position: hook.Turn, Text: notes}
+//	return hook.RunPatch{Injections: []hook.InjectionChange{change}}, nil
 type InjectionChange struct {
-	Op    Operation `json:"op"`
-	Key   string    `json:"key"`
-	Scope Scope     `json:"scope"`
-	Text  string    `json:"text"`
+	Position Position  `json:"position,omitempty"` // Omit for System. Check Meta.InjectionPositions before using other positions.
+	Op       Operation `json:"op"`
+	Key      string    `json:"key"`
+	Scope    Scope     `json:"scope"`
+	Text     string    `json:"text"`
 }
 
 // Injection holds active text and its authenticated owner.
 type Injection struct {
-	PluginID string `json:"plugin_id"`
-	RouteID  string `json:"route_id"`
-	Key      string `json:"key"`
-	Scope    Scope  `json:"scope"`
-	Text     string `json:"text"`
+	Position Position `json:"position,omitempty"` // Empty means System.
+	PluginID string   `json:"plugin_id"`
+	RouteID  string   `json:"route_id"`
+	Key      string   `json:"key"`
+	Scope    Scope    `json:"scope"`
+	Text     string   `json:"text"`
 }
 
 // Role identifies a message role in a hook.
@@ -166,7 +186,7 @@ type RunPatch struct {
 	Injections []InjectionChange `json:"injections"`
 }
 
-// RequestInput supplies the model request and its injections in the order seen by the model.
+// RequestInput supplies the model request and its injections in stable order within each position.
 // PluginID identifies each injection's owner, which chooses its Key.
 type RequestInput struct {
 	Meta       Meta        `json:"meta"`
@@ -184,14 +204,14 @@ func (in RequestInput) Injection(pluginID, key string) (Injection, bool) {
 	return Injection{}, false
 }
 
-// SystemText joins the persona and nonempty injection texts in order with a blank line between them.
+// SystemText joins the persona and nonempty system injections in order with a blank line between them.
 func (in RequestInput) SystemText() string {
 	parts := []string{}
 	if in.Request.Persona != "" {
 		parts = append(parts, in.Request.Persona)
 	}
 	for _, injection := range in.Injections {
-		if injection.Text != "" {
+		if (injection.Position == "" || injection.Position == System) && injection.Text != "" {
 			parts = append(parts, injection.Text)
 		}
 	}
