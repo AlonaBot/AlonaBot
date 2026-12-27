@@ -1,6 +1,6 @@
 {
   "messages": {
-    "core.usage.command": "用法：{prefix}{command}{aliases}{arguments}",
+    "core.usage.command": "用法：{usage}",
     "core.command.denied": "你没有权限使用 {command}。",
     "core.command.disabled": "{command} 已停用。",
     "core.tool.confirm": "是否允许 {name}？\n{detail}",

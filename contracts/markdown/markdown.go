@@ -59,6 +59,14 @@ func (r *renderer) newline() {
 	}
 }
 
+// paragraphBreak 让纯文本块之间至少留一个空行，避免重复写入段落已有的间隔。
+func (r *renderer) paragraphBreak() {
+	r.newline()
+	if r.out.Len() > 0 && !strings.HasSuffix(r.out.String(), "\n\n") {
+		r.write("\n")
+	}
+}
+
 // children 按原有节点顺序渲染子节点，返回遍历错误。
 func (r *renderer) children(n ast.Node) error {
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
@@ -151,9 +159,19 @@ func (r *renderer) node(n ast.Node) error {
 		r.codeBlock(n)
 		return nil
 	case *ast.Heading:
-		r.newline()
-		r.write(strings.Repeat("#", v.Level) + " ")
+		if r.plain {
+			r.paragraphBreak()
+		} else {
+			r.newline()
+			r.write(strings.Repeat("#", v.Level) + " ")
+		}
 	case *ast.Blockquote:
+		if r.plain {
+			r.paragraphBreak()
+			err := r.children(n)
+			r.paragraphBreak()
+			return err
+		}
 		r.newline()
 		old := r.prefix
 		r.prefix += "> "
@@ -164,6 +182,10 @@ func (r *renderer) node(n ast.Node) error {
 	case *ast.ListItem:
 		return r.listItem(v)
 	case *ast.ThematicBreak:
+		if r.plain {
+			r.paragraphBreak()
+			return nil
+		}
 		r.newline()
 		r.write("---\n")
 		return nil

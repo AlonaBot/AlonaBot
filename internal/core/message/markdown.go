@@ -26,13 +26,13 @@ func hasMarkdown(chain *pb.MessageChain) bool {
 	return false
 }
 
-// renderMarkdown 按原格式检查通用 Markdown，再渲染为带格式归属的文本；入参保持原值。
+// renderMarkdown 按目标实例的 Markdown 能力渲染富文本或自动降级为纯文本；入参保持原值。
 func (s *Service) renderMarkdown(ctx context.Context, chain *pb.MessageChain, instance adapter.Instance) (*pb.MessageChain, *pb.ErrorInfo) {
 	if !hasMarkdown(chain) {
 		return chain, nil
 	}
 
-	// 1. 核对已解析实例的 Markdown 能力及专属策略。
+	// 1. 目标实例未声明 message.markdown 时自动降级为纯文本，交由后续 text 策略核对。
 	supported := false
 	for _, capability := range instance.Capabilities() {
 		if capability.Name == markdownCapability && capability.Supported {
@@ -40,7 +40,7 @@ func (s *Service) renderMarkdown(ctx context.Context, chain *pb.MessageChain, in
 		}
 	}
 	if !supported {
-		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "adapter instance does not support message.markdown"}
+		return markdown.PlainChain(chain), nil
 	}
 
 	// Markdown 会在格式门禁前转为富文本，先按原格式核对其专属策略。

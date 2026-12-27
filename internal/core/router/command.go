@@ -339,11 +339,11 @@ func (r *Router) runCommand(ctx context.Context, c candidate, ev *pb.Event, even
 	if errors.Is(callError, errCommandArguments) {
 		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId()).Debug(fmt.Sprintf("Rejected arguments for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, callError), "error", callError)
 		if c.route.GetCommand().GetUsageMode() != pb.UsageMode_USAGE_MODE_SILENT {
-			usage, err := commandUsage(c, ev, prefix)
+			usage, asMarkdown, err := commandUsage(c, ev, prefix)
 			if err != nil {
 				slog.Warn(fmt.Sprintf("Failed to format usage for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", err)
 			} else {
-				r.sendReply(ctx, c, ev, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: usage}}}}}, event.invocation)
+				r.sendReply(ctx, c, ev, replyTextOrMarkdown(usage, asMarkdown), event.invocation)
 			}
 		}
 		return dispatch
@@ -439,9 +439,9 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 	}
 }
 
-// commandUsage 返回命令的本地化用法文本。CUSTOM 模式优先用插件的用法消息，格式化失败时记 Warn 并退回 Core 生成的
-// 「命令 | 别名 <参数>」格式。
-func commandUsage(c candidate, ev *pb.Event, prefix string) (string, error) {
+// commandUsage 返回命令的本地化用法文本及是否为通用 Markdown。CUSTOM 模式优先用插件的用法消息并保持纯文本，
+// 格式化失败时记 Warn 并退回 Core 生成的「命令 | 别名 <参数>」Markdown 提示。
+func commandUsage(c candidate, ev *pb.Event, prefix string) (string, bool, error) {
 	spec := c.route.GetCommand()
 	locales := []string{ev.GetActor().GetLocale(), c.defaultLocale()}
 	names := c.names
@@ -459,7 +459,7 @@ func commandUsage(c candidate, ev *pb.Event, prefix string) (string, error) {
 			text, err = catalog.Format(locales, spec.GetUsageKey(), map[string]string{"prefix": prefix, "command": prefix + command})
 		}
 		if err == nil {
-			return text, nil
+			return text, false, nil
 		}
 		slog.Warn(fmt.Sprintf("Failed to format custom usage for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", err)
 	}
@@ -494,5 +494,35 @@ func commandUsage(c candidate, ev *pb.Event, prefix string) (string, error) {
 		}
 	}
 
-	return corei18n.Messages().Format(locales, commandUsageKey, map[string]string{"prefix": prefix, "command": command, "aliases": aliases, "arguments": arguments})
+	formatted, err := corei18n.Messages().Format(locales, commandUsageKey, map[string]string{"usage": inlineCode(prefix + command + aliases + arguments)})
+	return formatted, true, err
+}
+
+// replyTextOrMarkdown 按格式构造路由器自带提示的消息链；不支持 Markdown 的平台由 Core 自动降级。
+func replyTextOrMarkdown(text string, asMarkdown bool) *pb.MessageChain {
+	if asMarkdown {
+		return &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Markdown{Markdown: &pb.MarkdownSegment{Content: text}}}}}
+	}
+	return &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: text}}}}}
+}
+
+// inlineCode 将动态命令名或用法片段安全包裹为 CommonMark 行内代码，避免内置反引号或换行破坏语法。
+func inlineCode(text string) string {
+	clean := strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " ")
+	longest, current := 0, 0
+	for _, r := range clean {
+		if r == '`' {
+			current++
+			if current > longest {
+				longest = current
+			}
+		} else {
+			current = 0
+		}
+	}
+	fence := strings.Repeat("`", longest+1)
+	if strings.HasPrefix(clean, "`") || strings.HasSuffix(clean, "`") || (strings.HasPrefix(clean, " ") && strings.HasSuffix(clean, " ") && strings.TrimSpace(clean) != "") {
+		return fence + " " + clean + " " + fence
+	}
+	return fence + clean + fence
 }

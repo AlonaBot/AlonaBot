@@ -40,11 +40,11 @@ func (r *Router) commandAllowed(ctx context.Context, c *candidate, ev *pb.Event,
 			if failure.GetCode() == pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
 				key = commandDisabledKey
 			}
-			text, err := corei18n.Messages().Format([]string{ev.GetActor().GetLocale(), c.defaultLocale()}, key, map[string]string{"command": deniedCommand})
+			text, err := corei18n.Messages().Format([]string{ev.GetActor().GetLocale(), c.defaultLocale()}, key, map[string]string{"command": inlineCode(deniedCommand)})
 			if err != nil {
 				slog.Warn(fmt.Sprintf("Failed to format the rejection for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", err)
 			} else {
-				r.sendReply(ctx, *c, ev, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: text}}}}}, nil)
+				r.sendReply(ctx, *c, ev, replyTextOrMarkdown(text, true), nil)
 			}
 		}
 		return false
