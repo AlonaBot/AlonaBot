@@ -45,20 +45,28 @@ func readSessionAccess(db *gorm.DB, id string) (SessionAccess, error) {
 	return access, err
 }
 
+// sessionProfileID 在调用方的读取事务中解析会话指定与实例缺省。
+func sessionProfileID(tx *gorm.DB, instance, session, defaultID string) (string, error) {
+	var assignments []Assignment
+	if err := tx.Where(clause.Eq{Column: columnInstance, Value: instance}).
+		Where(clause.IN{Column: columnSession, Values: []any{session, ""}}).Find(&assignments).Error; err != nil {
+		return "", err
+	}
+	id := ResolveAssignment(assignments, instance, session)
+	if id == "" {
+		id = defaultID
+	}
+	return id, nil
+}
+
 // SessionProfileAccess 在同一快照内按会话指定、实例缺省、基础配置文件的顺序读取设置。
 func (s *Store) SessionProfileAccess(ctx context.Context, instance, session, defaultID string) (SessionAccess, error) {
 	var access SessionAccess
 	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		var assignments []Assignment
-		if err := tx.Where(clause.Eq{Column: columnInstance, Value: instance}).
-			Where(clause.IN{Column: columnSession, Values: []any{session, ""}}).Find(&assignments).Error; err != nil {
+		id, err := sessionProfileID(tx, instance, session, defaultID)
+		if err != nil {
 			return err
 		}
-		id := ResolveAssignment(assignments, instance, session)
-		if id == "" {
-			id = defaultID
-		}
-		var err error
 		access, err = readSessionAccess(tx, id)
 		return err
 	}, &sql.TxOptions{ReadOnly: true})

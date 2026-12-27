@@ -65,8 +65,12 @@ func (c *Core) newManagement(ctx context.Context, components []runtime.Developme
 		Settings:           managedSettings,
 		Policy:             c.assembly.policy,
 		Router:             c.assembly.router,
-		Options:            c.assembly.options,
-		Tools:              c.assembly.tools,
+		CancelAgentProfile: func(pluginID, profileID string) {
+			c.assembly.broker.CancelProfile(pluginID, profileID)
+			c.assembly.continuations.CancelProfile(pluginID, profileID)
+		},
+		Options: c.assembly.options,
+		Tools:   c.assembly.tools,
 		SleepPolicy: func(ctx context.Context, in component.Install) (manage.SleepPolicy, error) {
 			return c.managementSleepPolicy(ctx, in, development[in.PluginID])
 		},

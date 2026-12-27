@@ -24,6 +24,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 // profiles 在现有目录锁与实例锁内建立管理快照；插件写入还持有相应包锁。
@@ -206,7 +207,7 @@ func (s *Service) profileOverrideRoutes(register func(string, func(*profile.Serv
 			respond(w, nil, errCodeComponentConfig)
 			return
 		}
-		respond(w, struct{}{}, s.changeProfileOverrides(r.Context(), p, id, func() error { return p.PatchPlugin(r.Context(), r.PathValue("id"), id, request) }))
+		respond(w, struct{}{}, s.patchProfilePlugin(r.Context(), p, r.PathValue("id"), id, request))
 	})
 
 	register("POST "+adminapi.Prefix+"/profiles/{id}/plugins/{plugin_id}/prune", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
@@ -324,7 +325,7 @@ func profileAssignmentID(raw json.RawMessage) (*string, error) {
 
 // RegisterProfiles 将可信调用的配置文件服务接入固定服务分流器，写入复用管理互斥。
 func (s *Service) RegisterProfiles(mux *router.Mux) {
-	for _, name := range []string{wire.ServiceProfileList, wire.ServiceProfileCurrent, wire.ServiceProfileAssign, wire.ServiceProfileSet, wire.ServiceProfileReplaceField} {
+	for _, name := range []string{wire.ServiceProfileList, wire.ServiceProfileCurrent, wire.ServiceProfileAssign, wire.ServiceProfileSet, wire.ServiceProfileSetAgent, wire.ServiceProfileCheckAgent, wire.ServiceProfileReplaceField} {
 		mux.Handle(name, s.callProfile)
 	}
 }
@@ -340,6 +341,10 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		request = &pb.ProfileCurrentRequest{}
 	case wire.ServiceProfileAssign:
 		request = &pb.ProfileAssignRequest{}
+	case wire.ServiceProfileSetAgent:
+		request = &wrapperspb.BoolValue{}
+	case wire.ServiceProfileCheckAgent:
+		request = &wrapperspb.StringValue{}
 	case wire.ServiceProfileSet:
 		request = &pb.ProfileSetRequest{}
 	case wire.ServiceProfileReplaceField:
@@ -367,11 +372,24 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		}
 	}
 	parent, _ := router.ParentInvocation(in)
-	if in.Target != wire.ServiceProfileList && in.Target != wire.ServiceProfileReplaceField {
+	if in.Target == wire.ServiceProfileSetAgent || in.Target == wire.ServiceProfileCheckAgent {
+		agent, failure := s.opt.Router.AgentID(ctx)
+		if failure != nil {
+			return wire.Response{Err: failure}
+		}
+		if caller.PluginID != agent || in.ParentCallID == 0 || parent == nil || parent.PluginID != agent {
+			return fail(denied("agent profile service requires an active agent invocation"))
+		}
+		if toggle, ok := request.(*wrapperspb.BoolValue); ok && !parent.AgentSwitch(toggle.Value) {
+			return fail(denied("agent switch requires the matching agent command"))
+		}
+	}
+	writeCurrent := in.Target == wire.ServiceProfileAssign || in.Target == wire.ServiceProfileSet || in.Target == wire.ServiceProfileSetAgent
+	if in.Target == wire.ServiceProfileCurrent || writeCurrent {
 		if in.ParentCallID == 0 || parent == nil || parent.PluginID != caller.PluginID || parent.DefaultTarget == nil {
 			return fail(precondition("profile service requires an active invocation with a default target"))
 		}
-		if in.Target == wire.ServiceProfileAssign || in.Target == wire.ServiceProfileSet {
+		if writeCurrent {
 			admin, err := s.opt.Policy.IsAdmin(ctx, parent.DefaultTarget.GetAdapterId(), parent.Event.GetActor())
 			if err != nil {
 				return fail(err)
@@ -383,7 +401,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	}
 
 	// 3. 查询只读快照；写操作沿原锁顺序尝试互斥，避免在途 Handler 等待管理操作排空自身。
-	if in.Target == wire.ServiceProfileAssign || in.Target == wire.ServiceProfileSet || in.Target == wire.ServiceProfileReplaceField {
+	if writeCurrent || in.Target == wire.ServiceProfileReplaceField {
 		if !s.catalog.TryLock() {
 			return fail(precondition("component management is in progress"))
 		}
@@ -395,9 +413,9 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	}
 	lockedID := ""
 	var schema *configschema.Schema
-	if in.Target == wire.ServiceProfileSet || in.Target == wire.ServiceProfileReplaceField {
+	if in.Target == wire.ServiceProfileSet || in.Target == wire.ServiceProfileSetAgent || in.Target == wire.ServiceProfileReplaceField {
 		lockedID = caller.PluginID
-		if s.opt.Components.CodeConfig(lockedID) != nil {
+		if in.Target != wire.ServiceProfileSetAgent && s.opt.Components.CodeConfig(lockedID) != nil {
 			return fail(errCodeComponentConfig)
 		}
 		value, _ := s.packages.LoadOrStore(lockedID, &sync.Mutex{})
@@ -454,6 +472,24 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 			s.opt.Router.CommandsChanged()
 		}
 		response = &pb.ProfileAssignResponse{}
+	case *wrapperspb.StringValue:
+		instance, chatType, chat, thread, err := message.ParseSID(request.Value)
+		if err != nil {
+			return fail(invalid(err.Error()))
+		}
+		selected = profiles.Resolve(instance, message.SID(instance, chatType, chat, thread))
+		response = wrapperspb.Bool(profiles.PluginEnabled(selected.ID, caller.PluginID))
+	case *wrapperspb.BoolValue:
+		current, err := profileSummary(ctx, profiles, selected.ID)
+		if err != nil {
+			return fail(err)
+		}
+		partialErr = s.patchProfilePlugin(ctx, profiles, selected.ID, caller.PluginID, profile.PluginPatch{Enabled: &request.Value})
+		var committed *profile.CommittedError
+		if partialErr != nil && !errors.As(partialErr, &committed) {
+			return fail(partialErr)
+		}
+		response = current
 	case *pb.ProfileSetRequest:
 		response, partialErr, err = s.setServiceProfileField(ctx, profiles, caller.PluginID, schema, selected.ID, parent, request)
 		if err != nil {
@@ -645,6 +681,29 @@ func (s *Service) replaceServiceProfileField(ctx context.Context, profiles *prof
 		partialErr = errors.Join(partialErr, err)
 	}
 	return result, partialErr, nil
+}
+
+// patchProfilePlugin 管理页与命令共用配置文件开关，只在提交后取消对应 Agent 任务。
+func (s *Service) patchProfilePlugin(ctx context.Context, profiles *profile.Service, profileID, pluginID string, patch profile.PluginPatch) error {
+	change := func() error {
+		err := profiles.PatchPlugin(ctx, profileID, pluginID, patch)
+		var committed *profile.CommittedError
+		if err != nil && !errors.As(err, &committed) {
+			return err
+		}
+		if patch.Enabled != nil && !*patch.Enabled && profiles.IsAgent(pluginID) && s.opt.CancelAgentProfile != nil {
+			s.opt.CancelAgentProfile(pluginID, profileID)
+		}
+		// 单独切换开关只刷新命令，覆盖变更由 changeProfileOverrides 统一发布。
+		if len(patch.Overrides) == 0 && s.opt.Router != nil {
+			s.opt.Router.CommandsChanged()
+		}
+		return err
+	}
+	if len(patch.Overrides) == 0 {
+		return change()
+	}
+	return s.changeProfileOverrides(ctx, profiles, pluginID, change)
 }
 
 // changeProfileOverrides 在写入提交后刷新命令与在线覆盖，并汇总提交后发生的错误。

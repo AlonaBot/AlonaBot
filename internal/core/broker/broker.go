@@ -105,6 +105,17 @@ func (b *Broker) Release(c router.Caller) {
 	}
 }
 
+// CancelProfile 结束停用配置文件下已转发给 Agent 的会话请求，保留无会话的管理调用。
+func (b *Broker) CancelProfile(pluginID, profileID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for inv, origin := range b.calls {
+		if inv.PluginID == pluginID && inv.DefaultTarget != nil && inv.ProfileID == profileID {
+			origin.cancel()
+		}
+	}
+}
+
 // locatedService 固定一次查找取得的 Service 声明与目标代次。
 type locatedService struct {
 	pluginID     string
@@ -230,6 +241,12 @@ func (b *Broker) invokeService(ctx context.Context, c router.Caller, in *wire.In
 		return wire.Response{Err: rejected}
 	}
 
+	if located.fromSnapshot {
+		if failure := b.router.CheckAgentAccess(ctx, pluginID, invocation.DefaultTarget); failure != nil {
+			return wire.Response{Err: failure}
+		}
+	}
+
 	// 准入全部通过后才唤醒；等待不持转发表锁，也不占目标 Session 的业务槽。
 	if b.ensureActive != nil && !located.fixedSession {
 		release, err := b.ensureActive(ctx, pluginID, int64(len(payload.Bytes)))
@@ -287,6 +304,10 @@ func (b *Broker) invokeService(ctx context.Context, c router.Caller, in *wire.In
 		return wire.Response{Err: rejected}
 	}
 	defer finish()
+	// 登记后再读开关，覆盖准入到登记之间发生的停用。此后的停用由 CancelProfile 取消。
+	if failure := b.router.CheckAgentAccess(ctx, pluginID, invocation.DefaultTarget); failure != nil {
+		return wire.Response{Err: failure}
+	}
 
 	response, err := plugin.Call(ctx, wire.Request{Target: service.GetRouteId(), Deadline: deadline, Attach: invocation,
 		Payload: outbound})
