@@ -500,7 +500,7 @@ func TestAdapterFieldNumbers(t *testing.T) {
 		"MessageCombination":           {"name", "formats", "description", "example_json"},
 		"MessageDescription":           {"formats", "extensions", "combinations"},
 		"DescribeMessageRequest":       {"to"},
-		"SendRequest":                  {"to", "chain", "keep_segment_indexes", "reply_config", "mention", "quote", "prefix", "forward_threshold"},
+		"SendRequest":                  {"to", "chain", "keep_segment_indexes", "reply_config", "mention", "quote", "prefix", "forward_threshold", "forward_config"},
 		"CheckMessageResponse":         {"status"},
 		"TextLimit":                    {"max", "unit"},
 		"MediaSource":                  {"media_ref", "incoming_ref", "https_url", "inline_base64", "platform_file", "mime"},

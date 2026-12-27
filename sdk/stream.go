@@ -201,11 +201,11 @@ func (s *streamOutput) flush(wait bool) error {
 		return err
 	}
 
-	// 1. Send the first text with reply settings, or edit the existing message under its throttle.
+	// 1. Send the first text with the platform forwarding threshold, or edit the existing message under its throttle.
 	var result *message.SendResult
 	var err error
 	if s.attempted == 0 {
-		result, err = s.context.send(message.Text(s.text.String()), registry.SendOptions{ReplyConfig: true})
+		result, err = s.context.send(message.Text(s.text.String()), registry.SendOptions{ForwardConfig: true})
 		if result != nil && result.Status == message.SendAccepted {
 			s.current.Ref = result.Ref()
 		}

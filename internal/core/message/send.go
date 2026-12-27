@@ -110,7 +110,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if target == nil {
 		return reject(nil, pb.ErrorCode_ERROR_CODE_NO_DEFAULT_TARGET, "no default target")
 	}
-	if (request.ReplyConfig || request.Mention || request.Quote) && !proto.Equal(target, defaultTarget) {
+	if (request.ReplyConfig || request.ForwardConfig || request.Mention || request.Quote) && !proto.Equal(target, defaultTarget) {
 		return reject(request.To, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "mention, quote and reply configuration require the default target")
 	}
 	if request.ForwardThreshold < 0 {

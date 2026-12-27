@@ -7,5 +7,6 @@ type SendOptions struct {
 	Prefix             string
 	ForwardThreshold   int
 	ReplyConfig        bool
+	ForwardConfig      bool
 	KeepSegmentIndexes bool
 }

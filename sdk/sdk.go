@@ -70,6 +70,7 @@ type invocation struct {
 	defaultTarget   *pb.Target  // trusted chat target inherited by calls without an event
 	chatType        pb.ChatType // trusted chat type inherited by calls without an event
 	commandConsumed bool        // whether Core's command stage consumed the message
+	commandRoute    bool        // whether this handler or continuation received a command invocation
 	event           *pb.Event
 	eventOnce       sync.Once
 	publicEvent     *message.Event
@@ -125,10 +126,15 @@ func (c *invocation) target() *pb.Target {
 	return target
 }
 
-// Reply sends text and optional segments to the default chat using the configured reply behavior.
+// Reply sends feedback to the default chat.
 func (c *invocation) Reply(text string, more ...message.Segment) error {
 	chain := append(message.Chain{message.Text(text)}, more...)
-	_, err := c.send(chain, registry.SendOptions{ReplyConfig: true})
+	return c.reply(chain)
+}
+
+// reply requests automatic decorations only for command routes. Core verifies the route and first reply.
+func (c *invocation) reply(chain message.Content) error {
+	_, err := c.send(chain, registry.SendOptions{ReplyConfig: c.commandRoute, ForwardConfig: !c.commandRoute})
 	return err
 }
 

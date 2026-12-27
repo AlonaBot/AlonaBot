@@ -67,12 +67,12 @@ func replyRoot(inv *router.Invocation, target *pb.Target) *router.Invocation {
 }
 
 // prepareReply 按发送请求修饰已渲染消息，返回原片段映射和供编辑使用的修饰。
-// 只有明确使用管理员配置的请求占用可信消息根的首条资格。
+// 只有请求平台修饰的命令反馈占用可信消息根的首条资格。
 func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *router.Invocation, target *pb.Target, instance adapter.Instance, request *pb.SendRequest) (*pb.MessageChain, replyDecoration, *replySession, replySources, error) {
 	// 1. 确定修饰的消息来源；直接发送不读取配置或占用首条资格。
 	chain := request.Chain
 	root := replyRoot(inv, target)
-	configured := request.ReplyConfig && root != nil
+	configured := (request.ReplyConfig || request.ForwardConfig) && root != nil
 	manual := request.Mention || request.Quote || request.Prefix != "" || request.ForwardThreshold != 0
 	if !configured && !manual {
 		return chain, replyDecoration{}, nil, nil, nil
@@ -120,8 +120,9 @@ func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *r
 		return chain, replyDecoration{}, nil, nil, nil
 	}
 	_, claimed := s.replyRoots[root]
-	first := configured && !claimed
-	explicit := !configured || first
+	feedback := configured && request.ReplyConfig && inv.CommandFeedback()
+	first := feedback && !claimed
+	explicit := !feedback || first
 	if explicit && (request.Mention && actor == nil || request.Quote && messageID == "") {
 		s.replyMu.Unlock()
 		return nil, replyDecoration{}, nil, nil, &wire.CallError{ErrorInfo: &pb.ErrorInfo{

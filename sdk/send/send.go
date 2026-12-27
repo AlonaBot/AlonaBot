@@ -18,12 +18,13 @@ import (
 //
 //	result, err := c.Send(content, send.Options{Mention: true, Quote: true})
 //
-// The zero value sends content directly. Mention, Quote and ReplyConfig require
-// the handler's default target. ForwardThreshold is a nonnegative count of
-// Unicode code points. Zero supplies no explicit threshold. With ReplyConfig,
-// explicit Mention, Quote and Prefix decorate only the call's first configured
-// reply, while ForwardThreshold applies to each message. With
-// KeepSegmentIndexes, Core returns [errcode.FailedPrecondition] if any
+// The zero value sends content directly. Mention, Quote, ReplyConfig and ForwardConfig
+// require the handler's default target. ForwardConfig uses the platform's long
+// message threshold. ReplyConfig also applies automatic decorations to the first
+// configured command reply. For that mode, explicit Mention, Quote and Prefix
+// apply only to the first command reply. ForwardThreshold overrides the platform
+// threshold when positive and counts Unicode code points. Negative values are invalid.
+// With KeepSegmentIndexes, Core returns [errcode.FailedPrecondition] if any
 // BeforeSend hook changes the chain after normalization, even if the original
 // segment indexes are unchanged.
 type Options struct {
@@ -32,6 +33,7 @@ type Options struct {
 	Prefix             string
 	ForwardThreshold   int
 	ReplyConfig        bool
+	ForwardConfig      bool
 	KeepSegmentIndexes bool
 }
 

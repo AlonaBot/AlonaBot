@@ -400,7 +400,13 @@ func (r *Router) runCommand(ctx context.Context, c candidate, ev *pb.Event, even
 	return dispatch
 }
 
-// sendReply 以命令路由的身份把 chain 回复到触发事件的会话。parent 为 nil 时按该路由的 Profile 新建调用上下文；
+// CommandFeedback 报告当前调用是否来自命令路由。Raw 订阅和命令派生的服务调用均无命令反馈资格。
+func (inv *Invocation) CommandFeedback() bool {
+	command := inv.candidate.route.GetCommand()
+	return command != nil && command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_RAW
+}
+
+// sendReply 把 chain 回复到触发事件的会话。parent 为 nil 时按该路由的 Profile 新建调用上下文；
 // 失败只记录日志。
 func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain *pb.MessageChain, parent *Invocation) {
 	if parent == nil {
@@ -409,11 +415,11 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 			slog.Warn(fmt.Sprintf("Failed to read the reply profile for component %s: %v", c.pluginID, err), "plugin_id", c.pluginID, "error", err)
 			return
 		}
-		parent = &Invocation{ProfileID: profileID, Depth: 1, PluginID: c.pluginID, Event: ev, DefaultTarget: ev.GetTarget()}
+		parent = &Invocation{ProfileID: profileID, Depth: 1, PluginID: c.pluginID, RouteID: c.route.GetRouteId(), candidate: c, Event: ev, DefaultTarget: ev.GetTarget()}
 		defer parent.Begin()()
 	}
 
-	request := &pb.SendRequest{Chain: chain, ReplyConfig: true}
+	request := &pb.SendRequest{Chain: chain, ReplyConfig: parent.CommandFeedback(), ForwardConfig: true}
 	encoded, err := proto.Marshal(request)
 	if err != nil {
 		slog.Warn(fmt.Sprintf("Failed to encode the reply from component %s: %v", c.pluginID, err), "error", err)
