@@ -98,7 +98,11 @@ func WireSession(ctx context.Context) (*wire.Session, error) {
 
 // Ready selects and checks one activation for the entire call.
 func Ready(ctx context.Context) (ReadySession, error) {
-	runtime := componentFor(ctx)
+	return componentFor(ctx).ready()
+}
+
+// ready checks the selected launch even if the process default changes concurrently.
+func (runtime *Component) ready() (ReadySession, error) {
 	if runtime == nil {
 		return ReadySession{}, &errcode.Error{Code: errcode.FailedPrecondition, Message: "plugin session is not active"}
 	}
@@ -153,4 +157,18 @@ func ProfileOverrides(ctx context.Context) (map[string]map[string]json.RawMessag
 		}
 	}
 	return result, nil
+}
+
+// ConfigSession requires the caller's configuration source to belong to the active launch.
+func ConfigSession(ctx context.Context, source ProfileSource) (ReadySession, error) {
+	runtime := componentFor(ctx)
+	session, err := runtime.ready()
+	if err != nil {
+		return ReadySession{}, err
+	}
+	binding := runtime.profiles.Load()
+	if binding == nil || binding.source != source {
+		return ReadySession{}, errcode.FailedPrecondition.New("configuration belongs to a different plugin session")
+	}
+	return session, nil
 }

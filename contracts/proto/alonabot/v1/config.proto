@@ -22,3 +22,15 @@ message ConfigUpdateResponse {
   uint64 revision = 6;
   repeated ConfigCorrection corrections = 7;
 }
+
+// ConfigPatchRequest 由当前 Session 提交基础配置的局部变更，身份由 Core 绑定。
+message ConfigPatchRequest {
+  uint64 base_revision = 1;
+  bytes patch_json = 2;
+}
+
+// ConfigPatchResponse 只返回已提交的修订与变更路径，省略配置值。
+message ConfigPatchResponse {
+  uint64 revision = 1;
+  repeated string changed_paths = 2;
+}

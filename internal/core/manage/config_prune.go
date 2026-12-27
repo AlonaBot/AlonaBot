@@ -93,6 +93,9 @@ func (s *Service) pruneConfig(ctx context.Context, id string) (*pendingConfig, e
 	}
 	unlock := s.lock(id)
 	defer unlock()
+	if err := s.reconcileBeforeConfigWrite(ctx, id); err != nil {
+		return nil, err
+	}
 	schema, err := s.configResources(ctx, id)
 	if err != nil {
 		return nil, err

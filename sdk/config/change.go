@@ -8,3 +8,11 @@ type Change struct {
 	New              Config
 	ChangedPaths     []string
 }
+
+// UpdateResult describes a committed base configuration, including when a
+// subsequent snapshot file write fails. Revision is zero without confirmation.
+type UpdateResult struct {
+	Revision     uint64
+	ChangedPaths []string
+	Changed      bool
+}

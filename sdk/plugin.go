@@ -336,11 +336,18 @@ func (p *Plugin) OnConfigLoad(fn func(context.Context, json.RawMessage) (json.Ra
 //
 // [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
 func (p *Plugin) Config() config.Config {
+	base, _ := p.ConfigSnapshot()
+	return base
+}
+
+// ConfigSnapshot reads the base configuration and its revision from one publication.
+// Use the revision with [Plugin.UpdateConfig]. Like [Plugin.Config], it panics before preparation.
+func (p *Plugin) ConfigSnapshot() (config.Config, uint64) {
 	current := p.configState.Load()
 	if current == nil {
 		panic("config is not prepared")
 	}
-	return current.base
+	return current.base, current.revision
 }
 
 // OnConfigChanged registers fn to apply a configuration change without restarting

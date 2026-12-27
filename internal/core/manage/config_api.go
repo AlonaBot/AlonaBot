@@ -337,6 +337,9 @@ func (s *Service) redactConfig(ctx context.Context, active string, schema, snaps
 func (s *Service) writeConfig(ctx context.Context, id string, base *string, raw []byte, patch bool, revision *uint64) (*pendingConfig, error) {
 	unlock := s.lock(id)
 	defer unlock()
+	if err := s.reconcileBeforeConfigWrite(ctx, id); err != nil {
+		return nil, err
+	}
 	return s.writeConfigLocked(ctx, id, base, raw, patch, revision)
 }
 
@@ -772,9 +775,8 @@ func resolveOptionsPage(r *http.Request, q options.Query, page options.Page) opt
 	return page
 }
 
-// writeDevelopmentConfig 校验开发组件配置并写入编辑文件，保留未被替换的 secret。
-func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string, schema, previous, candidate []byte, patch bool, revision *uint64) (*pendingConfig, error) {
-	// 1. 复用实例秘密保留规则，校验完成后才替换开发编辑文件。
+// preparePlainConfig 在数组替换前按模板和位置保留省略的秘密，再补齐并校验完整配置。
+func preparePlainConfig(schema, previous, candidate []byte, patch bool) ([]byte, error) {
 	var current, prior map[string]any
 	if err := decodeConfigObject(candidate, &current); err != nil {
 		return nil, err
@@ -808,7 +810,13 @@ func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string,
 	if err := parsed.Validate(current); err != nil {
 		return nil, err
 	}
-	candidate, err = json.Marshal(current)
+	return json.Marshal(current)
+}
+
+// writeDevelopmentConfig 校验开发组件配置并写入编辑文件，保留未被替换的 secret。
+func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string, schema, previous, candidate []byte, patch bool, revision *uint64) (*pendingConfig, error) {
+	// 1. 复用实例秘密保留规则，校验完成后才替换开发编辑文件。
+	candidate, err := preparePlainConfig(schema, previous, candidate, patch)
 	if err != nil {
 		return nil, err
 	}

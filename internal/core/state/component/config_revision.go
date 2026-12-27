@@ -172,10 +172,11 @@ func (s *Store) ConfigOperation(ctx context.Context, id, operationID string) (Co
 	return operation, nil
 }
 
-// ConfigOperations 返回指定插件的全部配置操作，用于恢复与引用回收。
-func (s *Store) ConfigOperations(ctx context.Context, id string) ([]ConfigOperation, error) {
+// UnfinishedConfigOperations 只读取指定插件的未完成配置操作，用于恢复与引用回收。
+func (s *Store) UnfinishedConfigOperations(ctx context.Context, id string) ([]ConfigOperation, error) {
 	var operations []ConfigOperation
-	err := s.db.WithContext(ctx).Where(&ConfigOperation{PluginID: id}).Find(&operations).Error
+	err := s.db.WithContext(ctx).Where(&ConfigOperation{PluginID: id}).
+		Not(&ConfigOperation{State: "applied"}).Not(&ConfigOperation{State: "failed"}).Find(&operations).Error
 	return operations, err
 }
 
@@ -211,14 +212,12 @@ func (s *Store) ConfigProtectedSnapshots(ctx context.Context, id string) ([][]by
 		return nil, err
 	}
 	result := [][]byte{[]byte(current.ConfigJSON)}
-	operations, err := s.ConfigOperations(ctx, id)
+	operations, err := s.UnfinishedConfigOperations(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	for _, op := range operations {
-		if op.State != "applied" && op.State != "failed" {
-			result = append(result, []byte(op.ConfigJSON))
-		}
+		result = append(result, []byte(op.ConfigJSON))
 	}
 	return result, nil
 }
