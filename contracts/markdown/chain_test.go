@@ -48,3 +48,11 @@ func TestPlainChainReturnsInputWhenNoMarkdownPresent(t *testing.T) {
 		t.Fatal("expected PlainChain to return original pointer when no markdown segments exist")
 	}
 }
+
+func TestPlainTextStripsHeadingHashes(t *testing.T) {
+	got := markdown.PlainText("### Available Chat Models\n\n- **gpt-5**\n- `claude`")
+	want := "Available Chat Models\n\n- gpt-5\n- claude"
+	if got != want {
+		t.Fatalf("PlainText =\n%q\nwant:\n%q", got, want)
+	}
+}

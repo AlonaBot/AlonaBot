@@ -152,7 +152,9 @@ func (r *renderer) node(n ast.Node) error {
 		return nil
 	case *ast.Heading:
 		r.newline()
-		r.write(strings.Repeat("#", v.Level) + " ")
+		if !r.plain {
+			r.write(strings.Repeat("#", v.Level) + " ")
+		}
 	case *ast.Blockquote:
 		r.newline()
 		old := r.prefix
