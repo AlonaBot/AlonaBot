@@ -1,0 +1,10 @@
+name: Prepare SDK CLI
+description: Build the AlonaBot CLI from the version selected by the component module
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        go mod download github.com/AlonaBot/AlonaBot
+        env GOTOOLCHAIN="$(go env GOVERSION)" go -C "$(go list -m -f '{{.Dir}}' github.com/AlonaBot/AlonaBot)" install ./cmd/alonabot

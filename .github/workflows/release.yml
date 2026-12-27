@@ -57,10 +57,8 @@ jobs:
         with:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: ./.github/actions/go-environment
         with:
-          go-version-file: go.mod
-          cache: true
           cache-dependency-path: |
             go.sum
             tests/go.sum
@@ -144,21 +142,68 @@ jobs:
             pip install --quiet cowsay && npm install --silent --global semver
             cowsay -t ok >/dev/null && semver 1.2.3'
           docker compose -f dist/bundle/docker-compose.yml config --quiet
-      - name: Push verified platform image
+  approve:
+    name: Approve release publication
+    needs: [archives, image]
+    runs-on: ubuntu-latest
+    environment:
+      name: release-approval
+    permissions:
+      contents: read
+    steps:
+      - run: echo 'Release checks and image validation passed.'
+
+  publish-images:
+    name: Publish platform image (${{ matrix.arch }})
+    needs: approve
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      packages: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: distribution
+          path: dist
+      - name: Push approved platform image
         env:
           REGISTRY_TOKEN: ${{ github.token }}
           ARCH: ${{ matrix.arch }}
         shell: bash
         run: |
           set -euo pipefail
+          image="ghcr.io/alonabot/alonabot:${TAG#v}-$ARCH"
+          mkdir -p "$RUNNER_TEMP/distribution"
+          tar -xzf "dist/bundle/alonabot-${TAG#v}-linux-$ARCH.tar.gz" -C "$RUNNER_TEMP/distribution" --strip-components=1
+          mkdir -p "$RUNNER_TEMP/distribution/data"
           export DOCKER_CONFIG="$RUNNER_TEMP/docker-auth"
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           unset REGISTRY_TOKEN
-          docker push "ghcr.io/alonabot/alonabot:${TAG#v}-$ARCH"
+          docker buildx create --use
+          docker buildx build --target published --platform "linux/$ARCH" \
+            --build-context "distribution=$RUNNER_TEMP/distribution" \
+            --label org.opencontainers.image.source=https://github.com/AlonaBot/AlonaBot \
+            --label "org.opencontainers.image.version=${TAG#v}" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --label org.opencontainers.image.licenses=MIT \
+            -t "$image" --push .
 
   publish:
     name: Publish release
-    needs: image
+    needs: publish-images
     runs-on: ubuntu-latest
     permissions:
       contents: write

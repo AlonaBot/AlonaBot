@@ -114,10 +114,8 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: ./.github/actions/go-environment
         with:
-          go-version-file: go.mod
-          cache: true
           cache-dependency-path: |
             go.sum
             tests/go.sum
@@ -227,10 +225,8 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: ./.github/actions/go-environment
         with:
-          go-version-file: go.mod
-          cache: true
           cache-dependency-path: |
             go.sum
             tests/go.sum
@@ -285,10 +281,8 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: ./.github/actions/go-environment
         with:
-          go-version-file: go.mod
-          cache: true
           cache-dependency-path: |
             go.sum
             tests/go.sum
@@ -328,10 +322,8 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: ./.github/actions/go-environment
         with:
-          go-version-file: go.mod
-          cache: true
           cache-dependency-path: |
             go.sum
             tests/go.sum
@@ -377,10 +369,8 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: ./.github/actions/go-environment
         with:
-          go-version-file: go.mod
-          cache: true
           cache-dependency-path: |
             go.sum
             tests/go.sum
