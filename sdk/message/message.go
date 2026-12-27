@@ -176,9 +176,10 @@ func Forward(items ...ForwardItem) ForwardSegment { return native.Forward(items.
 //		message.Text(title),
 //	}
 //
-// Sending or editing requires a target instance that supports message.markdown.
-// Core renders the content to rich text and rejects content it cannot represent
-// with text entities, such as Markdown images or raw HTML.
+// When the target instance supports message.markdown, Core renders the content
+// to rich text and rejects content it cannot represent with text entities, such
+// as Markdown images or raw HTML. When the target instance does not support
+// message.markdown, Core degrades the segment to plain text automatically.
 //
 // See [Send Markdown].
 //

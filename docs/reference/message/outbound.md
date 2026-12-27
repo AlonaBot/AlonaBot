@@ -125,7 +125,7 @@ Telegram MarkdownV2 等平台方言通过对应 Adapter 声明的 Action 发送�
 
 ### 出站渲染
 
-Core 在出站 Hook 前统一渲染通用 Markdown 并应用回复前缀；`TextSegment.core_markdown` 保留原格式归属，发送和预检按 Markdown 策略核对实际文本。每次 Hook 回包先补齐引用目标，再清除外部标记并从可追溯原文恢复归属；目录 Schema 隐藏该内部字段。`AdapterSendRequest` 只携带实例、目标、链和代次。
+Core 在出站 Hook 前统一处理通用 Markdown 并应用回复前缀。目标实例支持 `message.markdown` 时，Core 核对 Markdown 格式策略后将其渲染为带 `TextSegment.core_markdown` 归属的富文本，图片和原始 HTML 返回 `UNSUPPORTED`；目标实例不支持 `message.markdown` 时，Core 自动将通用 Markdown 降级为普通纯文本片段，交由后续 `text` 策略核对。每次 Hook 回包先补齐引用目标，再清除外部标记并从可追溯原文恢复归属；目录 Schema 隐藏该内部字段。`AdapterSendRequest` 只携带实例、目标、链和代次。
 
 Core 与 Adapter SDK 须配套构建。
 
