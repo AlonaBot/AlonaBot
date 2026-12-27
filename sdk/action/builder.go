@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/platform"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/AlonaBot/sdk/tool"
 )
@@ -172,6 +174,24 @@ func (d ChatDefinition[P, R]) Effect(effect tool.Effect) ChatDefinition[P, R] {
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (d ChatDefinition[P, R]) Permission(required permission.Permission) ChatDefinition[P, R] {
 	d.permission = required
+	return d
+}
+
+// ChatTypes limits which conversation kinds can discover and execute this action.
+//
+//	def = def.ChatTypes(message.ChatGroup, message.ChatChannel)
+//
+// When omitted, Core accepts any conversation type for backward compatibility.
+// Calling ChatTypes replaces any previously declared list.
+func (d ChatDefinition[P, R]) ChatTypes(types ...message.ChatType) ChatDefinition[P, R] {
+	allowed := make([]pb.ChatType, 0, len(types))
+	for _, chatType := range types {
+		value := pb.ChatType(chatType)
+		if !slices.Contains(allowed, value) {
+			allowed = append(allowed, value)
+		}
+	}
+	d.chatTypes = allowed
 	return d
 }
 

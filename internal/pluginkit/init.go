@@ -193,7 +193,7 @@ func sdkVersion(version string) string {
 
 // templates 是 alonabot init 的工程骨架，文件规则见 templates/README.md。
 //
-//go:embed all:templates/common templates/plugin templates/adapter templates/webui
+//go:embed all:templates/common templates/plugin templates/agent templates/adapter templates/webui
 var templates embed.FS
 
 // templateData 是 .tmpl 模板可用的字段。
@@ -207,8 +207,10 @@ func templateFiles(role manifest.Role, data templateData) (map[string][]byte, er
 	// 1. 根据角色确定模板目录，先通用再角色专用，使同名角色文件覆盖通用版本。
 	dirs := []string{"templates/common"}
 	switch role {
-	case manifest.RolePlugin, manifest.RoleAgent:
+	case manifest.RolePlugin:
 		dirs = append(dirs, "templates/plugin")
+	case manifest.RoleAgent:
+		dirs = append(dirs, "templates/agent")
 	case manifest.RoleAdapter, manifest.RoleWebUI:
 		dirs = append(dirs, "templates/"+string(role))
 	}

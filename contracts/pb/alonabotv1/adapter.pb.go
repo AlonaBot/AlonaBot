@@ -1433,9 +1433,11 @@ type ActionDeclaration struct {
 	// Agent 执行该动作没有策略覆盖时，READ_ONLY 默认允许，其余类别默认拒绝。
 	Effect ToolEffect `protobuf:"varint,8,opt,name=effect,proto3,enum=alonabot.v1.ToolEffect" json:"effect,omitempty"`
 	// 触发 Agent 执行该动作的用户须满足的条件，只含用户权限；缺省时不限制。
-	Permission    *Permission `protobuf:"bytes,9,opt,name=permission,proto3" json:"permission,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Permission *Permission `protobuf:"bytes,9,opt,name=permission,proto3" json:"permission,omitempty"`
+	// 允许执行该会话动作的聊天类型；仅对 ACTION_SCOPE_CHAT 生效，空列表表示不限制。
+	AllowedChatTypes []ChatType `protobuf:"varint,10,rep,packed,name=allowed_chat_types,json=allowedChatTypes,proto3,enum=alonabot.v1.ChatType" json:"allowed_chat_types,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ActionDeclaration) Reset() {
@@ -1527,6 +1529,13 @@ func (x *ActionDeclaration) GetEffect() ToolEffect {
 func (x *ActionDeclaration) GetPermission() *Permission {
 	if x != nil {
 		return x.Permission
+	}
+	return nil
+}
+
+func (x *ActionDeclaration) GetAllowedChatTypes() []ChatType {
+	if x != nil {
+		return x.AllowedChatTypes
 	}
 	return nil
 }
@@ -2971,7 +2980,7 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"instanceId\x12+\n" +
 	"\x06target\x18\x02 \x01(\v2\x13.alonabot.v1.TargetR\x06target\x120\n" +
 	"\x14platform_message_ids\x18\x03 \x03(\tR\x12platformMessageIds\x12/\n" +
-	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\"\xfc\x02\n" +
+	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\"\xc1\x03\n" +
 	"\x11ActionDeclaration\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\rR\aversion\x12.\n" +
@@ -2983,7 +2992,9 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"\x06effect\x18\b \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\x127\n" +
 	"\n" +
 	"permission\x18\t \x01(\v2\x17.alonabot.v1.PermissionR\n" +
-	"permission\"m\n" +
+	"permission\x12C\n" +
+	"\x12allowed_chat_types\x18\n" +
+	" \x03(\x0e2\x15.alonabot.v1.ChatTypeR\x10allowedChatTypes\"m\n" +
 	"\x16AdapterDiscoverRequest\x12#\n" +
 	"\x02to\x18\x01 \x01(\v2\x13.alonabot.v1.TargetR\x02to\x12.\n" +
 	"\x13adapter_instance_id\x18\x02 \x01(\tR\x11adapterInstanceId\"\xfb\x01\n" +
@@ -3173,10 +3184,11 @@ var file_alonabot_v1_adapter_proto_goTypes = []any{
 	(*Event)(nil),                        // 51: alonabot.v1.Event
 	(ToolEffect)(0),                      // 52: alonabot.v1.ToolEffect
 	(*Permission)(nil),                   // 53: alonabot.v1.Permission
-	(SupportStatus)(0),                   // 54: alonabot.v1.SupportStatus
-	(ToolPolicy)(0),                      // 55: alonabot.v1.ToolPolicy
-	(*MessageDescription)(nil),           // 56: alonabot.v1.MessageDescription
-	(*ForwardSegment)(nil),               // 57: alonabot.v1.ForwardSegment
+	(ChatType)(0),                        // 54: alonabot.v1.ChatType
+	(SupportStatus)(0),                   // 55: alonabot.v1.SupportStatus
+	(ToolPolicy)(0),                      // 56: alonabot.v1.ToolPolicy
+	(*MessageDescription)(nil),           // 57: alonabot.v1.MessageDescription
+	(*ForwardSegment)(nil),               // 58: alonabot.v1.ForwardSegment
 }
 var file_alonabot_v1_adapter_proto_depIdxs = []int32{
 	45, // 0: alonabot.v1.AdapterDescriptor.capabilities:type_name -> alonabot.v1.Capability
@@ -3201,36 +3213,37 @@ var file_alonabot_v1_adapter_proto_depIdxs = []int32{
 	2,  // 19: alonabot.v1.ActionDeclaration.scope:type_name -> alonabot.v1.ActionScope
 	52, // 20: alonabot.v1.ActionDeclaration.effect:type_name -> alonabot.v1.ToolEffect
 	53, // 21: alonabot.v1.ActionDeclaration.permission:type_name -> alonabot.v1.Permission
-	49, // 22: alonabot.v1.AdapterDiscoverRequest.to:type_name -> alonabot.v1.Target
-	22, // 23: alonabot.v1.DiscoveredAction.declaration:type_name -> alonabot.v1.ActionDeclaration
-	54, // 24: alonabot.v1.DiscoveredAction.support:type_name -> alonabot.v1.SupportStatus
-	54, // 25: alonabot.v1.DiscoveredAction.availability:type_name -> alonabot.v1.SupportStatus
-	55, // 26: alonabot.v1.DiscoveredAction.policy:type_name -> alonabot.v1.ToolPolicy
-	49, // 27: alonabot.v1.AdapterDiscoverResponse.target:type_name -> alonabot.v1.Target
-	24, // 28: alonabot.v1.AdapterDiscoverResponse.actions:type_name -> alonabot.v1.DiscoveredAction
-	56, // 29: alonabot.v1.AdapterDiscoverResponse.messages:type_name -> alonabot.v1.MessageDescription
-	6,  // 30: alonabot.v1.AdapterDiscoverResponse.events:type_name -> alonabot.v1.EventDeclaration
-	5,  // 31: alonabot.v1.AdapterDiscoverResponse.permissions:type_name -> alonabot.v1.PermissionDeclaration
-	4,  // 32: alonabot.v1.AdapterDiscoverResponse.extensions:type_name -> alonabot.v1.ExtensionDeclaration
-	49, // 33: alonabot.v1.ActionRequest.to:type_name -> alonabot.v1.Target
-	49, // 34: alonabot.v1.AdapterActionRequest.target:type_name -> alonabot.v1.Target
-	44, // 35: alonabot.v1.CommandMenuItem.descriptions:type_name -> alonabot.v1.CommandMenuItem.DescriptionsEntry
-	31, // 36: alonabot.v1.AdapterCommandsSyncRequest.commands:type_name -> alonabot.v1.CommandMenuItem
-	35, // 37: alonabot.v1.CommandMenu.scope:type_name -> alonabot.v1.CommandMenuScope
-	36, // 38: alonabot.v1.CommandMenu.commands:type_name -> alonabot.v1.CommandMenuEntry
-	37, // 39: alonabot.v1.CommandMenuRequest.menu:type_name -> alonabot.v1.CommandMenu
-	35, // 40: alonabot.v1.CommandMenuPosition.scope:type_name -> alonabot.v1.CommandMenuScope
-	36, // 41: alonabot.v1.CommandMenuResponse.commands:type_name -> alonabot.v1.CommandMenuEntry
-	34, // 42: alonabot.v1.CommandMenuResponse.config:type_name -> alonabot.v1.CommandMenuConfig
-	39, // 43: alonabot.v1.CommandMenuResponse.positions:type_name -> alonabot.v1.CommandMenuPosition
-	49, // 44: alonabot.v1.AdapterReadNodesRequest.target:type_name -> alonabot.v1.Target
-	57, // 45: alonabot.v1.AdapterReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
-	22, // 46: alonabot.v1.AdapterOperationsResponse.operations:type_name -> alonabot.v1.ActionDeclaration
-	47, // [47:47] is the sub-list for method output_type
-	47, // [47:47] is the sub-list for method input_type
-	47, // [47:47] is the sub-list for extension type_name
-	47, // [47:47] is the sub-list for extension extendee
-	0,  // [0:47] is the sub-list for field type_name
+	54, // 22: alonabot.v1.ActionDeclaration.allowed_chat_types:type_name -> alonabot.v1.ChatType
+	49, // 23: alonabot.v1.AdapterDiscoverRequest.to:type_name -> alonabot.v1.Target
+	22, // 24: alonabot.v1.DiscoveredAction.declaration:type_name -> alonabot.v1.ActionDeclaration
+	55, // 25: alonabot.v1.DiscoveredAction.support:type_name -> alonabot.v1.SupportStatus
+	55, // 26: alonabot.v1.DiscoveredAction.availability:type_name -> alonabot.v1.SupportStatus
+	56, // 27: alonabot.v1.DiscoveredAction.policy:type_name -> alonabot.v1.ToolPolicy
+	49, // 28: alonabot.v1.AdapterDiscoverResponse.target:type_name -> alonabot.v1.Target
+	24, // 29: alonabot.v1.AdapterDiscoverResponse.actions:type_name -> alonabot.v1.DiscoveredAction
+	57, // 30: alonabot.v1.AdapterDiscoverResponse.messages:type_name -> alonabot.v1.MessageDescription
+	6,  // 31: alonabot.v1.AdapterDiscoverResponse.events:type_name -> alonabot.v1.EventDeclaration
+	5,  // 32: alonabot.v1.AdapterDiscoverResponse.permissions:type_name -> alonabot.v1.PermissionDeclaration
+	4,  // 33: alonabot.v1.AdapterDiscoverResponse.extensions:type_name -> alonabot.v1.ExtensionDeclaration
+	49, // 34: alonabot.v1.ActionRequest.to:type_name -> alonabot.v1.Target
+	49, // 35: alonabot.v1.AdapterActionRequest.target:type_name -> alonabot.v1.Target
+	44, // 36: alonabot.v1.CommandMenuItem.descriptions:type_name -> alonabot.v1.CommandMenuItem.DescriptionsEntry
+	31, // 37: alonabot.v1.AdapterCommandsSyncRequest.commands:type_name -> alonabot.v1.CommandMenuItem
+	35, // 38: alonabot.v1.CommandMenu.scope:type_name -> alonabot.v1.CommandMenuScope
+	36, // 39: alonabot.v1.CommandMenu.commands:type_name -> alonabot.v1.CommandMenuEntry
+	37, // 40: alonabot.v1.CommandMenuRequest.menu:type_name -> alonabot.v1.CommandMenu
+	35, // 41: alonabot.v1.CommandMenuPosition.scope:type_name -> alonabot.v1.CommandMenuScope
+	36, // 42: alonabot.v1.CommandMenuResponse.commands:type_name -> alonabot.v1.CommandMenuEntry
+	34, // 43: alonabot.v1.CommandMenuResponse.config:type_name -> alonabot.v1.CommandMenuConfig
+	39, // 44: alonabot.v1.CommandMenuResponse.positions:type_name -> alonabot.v1.CommandMenuPosition
+	49, // 45: alonabot.v1.AdapterReadNodesRequest.target:type_name -> alonabot.v1.Target
+	58, // 46: alonabot.v1.AdapterReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
+	22, // 47: alonabot.v1.AdapterOperationsResponse.operations:type_name -> alonabot.v1.ActionDeclaration
+	48, // [48:48] is the sub-list for method output_type
+	48, // [48:48] is the sub-list for method input_type
+	48, // [48:48] is the sub-list for extension type_name
+	48, // [48:48] is the sub-list for extension extendee
+	0,  // [0:48] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_adapter_proto_init() }

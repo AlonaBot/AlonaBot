@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
@@ -129,6 +130,9 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		if safe := s.authorizeAdapterAction(ctx, caller, in, target, action, request.ParamsJson); safe != nil {
 			return wire.Response{Err: safe}
 		}
+	}
+	if !adapterops.AllowsChatType(action, target) {
+		return reject(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "action is not allowed in this chat type")
 	}
 
 	// 5. 等待确认期间，实例和权限可能变化。提交前重新核对实例和目标权限。

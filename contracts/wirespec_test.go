@@ -884,8 +884,12 @@ func TestActionFieldNumbers(t *testing.T) {
 	} {
 		descriptor := tc.message.ProtoReflect().Descriptor()
 		fields := descriptor.Fields()
-		if fields.Len() != len(tc.names) {
-			t.Errorf("%s field count = %d", descriptor.Name(), fields.Len())
+		wantCount := len(tc.names)
+		if descriptor.Name() == "ActionDeclaration" {
+			wantCount++
+		}
+		if fields.Len() != wantCount {
+			t.Errorf("%s field count = %d, want %d", descriptor.Name(), fields.Len(), wantCount)
 		}
 		for i, name := range tc.names {
 			f := fields.ByNumber(protoreflect.FieldNumber(i + 1))
@@ -897,6 +901,12 @@ func TestActionFieldNumbers(t *testing.T) {
 			}
 			if f != nil && f.Kind() == protoreflect.EnumKind && f.Enum().FullName() != map[protoreflect.Name]protoreflect.FullName{"scope": "alonabot.v1.ActionScope", "effect": "alonabot.v1.ToolEffect"}[name] {
 				t.Errorf("%s.%s scope type = %v", descriptor.Name(), name, f.Enum().FullName())
+			}
+		}
+		if descriptor.Name() == "ActionDeclaration" {
+			f := fields.ByNumber(10)
+			if f == nil || f.Name() != "allowed_chat_types" || f.Kind() != protoreflect.EnumKind || !f.IsList() || f.Enum().FullName() != "alonabot.v1.ChatType" {
+				t.Errorf("ActionDeclaration field 10 should be repeated ChatType allowed_chat_types, got %v", f)
 			}
 		}
 	}

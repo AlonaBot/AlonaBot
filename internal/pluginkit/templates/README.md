@@ -3,8 +3,10 @@
 `alonabot init` 按组件角色复制本目录下的文件，生成新工程的骨架；`plugin.yaml` 与 `go.mod` 由 CLI 生成，不在这里。
 
 - `common/`：所有角色共用的文件。
-- `plugin/`：plugin 与 agent 角色。
-- `adapter/`、`webui/`：对应角色。
+- `plugin/`：`plugin` 角色，根入口文件为 `plugin.go`。
+- `agent/`：`agent` 角色，根入口文件为 `agent.go`。
+- `adapter/`：`adapter` 角色，根入口文件为 `adapter.go`。
+- `webui/`：`webui` 角色（带 Go 后台时根入口文件约定为 `webui.go`）。
 
 文件名规则：
 
