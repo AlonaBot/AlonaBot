@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -46,6 +47,7 @@ type ActionDeclaration struct {
 	description, example string
 	effect               pb.ToolEffect
 	permission           permission.Permission
+	chatTypes            []pb.ChatType
 }
 
 // Describe returns a copy with discovery metadata. An example encoding
@@ -57,6 +59,13 @@ func (d ActionDeclaration) Describe(description string, example string, effect p
 	d.effect = effect
 	d.permission = required
 	d.params.err = errors.Join(d.params.err, err)
+	return d
+}
+
+// AllowChatTypes returns a copy restricted to the given chat types.
+// An empty list leaves the action unrestricted for backward compatibility.
+func (d ActionDeclaration) AllowChatTypes(types []pb.ChatType) ActionDeclaration {
+	d.chatTypes = slices.Clone(types)
 	return d
 }
 
@@ -188,7 +197,7 @@ func DescriptorToProto(d *Descriptor) (*pb.AdapterDescriptor, error) {
 		if a.result.err != nil {
 			return nil, a.result.err
 		}
-		out.Actions = append(out.Actions, &pb.ActionDeclaration{Name: a.params.name, Version: a.params.version, Scope: pb.ActionScope(a.scope), ParamsSchemaJson: a.params.schema, ResultSchemaJson: a.result.schema, Description: a.description, ExampleJson: a.example, Effect: a.effect, Permission: expr.Tree(a.permission)})
+		out.Actions = append(out.Actions, &pb.ActionDeclaration{Name: a.params.name, Version: a.params.version, Scope: pb.ActionScope(a.scope), ParamsSchemaJson: a.params.schema, ResultSchemaJson: a.result.schema, Description: a.description, ExampleJson: a.example, Effect: a.effect, Permission: expr.Tree(a.permission), AllowedChatTypes: slices.Clone(a.chatTypes)})
 	}
 	return out, nil
 }

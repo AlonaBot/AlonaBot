@@ -205,6 +205,8 @@ message ActionDeclaration {
   ToolEffect effect = 8;
   // 触发 Agent 执行该动作的用户须满足的条件，只含用户权限；缺省时不限制。
   Permission permission = 9;
+  // 允许执行该会话动作的聊天类型；仅对 ACTION_SCOPE_CHAT 生效，空列表表示不限制。
+  repeated ChatType allowed_chat_types = 10;
 }
 
 // AdapterDiscoverRequest 查询一个会话或一个账号；无显式目标时跟随父调用。

@@ -135,6 +135,23 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter action %q permission", key.name)
 			}
 		}
+		if allowed := action.GetAllowedChatTypes(); len(allowed) > 0 {
+			if action.GetScope() != pb.ActionScope_ACTION_SCOPE_CHAT {
+				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter action %q allowed_chat_types requires chat scope", key.name)
+			}
+			seenTypes := make(map[pb.ChatType]bool, len(allowed))
+			for _, chatType := range allowed {
+				switch chatType {
+				case pb.ChatType_CHAT_TYPE_PRIVATE, pb.ChatType_CHAT_TYPE_GROUP, pb.ChatType_CHAT_TYPE_CHANNEL:
+				default:
+					return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter action %q chat type %d", key.name, chatType)
+				}
+				if seenTypes[chatType] {
+					return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "duplicate adapter action %q chat type %d", key.name, chatType)
+				}
+				seenTypes[chatType] = true
+			}
+		}
 		for _, entry := range []struct{ name, raw string }{{"params", action.GetParamsSchemaJson()}, {"result", action.GetResultSchemaJson()}} {
 			if err := DefinitionSchema(entry.raw); err != nil {
 				return fmt.Errorf("adapter action %q %s schema: %w", key.name, entry.name, err)

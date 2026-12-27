@@ -19,6 +19,23 @@ import (
 // IdleCheckInterval 定义运行队列检查空闲组件的周期。
 const IdleCheckInterval = time.Second
 
+// IdleMode 返回组件对应的休眠运行形态，区分正式安装包、独立进程开发组件与同进程组件。
+func (c *Runtime) IdleMode(in component.Install) idle.Mode {
+	if entry, ok := c.Development(in.PluginID); ok {
+		if entry.RunInProcess != nil {
+			return idle.ModeInProcess
+		}
+		return idle.ModeDevelopment
+	}
+	if in.UsesRouteSnapshot() {
+		return idle.ModeInstalled
+	}
+	if in.Source == component.DevelopmentSource {
+		return idle.ModeDevelopment
+	}
+	return idle.ModeInProcess
+}
+
 // SleepPolicy 读取已提交代次的休眠准入及同一份路由快照。
 // 快照缺失或无效时随错误返回手动休眠的拒绝原因，供常驻模式的策略查询使用。
 func (c *Runtime) SleepPolicy(ctx context.Context, in component.Install, sleep settings.Sleep) (idle.Policy, component.RouteSnapshot, error) {
@@ -42,7 +59,7 @@ func (c *Runtime) SleepPolicy(ctx context.Context, in component.Install, sleep s
 		}
 		return idle.Policy{}, component.RouteSnapshot{}, err
 	}
-	return idle.Resolve(sleep, parsed.Manifest, in.UsesRouteSnapshot(), snapshot.Routes), snapshot, nil
+	return idle.Resolve(sleep, parsed.Manifest, c.IdleMode(in), snapshot.Routes), snapshot, nil
 }
 
 // checkIdle 与管理操作共用运行循环；StopIdle 再在逐插件锁和活动门禁内复核。
@@ -112,7 +129,8 @@ func (c *Runtime) stopIdle(id string, activity supervisor.ActivityStatus, genera
 // suspensionRefusals 按手动休眠的拒绝原因给出接在组件名之后的说明。
 var suspensionRefusals = map[string]string{
 	idle.ReasonManifestRequiresResident: "cannot be suspended because its manifest requires it to stay running",
-	idle.ReasonInProcess:                "cannot be suspended because it is a development component",
+	idle.ReasonDevelopment:              "cannot be suspended because it is a development component",
+	idle.ReasonInProcess:                "cannot be suspended because it runs in-process",
 	idle.ReasonPolicyNever:              "cannot be suspended because its sleep policy is never",
 }
 
@@ -129,7 +147,10 @@ func (c *Runtime) Suspend(ctx context.Context, id string) (warnings []string, er
 		if err != nil {
 			return err
 		}
-		if _, development := c.Development(id); development || !in.UsesRouteSnapshot() {
+		switch c.IdleMode(in) {
+		case idle.ModeDevelopment:
+			return refuse(suspensionRefusals[idle.ReasonDevelopment])
+		case idle.ModeInProcess:
 			return refuse(suspensionRefusals[idle.ReasonInProcess])
 		}
 		enabled, err := c.store.Component.Enabled(ctx, id)

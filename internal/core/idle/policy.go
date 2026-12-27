@@ -18,7 +18,9 @@ const (
 	ReasonAlwaysOn = "always_on"
 	// ReasonManifestRequiresResident 表示组件声明或角色要求常驻。
 	ReasonManifestRequiresResident = "manifest_requires_resident"
-	// ReasonInProcess 表示开发组件不参与休眠。
+	// ReasonDevelopment 表示独立进程开发组件不参与休眠。
+	ReasonDevelopment = "development"
+	// ReasonInProcess 表示同进程嵌入组件不参与休眠。
 	ReasonInProcess = "in_process"
 	// ReasonPolicyNever 表示逐插件策略禁用了两种休眠。
 	ReasonPolicyNever = "policy_never"
@@ -26,6 +28,18 @@ const (
 	ReasonRouteRequiresResident = "route_requires_resident"
 	// ReasonRouteSnapshotUnavailable 表示没有可供唤醒的有效已提交路由快照，仅用于手动休眠。
 	ReasonRouteSnapshotUnavailable = "route_snapshot_unavailable"
+)
+
+// Mode 标识组件的托管运行形态，用于区分可休眠安装包、开发模式组件与同进程组件。
+type Mode uint8
+
+const (
+	// ModeInstalled 表示正式安装且具备路由快照的独立进程组件。
+	ModeInstalled Mode = iota
+	// ModeDevelopment 表示以独立子进程挂载的本地开发组件。
+	ModeDevelopment
+	// ModeInProcess 表示与 Core 同进程运行的嵌入组件。
+	ModeInProcess
 )
 
 // Suspension 保存管理员手动休眠的资格；全局 always_on 和常驻路由不影响资格，常驻路由逐条警告。
@@ -48,7 +62,7 @@ type Policy struct {
 }
 
 // Resolve 按固定原因顺序计算自动准入与手动休眠资格；显式时长仅放行自动准入中路由的常驻要求。
-func Resolve(s settings.Sleep, m *manifest.Manifest, independent bool, routes []*pb.RouteDescriptor) Policy {
+func Resolve(s settings.Sleep, m *manifest.Manifest, mode Mode, routes []*pb.RouteDescriptor) Policy {
 	p := Policy{SleepCapable: m.SleepCapable, EffectivePolicy: "never"}
 	if value, ok := s.Plugins[m.ID]; ok {
 		p.Policy = &value
@@ -58,7 +72,9 @@ func Resolve(s settings.Sleep, m *manifest.Manifest, independent bool, routes []
 	switch {
 	case !m.SleepCapable || m.Role != manifest.RolePlugin && m.Role != manifest.RoleAgent:
 		p.Suspension.Reason = ReasonManifestRequiresResident
-	case !independent:
+	case mode == ModeDevelopment:
+		p.Suspension.Reason = ReasonDevelopment
+	case mode == ModeInProcess:
 		p.Suspension.Reason = ReasonInProcess
 	case p.Policy != nil && *p.Policy == "never":
 		p.Suspension.Reason = ReasonPolicyNever

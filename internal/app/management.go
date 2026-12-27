@@ -239,7 +239,7 @@ func (c *Core) managementSleepPolicy(ctx context.Context, in component.Install, 
 	}
 	sleep := c.assembly.settings.Settings().Sleep
 	// 先按声明和设置判定，仅在允许手动休眠时读取路由。
-	policy := idle.Resolve(sleep, m, development == nil && in.UsesRouteSnapshot(), nil)
+	policy := idle.Resolve(sleep, m, c.assembly.runtime.IdleMode(in), nil)
 	if policy.Suspension.Eligible {
 		resolved, _, err := c.assembly.runtime.SleepPolicy(ctx, in, sleep)
 		switch {

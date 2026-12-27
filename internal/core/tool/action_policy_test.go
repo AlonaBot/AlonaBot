@@ -373,4 +373,29 @@ func TestDeclaredActionPermissions(t *testing.T) {
 	check("chat admin in another chat", agent, from("chat_admin", "user"), other, mute, false)
 	check("chat admin on the account", agent, from("chat_admin", "user"), account, mute, false)
 	check("core admin in another chat", agent, from("admin", "user"), other, mute, true)
+
+	// 3. 在途聊天事件硬锁定到来源实例：即使持有管理员权限也不能跨平台或跨账号发现/调用动作。
+	if err := store.Component.AddInstall(ctx, component.Install{PluginID: "alonabot-adapter-tg", Role: component.RoleAdapter, AdapterID: "telegram", BuildDigest: []byte{}}); err != nil {
+		t.Fatal(err)
+	}
+	tgRead := &pb.ActionDeclaration{Name: "telegram.get_chat", Version: 1, Scope: pb.ActionScope_ACTION_SCOPE_CHAT, Effect: pb.ToolEffect_TOOL_EFFECT_READ_ONLY}
+	tgTarget := &pb.Target{AdapterId: "telegram", AdapterInstanceId: "tg-main", ChatId: "group:tg1"}
+	samePlatformOtherAccount := &pb.Target{AdapterId: "loop", AdapterInstanceId: "test-2", ChatId: "group:other"}
+	check("cross-platform in-flight denied", agent, from("admin", "user"), tgTarget, tgRead, false)
+	check("cross-account same-platform in-flight denied", agent, from("admin", "user"), samePlatformOtherAccount, &pb.ActionDeclaration{Name: action, Version: 1, Effect: pb.ToolEffect_TOOL_EFFECT_READ_ONLY}, false)
+	// 无父事件（如定时任务显式目标）仍可正常访问该目标所属实例的动作。
+	check("scheduled task explicit target allowed", agent, &wire.Inbound{}, tgTarget, tgRead, true)
+
+	// 4. 会话类型隔离：声明 allowed_chat_types 的动作仅在匹配的聊天类型中可见与可执行；未声明时保持兼容。
+	groupOnly := &pb.ActionDeclaration{
+		Name: action, Version: 1, Scope: pb.ActionScope_ACTION_SCOPE_CHAT,
+		Effect: pb.ToolEffect_TOOL_EFFECT_READ_ONLY, AllowedChatTypes: []pb.ChatType{pb.ChatType_CHAT_TYPE_GROUP},
+	}
+	privateChat := &pb.Target{AdapterId: "loop", AdapterInstanceId: "test", ChatId: "private:u1"}
+	fromPrivate := &wire.Inbound{ParentCallID: 1, ParentAttach: &router.Invocation{PluginID: agentID, ProfileID: profile.Default, DefaultTarget: privateChat,
+		Event: &pb.Event{Target: privateChat, Actor: &pb.Actor{ExternalUserId: "u1", Permissions: []string{"admin", "user"}}}}}
+	check("group-only in private denied", agent, fromPrivate, privateChat, groupOnly, false)
+	check("group-only in group allowed", agent, from("admin", "user"), source, groupOnly, true)
+	legacyRead := &pb.ActionDeclaration{Name: action, Version: 1, Scope: pb.ActionScope_ACTION_SCOPE_CHAT, Effect: pb.ToolEffect_TOOL_EFFECT_READ_ONLY}
+	check("legacy unrestricted in private allowed", agent, fromPrivate, privateChat, legacyRead, true)
 }

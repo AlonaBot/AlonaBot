@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
@@ -24,6 +25,7 @@ type Definition[P, R any] struct {
 	exampleErr  error
 	effect      pb.ToolEffect
 	permission  permission.Permission
+	chatTypes   []pb.ChatType
 	version     uint32
 	scope       adapter.ActionScope
 }
@@ -43,7 +45,9 @@ func (d Definition[P, R]) LocalName() string { return d.name }
 // Parameter and result type inference errors are reported during
 // registration. Producing a declaration does not register the handler.
 func (d Definition[P, R]) Declaration() adapter.ActionDeclaration {
-	return convert.DeclareAction[P, R](d.prefix.Qualify(d.name), d.version, int(d.scope)).Describe(d.description, d.example, d.effect, d.permission, d.exampleErr)
+	return convert.DeclareAction[P, R](d.prefix.Qualify(d.name), d.version, int(d.scope)).
+		Describe(d.description, d.example, d.effect, d.permission, d.exampleErr).
+		AllowChatTypes(slices.Clone(d.chatTypes))
 }
 
 // EncodeParams marshals params without calling the platform.
