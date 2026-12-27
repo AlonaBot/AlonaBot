@@ -8,7 +8,7 @@
 
 普通测试覆盖改动 Go 文件所在的根 module 包；`contracts/` 改动增加协议测试，根 `go.mod`/`go.sum` 改动运行根 module 的全量普通测试，已删除的包跳过。
 
-`PR checks` 汇总 `Repository checks` 和 `Code checks` 的结果，是分支保护要求的检查；未触发的 job 视为通过。端到端行为、race 和其他平台的问题不由 PR 检查发现，改动涉及这些范围时按[影响范围](verification.md#按影响范围选择测试)在本地运行，或对 PR 分支手动触发工作流。
+`PR checks` 汇总 `Repository checks` 和 `Code checks` 的结果，与 `Repository checks`、`PR description` 一起列入 main 的必需检查；按路径跳过 `Code checks` 时汇总可通过。端到端行为、race 和其他平台的问题不由 PR 检查发现，改动涉及这些范围时按[影响范围](verification.md#按影响范围选择测试)在本地运行，或对 PR 分支手动触发工作流。
 
 ## 手动触发和发布
 
@@ -19,7 +19,7 @@
 - `Platform builds`：先用 overlay 对 Windows 版 e2e 源执行 `go vet`，再对[五个发行目标](../releasing.md#构建参数)执行 `CGO_ENABLED=0 go build ./...`。
 - `Release tools`：测试打包与发行检查工具，编译发行端到端测试，构建场景与恢复夹具。
 
-任一 job 失败时 Release 工作流停在构建产物之前。完整 job 的失败摘要使用英文，并保留各步骤的完整日志。main 路径检查排除个人维护资料，产品中的技能功能和测试工具照常保留。
+质量检查与归档构建并行，镜像验证依赖归档。任一环节失败都会阻止进入审批，排障时先核对已有草稿和产物。完整 job 的失败摘要使用英文，并保留各步骤的完整日志。main 路径检查排除个人维护资料，产品中的技能功能和测试工具照常保留。
 
 ## Go 缓存
 
@@ -27,4 +27,4 @@
 
 ## PR 元数据与权限
 
-[PR metadata](../../../.github/workflows/pr-metadata.yml)验证非草稿 PR 的说明；triage 和 auto-assign 只处理 GitHub 元数据，不执行 PR 代码。代码检查使用只读权限，不接触生产 secret。分支保护另由维护者配置。
+[PR metadata](../../../.github/workflows/pr-metadata.yml)验证非草稿 PR 的标题、正文及新增提交消息；triage 和 auto-assign 只处理 GitHub 元数据，不执行 PR 代码。代码检查使用只读权限，不接触生产 secret。分支保护另由维护者配置。

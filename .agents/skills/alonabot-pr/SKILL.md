@@ -23,12 +23,14 @@ gh run view RUN_ID --repo AlonaBot/AlonaBot --json event,headSha,status,conclusi
 gh run view RUN_ID --repo AlonaBot/AlonaBot --log-failed
 ```
 
-区分 pending、skipped、failed 与 success。`Repository` 检查空白及 main 文件范围；Go 检查的触发范围由 workflow 的路径分类决定，涵盖 Go 源码、协议、嵌入的官方源清单和构建／CI 工具。没有运行 Go 检查不等于 Go 验证通过。main 要求必需检查通过且分支与 main 同步。
+按当前 head 核对 `Repository checks`、`PR checks` 和非草稿 PR 的 `PR description`，合并前确认分支与 main 同步。`PR checks` 汇总仓库检查和按路径选择的 `Code checks`。区分成功、跳过、等待和失败，跳过的测试按未运行记录。需要 race、端到端或跨平台证据时，按[分阶段检查](../../../docs/agent/development/github-actions.md)核对手动运行或发布运行的对应 job。
+
+获准发版后按[发行维护](../../../docs/agent/releasing.md)核对同一标签的质量检查、五平台归档、草稿及双架构镜像。全部通过后等待指定维护者本人在 `release-approval` 批准。分别报告待审批、镜像推送和 Release 公开状态。
 
 ## 修复 CI 的实际原因
 
 先读 workflow 和它执行的脚本，定位首个因果错误及 run、attempt 和 SHA。区分代码失败、环境缺失和基础设施故障；只有改动或明确的基础设施问题才值得重跑，不用重试掩盖确定性故障。
 
-`pull_request_target` 工作流不执行 PR 代码；`PR metadata` 只把标题和正文当数据读取。产品检查保持只读权限、无生产凭据，不为了通过 CI 放宽依赖、停止预算或信任边界。
+`pull_request_target` 工作流不执行 PR 代码；`PR metadata` 用受信 base 校验标题、正文和新增提交消息。产品检查保持只读权限、无生产凭据，不为了通过 CI 放宽依赖、停止预算或信任边界。
 
 交付 PR URL、当前检查结果和仍影响合并的事项。权限或 API 错误与产品失败分开说明。
