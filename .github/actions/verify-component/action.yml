@@ -1,0 +1,43 @@
+name: Verify component archives
+description: Check the five packaged binaries and activate the native archive in an isolated Core
+inputs:
+  out:
+    description: Directory containing the five release archives
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        OUT: ${{ inputs.out }}
+      run: |
+        set -euo pipefail
+        id=$(sed -n 's/^id: *//p' plugin.yaml)
+        version=$(sed -n 's/^version: *//p' plugin.yaml)
+        test "$TAG" = "v$version"
+        grep -Fx "source: github.com/$GITHUB_REPOSITORY" plugin.yaml
+        archives=("$OUT"/*.tar.gz)
+        test "${#archives[@]}" -eq 5
+        work=$(mktemp -d)
+        for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64; do
+          dir="$work/$target"
+          mkdir "$dir"
+          tar -xzf "$OUT/$id-$version-$target.tar.gz" -C "$dir"
+          binary=component
+          if [[ $target == windows-* ]]; then binary=component.exe; else test -x "$dir/$binary"; fi
+          for field in "id: $id" "version: $version" "source: github.com/$GITHUB_REPOSITORY" "entrypoint: $binary" "os: ${target%-*}" "arch: ${target#*-}"; do
+            grep -Fx "$field" "$dir/plugin.yaml"
+          done
+          go version -m "$dir/$binary" > "$dir/build.txt"
+          grep -F "GOOS=${target%-*}" "$dir/build.txt"
+          grep -F "GOARCH=${target#*-}" "$dir/build.txt"
+        done
+        archive="$PWD/$OUT/$id-$version-$(go env GOOS)-$(go env GOARCH).tar.gz"
+        cd "$work"
+        alonabot run --console=false >core.log 2>&1 &
+        core=$!
+        trap 'kill "$core"' EXIT
+        until alonabot status >/dev/null 2>&1; do kill -0 "$core"; sleep 1; done
+        alonabot plugin install --yes "$archive"
+        alonabot plugin enable "$id"
+        alonabot plugin list | jq -e --arg id "$id" 'any(.[]; .ID == $id and .State == "Activated")'

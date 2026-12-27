@@ -1,0 +1,28 @@
+name: Package component
+description: Build the supported component archives for release verification
+inputs:
+  out:
+    description: Output directory for release archives
+    required: false
+    default: release-assets
+  targets:
+    description: Space-separated target platforms
+    required: false
+    default: linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        OUTPUT_DIR: ${{ inputs.out }}
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$OUTPUT_DIR"
+        pids=()
+        read -r -a targets <<< "$TARGETS"
+        for target in "${targets[@]}"; do
+          alonabot pack . --out "$OUTPUT_DIR" --target "$target" &
+          pids+=("$!")
+        done
+        for pid in "${pids[@]}"; do wait "$pid"; done

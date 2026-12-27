@@ -1,0 +1,19 @@
+name: Go environment
+description: Set up the repository Go toolchain and dependency cache
+inputs:
+  go-version-file:
+    description: Go module file used to select the toolchain
+    required: false
+    default: go.mod
+  cache-dependency-path:
+    description: Files used to invalidate the Go cache
+    required: false
+    default: go.sum
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      with:
+        go-version-file: ${{ inputs.go-version-file }}
+        cache: true
+        cache-dependency-path: ${{ inputs.cache-dependency-path }}
