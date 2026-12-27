@@ -1,6 +1,6 @@
 # GitHub Actions
 
-[Quality gate](../../../.github/workflows/ci.yml)在目标为 main 的 PR 和手动触发时运行；Release 工作流在构建与发布产物前调用同一门禁。推送到 main 不触发此工作流。`Repository checks` 检查空白与 main 的文件范围，纯文档 PR 在此结束。
+[Quality gate](../../../.github/workflows/ci.yml)在目标为 main 的 PR 和手动触发时运行；Release 工作流并行执行归档构建与同一门禁，全部通过后等待发布审批。推送到 main 不触发此工作流。`Repository checks` 检查空白与 main 的文件范围，纯文档 PR 在此结束。
 
 ## PR 代码检查
 

@@ -45,7 +45,7 @@ jobs:
 
   archives:
     name: Release archives
-    needs: quality
+    needs: validate-tag
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -66,10 +66,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go run ./scripts/dist --version "${TAG#v}" --out dist/core
+          go build -o "$RUNNER_TEMP/dist" ./scripts/dist
+          pids=()
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            "$RUNNER_TEMP/dist" --version "${TAG#v}" --platforms "$target" --out "$RUNNER_TEMP/core/$target" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          mkdir -p dist/core
+          cp "$RUNNER_TEMP/core/linux/amd64/"{install.sh,docker-compose.yml,release-notes.md} dist/core/
+          cp "$RUNNER_TEMP"/core/*/*/alonabot-* dist/core/
+          cat "$RUNNER_TEMP"/core/*/*/SHA256SUMS > dist/core/SHA256SUMS
           go run ./scripts/release-check --candidate dist/core --version "${TAG#v}" \
             --out "$RUNNER_TEMP/core-evidence"
-          go run ./scripts/dist --bundle --version "${TAG#v}" \
+          "$RUNNER_TEMP/dist" --bundle --version "${TAG#v}" \
             --platforms linux/amd64,linux/arm64 --out dist/bundle
           go run ./scripts/release-check --bundle --candidate dist/bundle --version "${TAG#v}" \
             --platforms linux/amd64,linux/arm64 --out "$RUNNER_TEMP/bundle-evidence"
@@ -102,8 +112,6 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    permissions:
-      packages: write
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
@@ -142,9 +150,16 @@ jobs:
             pip install --quiet cowsay && npm install --silent --global semver
             cowsay -t ok >/dev/null && semver 1.2.3'
           docker compose -f dist/bundle/docker-compose.yml config --quiet
+          docker save -o "$RUNNER_TEMP/image.tar" "$image"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+
   approve:
     name: Approve release publication
-    needs: [archives, image]
+    needs: [quality, archives, image]
     runs-on: ubuntu-latest
     environment:
       name: release-approval
@@ -170,14 +185,10 @@ jobs:
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: refs/tags/${{ env.TAG }}
-          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: distribution
-          path: dist
+          name: image-${{ matrix.arch }}
+          path: ${{ runner.temp }}
       - name: Push approved platform image
         env:
           REGISTRY_TOKEN: ${{ github.token }}
@@ -186,20 +197,11 @@ jobs:
         run: |
           set -euo pipefail
           image="ghcr.io/alonabot/alonabot:${TAG#v}-$ARCH"
-          mkdir -p "$RUNNER_TEMP/distribution"
-          tar -xzf "dist/bundle/alonabot-${TAG#v}-linux-$ARCH.tar.gz" -C "$RUNNER_TEMP/distribution" --strip-components=1
-          mkdir -p "$RUNNER_TEMP/distribution/data"
+          docker load -i "$RUNNER_TEMP/image.tar"
           export DOCKER_CONFIG="$RUNNER_TEMP/docker-auth"
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           unset REGISTRY_TOKEN
-          docker buildx create --use
-          docker buildx build --target published --platform "linux/$ARCH" \
-            --build-context "distribution=$RUNNER_TEMP/distribution" \
-            --label org.opencontainers.image.source=https://github.com/AlonaBot/AlonaBot \
-            --label "org.opencontainers.image.version=${TAG#v}" \
-            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
-            --label org.opencontainers.image.licenses=MIT \
-            -t "$image" --push .
+          docker push "$image"
 
   publish:
     name: Publish release

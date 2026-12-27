@@ -88,7 +88,7 @@ jobs:
           while IFS= read -r -d '' path; do
             case "$path" in
               .github/workflows/pr-metadata.yml) ;;
-              scripts/integration.py|scripts/scenarios/*|scripts/platform/*|.github/workflows/*) has_ci=true; has_go=true ;;
+              scripts/integration.py|scripts/scenarios/*|scripts/platform/*|.github/workflows/*|.github/actions/*) has_ci=true; has_go=true ;;
               cmd/*|embedded/*|internal/*|sdk/*|contracts/*|tests/*|examples/*|plugintest/*|scripts/dist/*|scripts/release-check/*|Dockerfile) has_go=true ;;
               go.mod|go.sum|.golangci.yml|*.go|*.proto) has_go=true ;;
             esac

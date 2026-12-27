@@ -19,9 +19,10 @@ runs:
       run: |
         set -euo pipefail
         mkdir -p "$OUTPUT_DIR"
-        args=()
+        pids=()
         read -r -a targets <<< "$TARGETS"
         for target in "${targets[@]}"; do
-          args+=(--target "$target")
+          alonabot pack . --out "$OUTPUT_DIR" --target "$target" &
+          pids+=("$!")
         done
-        alonabot pack . --out "$OUTPUT_DIR" "${args[@]}"
+        for pid in "${pids[@]}"; do wait "$pid"; done

@@ -73,9 +73,9 @@ https://github.com/AlonaBot/AlonaBot/releases/tag/v0.3.0
 
 ## 构建容器镜像
 
-发布工作流先对选定 tag 运行[完整门禁](development/github-actions.md#手动触发和发布)，通过后将五平台 Core 归档写入 `dist/core`，将 Linux amd64/arm64 内部整合归档写入 `dist/bundle`。两种归档均核对静态资产，首次启动验收使用纯 Core 归档。公开 Release 只上传 `dist/core` 中的五份归档。
+发布工作流校验 tag 后并行运行[完整门禁](development/github-actions.md#手动触发和发布)和归档构建。五个平台并行构建，汇总到 `dist/core`，将 Linux amd64/arm64 内部整合归档写入 `dist/bundle`。两种归档均核对静态资产，首次启动验收使用纯 Core 归档。公开 Release 只上传 `dist/core` 中的五份归档。
 
-两个原生架构 runner 从 `dist/bundle` 的对应归档构建 `published` target。源码构建仍可通过根 Dockerfile 的默认 target 调用 dist：
+两个原生架构 runner 从 `dist/bundle` 的对应归档构建 `published` target。两个镜像通过验证后保存为工作流产物。完整检查通过、草稿就绪后，由 `FlanChanXwO` 在 `release-approval` 批准一次，再加载并推送已验证的镜像，更新多架构标签并公开发行。源码构建仍可通过根 Dockerfile 的默认 target 调用 dist：
 
 ```fish
 set version 0.1.0
@@ -122,11 +122,11 @@ Core Release 工作流只接受 `vX.Y.Z` 格式的正式标签。推送 `v0.6.0-
 需要随 Core 交付组件变更时，先发布这些组件；仅发布 Core 时直接从第 3 步开始：
 
 1. 将待发布组件的 SDK 固定到已审查的 Core 提交；验证并合并组件 PR。
-2. 在待发布组件的仓库创建 `v<版本>` tag，触发各自 Release 工作流。工作流从固定源码构建五平台包并只上传归档，正文读取 `changelog/<版本>/en-US.md` 与 `zh-CN.md`，去掉各自的版本标题后按语言分区。
+2. 在待发布组件的仓库创建 `v<版本>` tag，触发各自 Release 工作流。归档验收后由 `FlanChanXwO` 在各仓库的 `release-approval` 批准公开草稿。工作流从固定源码构建五平台包并只上传归档，正文读取 `changelog/<版本>/en-US.md` 与 `zh-CN.md`，去掉各自的版本标题后按语言分区。
 3. 验证并合并 Core 源码后创建 Core `v<版本>` tag。Release 工作流构建五平台 Core 归档，并按预装清单选取各组件的最新正式 Release，构建双 Linux 平台内部整合归档，核对归档、组件身份及许可证，并验收纯 Core 归档首次启动，再创建只包含 Core 归档的 Release 草稿。
 
    正文读取 `dist/core/release-notes.md`。
-4. 原生 amd64、arm64 runner 各自解压本次内部整合归档，通过 Dockerfile 的 `published` target 构建镜像，运行 Core CLI `--help` 并解析发行 Compose 配置；通过后推送平台镜像并合并版本 tag 与 `latest`。
+4. 原生 amd64、arm64 runner 各自解压本次内部整合归档，通过 Dockerfile 的 `published` target 构建镜像，运行 Core CLI `--help` 并解析发行 Compose 配置；经 `release-approval` 批准后推送平台镜像并合并版本 tag 与 `latest`。
 5. 首次发布时，先在组织 Settings → Packages → Package creation 中允许 Public，再将 GHCR 包的 visibility 设置为 public。工作流匿名拉取两架构，运行宿主架构的 Core CLI 并解析公开 Compose 配置后公开 Release；随后更新 README、回写本机维护记录，并将插件模板切到正式 SDK tag。
 
 ### 失败处理
