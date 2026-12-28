@@ -10,8 +10,8 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/cmdargs"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/expr"
-	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"google.golang.org/protobuf/proto"
 )
@@ -307,7 +307,7 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 	var err error
 	switch {
 	case pathCommand:
-		mode, structure, params, err = checkHandler(c.Handler, c.continuation)
+		mode, structure, params, err = cmdargs.CheckHandler(c.Handler, c.continuation, commandHandlerTypes)
 	case reflect.ValueOf(c.Handler).IsNil():
 		err = fmt.Errorf("handler must be a non-nil function, got %T", c.Handler)
 	case reflect.TypeOf(c.Handler).NumOut() == 2:
@@ -415,13 +415,12 @@ func (r *CommandGroup) add(c command) {
 	r.commands = append(r.commands, c)
 }
 
-// Handler signature checks share these context and result types.
-var (
-	commandContextType      = reflect.TypeFor[*CommandContext]()
-	continuationContextType = reflect.TypeFor[*ContinuationContext]()
-	errorType               = reflect.TypeOf((*error)(nil)).Elem()
-	contentType             = reflect.TypeFor[message.Content]()
-)
+// commandHandlerTypes supplies the root SDK types checked by cmdargs.CheckHandler.
+var commandHandlerTypes = cmdargs.Types{
+	CommandContext:      reflect.TypeFor[*CommandContext](),
+	ContinuationContext: reflect.TypeFor[*ContinuationContext](),
+	UserID:              reflect.TypeFor[UserID](),
+}
 
 // schedule holds one Core-triggered job with either an interval or a cron expression.
 type schedule struct {

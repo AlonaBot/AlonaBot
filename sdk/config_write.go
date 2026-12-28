@@ -40,7 +40,7 @@ func (p *Plugin) UpdateConfig(cfg any) error {
 	}
 	current := p.configState.Load()
 	p.configMu.Unlock()
-	session, err := registry.Ready(runtime.ctx)
+	session, err := registry.Ready(runtime.Ctx())
 	if err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func (p *Plugin) UpdateConfig(cfg any) error {
 
 	// 3. Core calls back into this plugin before replying. Keep configMu free.
 	request := &pb.ConfigPatchRequest{BaseRevision: current.revision, PatchJson: raw}
-	response, err := registry.CallProtoOn[*pb.ConfigPatchRequest, *pb.ConfigPatchResponse](runtime.ctx, session, wire.ServiceConfigPatch, request, true)
+	response, err := registry.CallProtoOn[*pb.ConfigPatchRequest, *pb.ConfigPatchResponse](runtime.Ctx(), session, wire.ServiceConfigPatch, request, true)
 	if err != nil && response.GetRevision() != 0 {
 		return &config.SyncError{Err: err}
 	}

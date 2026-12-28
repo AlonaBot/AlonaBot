@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/session"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -158,7 +159,7 @@ func toolVisibility(ctx context.Context, in *wire.Inbound, plugin *Plugin, route
 		scope := context.WithValue(ctx, pluginContextKey{}, pluginScope{plugin: plugin, subID: route.SubID})
 		scope = context.WithValue(scope, registry.LogRoute{}, registry.LogRoute{ID: id, SubPlugin: route.SubID})
 		visible, err := func() (bool, error) {
-			scope, leave := enterComponentLog(scope)
+			scope, leave := session.EnterComponentLog(scope)
 			defer leave()
 			c, finish := rpcInvocation(scope, in, plugin, route.SubID, request.GetContext())
 			defer finish()
@@ -211,7 +212,7 @@ func commandAvailability(ctx context.Context, in *wire.Inbound, plugin *Plugin, 
 		scope := context.WithValue(ctx, pluginContextKey{}, pluginScope{plugin: plugin, subID: route.subID})
 		scope = context.WithValue(scope, registry.LogRoute{}, registry.LogRoute{ID: id, SubPlugin: route.subID})
 		available, err := func() (bool, error) {
-			scope, leave := enterComponentLog(scope)
+			scope, leave := session.EnterComponentLog(scope)
 			defer leave()
 			c, finish := rpcInvocation(scope, in, plugin, route.subID, request.GetContext())
 			defer finish()
@@ -432,5 +433,5 @@ func commandArgument(arg *pb.ArgValue, param *pb.CommandParam, typ reflect.Type,
 
 // dispatchError returns a payload-free response with the given code and safe message.
 func dispatchError(code pb.ErrorCode, message string) wire.Response {
-	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
+	return session.DispatchError(code, message)
 }

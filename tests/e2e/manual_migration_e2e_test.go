@@ -314,7 +314,7 @@ func buildManualMigrationPlugin(t *testing.T, dir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const marker = "l.runtime.database.Begin(boot.GetDatabaseDescriptor())"
+	const marker = "l.Runtime.Database().Begin(boot.GetDatabaseDescriptor())"
 	if strings.Count(string(raw), marker) != 1 {
 		t.Fatal("ambiguous Bootstrap observation point")
 	}
@@ -323,7 +323,7 @@ if openErr != nil { return openErr }
 writeErr := json.NewEncoder(file).Encode(map[string]any{"Session": hex.EncodeToString(sid), "Generation": boot.GetGenerationId(), "Reason": boot.GetDatabaseDescriptor().GetActivationReason().String(), "Path": boot.GetDatabaseDescriptor().GetSqlitePath()})
 if err := errors.Join(writeErr, file.Close()); err != nil { return err }
 `+marker, 1)
-	source = strings.Replace(source, `"encoding/hex"`, "\"encoding/hex\"\n\t\"encoding/json\"", 1)
+	source = strings.Replace(source, `"encoding/hex"`, "\"encoding/hex\"\n\t\"encoding/json\"\n\t\"os\"", 1)
 	modified, input, binary := filepath.Join(dir, "session.go"), filepath.Join(dir, "manual-plugin.go"), filepath.Join(dir, "manual-plugin")
 	for name, contents := range map[string]string{modified: source, input: manualMigrationSource} {
 		if err := os.WriteFile(name, []byte(contents), 0o600); err != nil {

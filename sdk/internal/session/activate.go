@@ -1,4 +1,4 @@
-package sdk
+package session
 
 import (
 	"context"
@@ -16,9 +16,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// activation coordinates the Session's transition from prepared to ready and through shutdown.
-type activation struct {
-	l             launch
+// Activation coordinates the Session's transition from prepared to ready and through shutdown.
+type Activation struct {
+	l             Launch
 	ack           *pb.HelloAck // supplies the Session ID, negotiated protocol and Bootstrap
 	onReady       func(context.Context) error
 	readyConfig   []byte // effective configuration used to redact OnReady failures
@@ -47,8 +47,78 @@ type activation struct {
 	finished     chan struct{} // closed after shutdown callbacks finish or time out and the Session closes
 }
 
+// StartOptions binds the component callbacks and handlers for one prepared Session.
+type StartOptions struct {
+	Launch      Launch
+	Ack         *pb.HelloAck
+	OnReady     func(context.Context) error
+	ReadyConfig []byte
+	OnActivated func(context.Context)
+	OnSleep     func(context.Context) error
+	OnStop      func(context.Context) error
+	Handler     func(lifetime context.Context) wire.Handler
+	SubPlugins  map[string]string
+	Event       func(a *Activation) func(*pb.Envelope, func())
+	BeforeStart func(a *Activation, sess *wire.Session)
+}
+
+// StartActivation starts a prepared Session and waits for Core activation to succeed.
+// On success, Serve owns the stop path.
+func StartActivation(conn *wire.Conn, opts StartOptions) (*wire.Session, *Activation, error) {
+	l := opts.Launch
+	a := &Activation{
+		l: l, ack: opts.Ack, onReady: opts.OnReady, readyConfig: opts.ReadyConfig,
+		onActivated: opts.OnActivated, onSleep: opts.OnSleep, onStop: opts.OnStop,
+		readyCh: make(chan struct{}), failErr: make(chan error, 1), finished: make(chan struct{}),
+	}
+	a.lifetime, a.stopLifetime = context.WithCancel(l.Runtime.ctx)
+	limits := opts.Ack.GetBootstrap().GetSessionLimits()
+	var eventHandler func(*pb.Envelope, func())
+	if opts.Event != nil {
+		eventHandler = opts.Event(a)
+	}
+	a.sess = wire.New(conn, wire.Options{
+		Local: pb.InitiatorSide_INITIATOR_SIDE_PLUGIN, SessionID: opts.Ack.GetSessionId(), ProtocolMinor: opts.Ack.GetChosenMinor(),
+		SourcePluginID: l.PluginID, Handler: l.Runtime.Handler(opts.Handler(a.lifetime), opts.SubPlugins), Admit: a.admit, Control: a.control,
+		Event:       eventHandler,
+		MaxInflight: int(limits.GetMaxInflight()), MaxBytes: int64(limits.GetMaxPayloadBytes()), DefaultDeadline: time.Duration(limits.GetRequestTimeoutMs()) * time.Millisecond,
+	})
+	if opts.BeforeStart != nil {
+		opts.BeforeStart(a, a.sess)
+	}
+	if l.HTTP != nil {
+		l.HTTP.Activate(a)
+	}
+	a.publish()
+	a.sess.Start() // publish the Session before the read loop can invoke callbacks
+	if err := a.waitReady(); err != nil {
+		return nil, nil, err
+	}
+	return a.sess, a, nil
+}
+
+// Ready reports whether activation has published readiness.
+func (a *Activation) Ready() bool { return a.ready.Load() }
+
+// Stopping reports whether shutdown has started.
+func (a *Activation) Stopping() bool { return a.stopping.Load() }
+
+// Admitting waits for any in-flight readiness publication and reports whether callbacks may start.
+func (a *Activation) Admitting() bool {
+	a.readyMu.Lock()
+	ready := a.ready.Load() && !a.stopping.Load()
+	a.readyMu.Unlock()
+	return ready
+}
+
+// Lifetime returns the background context canceled when the Session stops.
+func (a *Activation) Lifetime() context.Context { return a.lifetime }
+
+// Runtime returns the owning component runtime.
+func (a *Activation) Runtime() *Runtime { return a.l.Runtime }
+
 // admit rejects inbound business requests until the Session is ready.
-func (a *activation) admit(*wire.Inbound) *pb.ErrorInfo {
+func (a *Activation) admit(*wire.Inbound) *pb.ErrorInfo {
 	// Wait for publication if the peer can already see ACTIVATED.
 	a.readyMu.Lock()
 	defer a.readyMu.Unlock()
@@ -59,12 +129,12 @@ func (a *activation) admit(*wire.Inbound) *pb.ErrorInfo {
 }
 
 // fail publishes the first activation error to waitReady.
-func (a *activation) fail(err error) {
+func (a *Activation) fail(err error) {
 	a.failOnce.Do(func() { a.failErr <- err })
 }
 
 // control dispatches validated lifecycle frames on the read loop.
-func (a *activation) control(env *pb.Envelope) error {
+func (a *Activation) control(env *pb.Envelope) error {
 	msg, err := validate.DecodeControl(env)
 	if err != nil {
 		return err
@@ -97,28 +167,28 @@ func (a *activation) control(env *pb.Envelope) error {
 }
 
 // runOnReady reports an OnReady error or timeout, or opens admission after acknowledging activation.
-func (a *activation) runOnReady(m *pb.Activate) {
+func (a *Activation) runOnReady(m *pb.Activate) {
 	// 1. Run OnReady within the ACTIVATE deadline. Bound the wait even if user code ignores cancellation.
 	const phase = "OnReady"
 	observedAt := time.Now()
 	deadline := time.UnixMilli(m.GetOnReadyDeadlineUnixMs())
-	ctx, cancel := context.WithDeadline(a.l.runtime.ctx, deadline)
+	ctx, cancel := context.WithDeadline(a.l.Runtime.ctx, deadline)
 	defer cancel()
 	errc := make(chan error, 1)
-	if !a.l.runtime.beginCallback() {
+	if !a.l.Runtime.BeginCallback() {
 		a.fail(errcode.FailedPrecondition.New("plugin session has stopped"))
 		return
 	}
 	go func() {
-		defer a.l.runtime.callbacks.Done()
-		errc <- runLifecycleCallback(ctx, phase, a.ack.GetSessionId(), a.onReady)
+		defer a.l.Runtime.EndCallback()
+		errc <- RunLifecycleCallback(ctx, phase, a.ack.GetSessionId(), a.onReady)
 	}()
 	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
 	select {
 	case err := <-errc:
 		if err != nil {
-			registry.ComponentLogger(a.l.runtime.ctx).Error(fmt.Sprintf("Lifecycle callback OnReady failed: %v", err), "err", err)
+			registry.ComponentLogger(a.l.Runtime.ctx).Error(fmt.Sprintf("Lifecycle callback OnReady failed: %v", err), "err", err)
 			a.reportFailure(pb.ErrorCode_ERROR_CODE_PLUGIN_NOT_READY, "OnReady returned an error", err)
 			return
 		}
@@ -139,12 +209,12 @@ func (a *activation) runOnReady(m *pb.Activate) {
 	a.ready.Store(true)
 
 	// 3. Track OnActivated before releasing readyMu so an immediate STOPPING can wait for it.
-	if a.onActivated != nil && a.l.runtime.beginCallback() {
+	if a.onActivated != nil && a.l.Runtime.BeginCallback() {
 		a.activatedDone = make(chan struct{})
 		go func() {
 			defer close(a.activatedDone)
-			defer a.l.runtime.callbacks.Done()
-			_ = runLifecycleCallback(a.lifetime, "OnActivated", a.ack.GetSessionId(), func(ctx context.Context) error {
+			defer a.l.Runtime.EndCallback()
+			_ = RunLifecycleCallback(a.lifetime, "OnActivated", a.ack.GetSessionId(), func(ctx context.Context) error {
 				a.onActivated(ctx)
 				return nil
 			})
@@ -155,16 +225,16 @@ func (a *activation) runOnReady(m *pb.Activate) {
 }
 
 // reportFailure sends only the safe message to Core and returns the local cause to waitReady.
-func (a *activation) reportFailure(code pb.ErrorCode, safe string, cause error) {
+func (a *Activation) reportFailure(code pb.ErrorCode, safe string, cause error) {
 	// Hold readyMu until the failure is published so waitReady cannot mistake the close for a lost connection.
 	a.readyMu.Lock()
 	defer a.readyMu.Unlock()
-	env, err := wire.ControlEnvelope(a.ack.GetSessionId(), a.ack.GetChosenMinor(), a.l.pluginID, pb.FrameKind_FRAME_KIND_SESSION_ERROR,
+	env, err := wire.ControlEnvelope(a.ack.GetSessionId(), a.ack.GetChosenMinor(), a.l.PluginID, pb.FrameKind_FRAME_KIND_SESSION_ERROR,
 		&pb.SessionError{FailedPhase: pb.SessionPhase_SESSION_PHASE_ON_READY})
 	if err == nil {
 		message := safe
 		if cause != nil {
-			message += ": " + configSafeError(cause, a.readyConfig, []byte(a.ack.GetBootstrap().GetCandidateConfigJson()))
+			message += ": " + ConfigSafeError(cause, a.readyConfig, []byte(a.ack.GetBootstrap().GetCandidateConfigJson()))
 		}
 		env.Error = &pb.ErrorInfo{Code: code, SafeMessage: message}
 		_ = a.sess.SendEnvelopeSync(env)
@@ -177,17 +247,14 @@ func (a *activation) reportFailure(code pb.ErrorCode, safe string, cause error) 
 	}
 }
 
-// onStopBudget bounds shutdown when the connection closes without STOPPING.
-var onStopBudget = 4 * time.Second
-
 // shutdown closes admission and runs shutdown once, using the given deadline for all waits.
 // On idle shutdown it calls OnSleep before OnStop.
-func (a *activation) shutdown(deadline time.Time, reason pb.StopReason) {
+func (a *Activation) shutdown(deadline time.Time, reason pb.StopReason) {
 	a.shutdownOnce.Do(func() {
 		// 1. Stop accepting work and cancel the background context.
 		a.ready.Store(false)
 		a.stopLifetime()
-		go a.l.closeHTTP(deadline)
+		go a.l.CloseHTTP(deadline)
 
 		// 2. Give OnActivated the remaining stop budget to exit before starting shutdown callbacks.
 		a.readyMu.Lock()
@@ -198,22 +265,22 @@ func (a *activation) shutdown(deadline time.Time, reason pb.StopReason) {
 			select {
 			case <-activatedDone:
 			case <-timer.C:
-				registry.ComponentLogger(a.l.runtime.ctx).Warn("Stopped waiting for OnActivated because the stop deadline elapsed")
+				registry.ComponentLogger(a.l.Runtime.ctx).Warn("Stopped waiting for OnActivated because the stop deadline elapsed")
 			}
 			timer.Stop()
 		}
 
 		// 3. Run shutdown callbacks with a fresh deadline context, then close HTTP and database resources.
-		ctx, cancel := context.WithDeadline(a.l.runtime.ctx, deadline)
+		ctx, cancel := context.WithDeadline(a.l.Runtime.ctx, deadline)
 		done := make(chan struct{})
-		if !a.l.runtime.beginCallback() {
+		if !a.l.Runtime.BeginCallback() {
 			cancel()
 			_ = a.sess.Close()
 			close(a.finished)
 			return
 		}
 		go func() {
-			defer a.l.runtime.callbacks.Done()
+			defer a.l.Runtime.EndCallback()
 			defer close(done)
 			if reason == pb.StopReason_STOP_REASON_IDLE {
 				runStopCallback(ctx, "OnSleep", a.onSleep)
@@ -224,23 +291,23 @@ func (a *activation) shutdown(deadline time.Time, reason pb.StopReason) {
 		select {
 		case <-done:
 		case <-timer.C:
-			registry.ComponentLogger(a.l.runtime.ctx).Warn("Stopped waiting for lifecycle callbacks because the stop deadline elapsed")
+			registry.ComponentLogger(a.l.Runtime.ctx).Warn("Stopped waiting for lifecycle callbacks because the stop deadline elapsed")
 		}
 		timer.Stop()
 		cancel()
-		a.l.closeHTTP(deadline)
-		if err := a.l.runtime.database.Close(); err != nil {
-			registry.ComponentLogger(a.l.runtime.ctx).Error(fmt.Sprintf("Failed to close the plugin database: %v", err), "err", err)
+		a.l.CloseHTTP(deadline)
+		if err := a.l.Runtime.database.Close(); err != nil {
+			registry.ComponentLogger(a.l.Runtime.ctx).Error(fmt.Sprintf("Failed to close the plugin database: %v", err), "err", err)
 		}
 
-		// 4. Close the Session and release serve.
+		// 4. Close the Session and release Serve.
 		_ = a.sess.Close()
 		close(a.finished)
 	})
 }
 
-// serve returns after a requested stop, or shuts down and returns the transport error if Core disconnects.
-func serve(sess *wire.Session, a *activation) error {
+// Serve returns after a requested stop, or shuts down and returns the transport error if Core disconnects.
+func Serve(sess *wire.Session, a *Activation) error {
 	select {
 	case <-a.finished:
 		return nil
@@ -250,42 +317,13 @@ func serve(sess *wire.Session, a *activation) error {
 		<-a.finished
 		return nil
 	}
-	a.shutdown(time.Now().Add(onStopBudget), pb.StopReason(0))
+	a.shutdown(time.Now().Add(OnStopBudget), pb.StopReason(0))
 	return fmt.Errorf("connection to Core lost: %w", sess.Err())
 }
 
-// activate starts the prepared Session and waits for activation to succeed.
-// On failure it returns an error and closes the database. On success, serve owns the stop path.
-func activate(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *registration) (session *wire.Session, active *activation, err error) {
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, l.runtime.database.Close())
-		}
-	}()
-	a := &activation{l: l, ack: ack, onReady: root.onReady, onActivated: root.onActivated, onSleep: root.onSleep, onStop: root.onStop, readyCh: make(chan struct{}), failErr: make(chan error, 1), finished: make(chan struct{})}
-	a.readyConfig = root.configState.Load().raw
-	a.lifetime, a.stopLifetime = context.WithCancel(l.runtime.ctx)
-	limits := ack.GetBootstrap().GetSessionLimits()
-	a.sess = wire.New(conn, wire.Options{
-		Local: pb.InitiatorSide_INITIATOR_SIDE_PLUGIN, SessionID: ack.GetSessionId(), ProtocolMinor: ack.GetChosenMinor(),
-		SourcePluginID: l.pluginID, Handler: l.runtime.handler(businessHandler(reg, a.lifetime), reg.subPlugins), Admit: a.admit, Control: a.control,
-		Event:       subscriptionEvents(a, reg),
-		MaxInflight: int(limits.GetMaxInflight()), MaxBytes: int64(limits.GetMaxPayloadBytes()), DefaultDeadline: time.Duration(limits.GetRequestTimeoutMs()) * time.Millisecond,
-	})
-	if l.http != nil {
-		l.http.activate(a)
-	}
-	a.publish()
-	a.sess.Start() // publish the Session before the read loop can invoke callbacks
-	if err := a.waitReady(); err != nil {
-		return nil, nil, err
-	}
-	return a.sess, a, nil
-}
-
 // waitReady returns the published activation outcome even if the connection closes immediately afterward.
-// A successful activation leaves shutdown to serve.
-func (a *activation) waitReady() error {
+// A successful activation leaves shutdown to Serve.
+func (a *Activation) waitReady() error {
 	select {
 	case <-a.readyCh:
 		return nil
@@ -313,52 +351,19 @@ func (a *activation) waitReady() error {
 func runStopCallback(ctx context.Context, phase string, fn func(context.Context) error) {
 	defer func() {
 		if p := recover(); p != nil {
-			logPanic(ctx, phase, p)
+			LogPanic(ctx, phase, p)
 		}
 	}()
 	if fn != nil {
-		if err := invokeLifecycle(ctx, fn); err != nil {
+		if err := InvokeLifecycle(ctx, fn); err != nil {
 			registry.ComponentLogger(ctx).Error(fmt.Sprintf("Lifecycle callback %s failed: %v", phase, err), "err", err)
 		}
 	}
 }
 
-// invokeLifecycle routes logs from a lifecycle callback through the component's destination.
-func invokeLifecycle(ctx context.Context, fn func(context.Context) error) error {
-	ctx, leave := enterComponentLog(ctx)
-	defer leave()
-	return fn(ctx)
-}
-
-// checkServiceCapabilities rejects registered services that need a version 1 capability Core did not negotiate.
-func checkServiceCapabilities(ack *pb.HelloAck, reg *registration) error {
-	for _, service := range reg.services {
-		required := []string{}
-		spec := service.Descriptor.GetService()
-		if spec.GetReentrant() {
-			required = append(required, validate.CapabilityServiceReentrant)
-		}
-		if spec.GetDeltaSchemaId() != "" {
-			required = append(required, validate.CapabilityServiceStream)
-		}
-		for _, name := range required {
-			supported := false
-			for _, capability := range ack.GetCapabilityIntersection() {
-				if capability.GetName() == name && capability.GetVersion() == 1 {
-					supported = true
-				}
-			}
-			if !supported {
-				return errcode.Unsupported.Errorf("protocol capability %s@1 is not negotiated", name)
-			}
-		}
-	}
-	return nil
-}
-
 // publish exposes the prepared connection before the read loop admits callbacks.
-func (a *activation) publish() {
+func (a *Activation) publish() {
 	l := a.l
-	l.runtime.Activate(registry.Activation{Wire: a.sess, Ack: a.ack, Ready: &a.ready, Stopping: &a.stopping,
-		PluginID: l.pluginID, Entry: l.entryPackage, Schemas: l.serviceSchemas, InferSchemas: l.inferSchemas})
+	l.Runtime.Activate(registry.Activation{Wire: a.sess, Ack: a.ack, Ready: &a.ready, Stopping: &a.stopping,
+		PluginID: l.PluginID, Entry: l.EntryPackage, Schemas: l.ServiceSchemas, InferSchemas: l.InferSchemas})
 }

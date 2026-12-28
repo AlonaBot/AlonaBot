@@ -49,7 +49,7 @@ linters:
             - "!**/internal/core/component/slots/loop.go"
             - "!**/internal/core/tracing/record.go"
             - "!**/internal/shared/logscope/*.go"
-            - "!**/sdk/inproc.go"
+            - "!**/sdk/internal/session/runtime.go"
             - "!**/sdk/internal/registry/log.go"
           deny:
             - pkg: github.com/AlonaBot/AlonaBot/internal/shared/logscope$

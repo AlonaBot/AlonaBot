@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/session"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -213,18 +214,18 @@ func (s *streamOutput) flush(wait bool) error {
 		if s.current.Ref == "" {
 			return errcode.FailedPrecondition.New("stream message has no editable ID")
 		}
-		session, sessionError := registry.WireSession(s.context.ctx)
+		sess, sessionError := registry.WireSession(s.context.ctx)
 		if sessionError != nil {
 			return sessionError
 		}
-		throttle := sessionStreamThrottle(session, s.target)
-		acquired, acquireError := throttle.acquire(s.context.ctx, session.Done(), wait)
+		throttle := session.StreamThrottleFor(sess, s.target)
+		acquired, acquireError := throttle.Acquire(s.context.ctx, sess.Done(), wait, streamEditInterval)
 		if acquireError != nil || !acquired {
 			return acquireError
 		}
 		// Hold the token across the RPC to serialize edits for this target without holding the Session map lock.
 		result, err = s.edit()
-		throttle.release()
+		throttle.Release()
 	}
 	s.attempted = s.text.Len()
 

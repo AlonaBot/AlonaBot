@@ -17,19 +17,20 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/session"
 )
 
 // prepareComponentConfig validates plugin or adapter configuration within Core's configuration budget.
-func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (registry.PreparedConfig, error) {
-	ctx, cancel := context.WithTimeout(l.runtime.ctx, time.Duration(boot.GetPhaseLimits().GetConfigMs())*time.Millisecond)
+func prepareComponentConfig(l session.Launch, boot *pb.Bootstrap, root *Plugin) (registry.PreparedConfig, error) {
+	ctx, cancel := context.WithTimeout(l.Runtime.Ctx(), time.Duration(boot.GetPhaseLimits().GetConfigMs())*time.Millisecond)
 	defer cancel()
 	var loader func(context.Context, json.RawMessage) (json.RawMessage, error)
 	if root.onConfigLoad != nil {
 		loader = func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
-			if !l.runtime.beginCallback() {
+			if !l.Runtime.BeginCallback() {
 				return nil, errcode.FailedPrecondition.New("plugin session has stopped")
 			}
-			defer l.runtime.callbacks.Done()
+			defer l.Runtime.EndCallback()
 			return callConfigLoad(ctx, root, raw, nil)
 		}
 	}
@@ -85,7 +86,7 @@ func (p *Plugin) updateConfig(ctx context.Context, in *wire.Inbound) wire.Respon
 		}
 	case wire.ServiceConfigStatus:
 	}
-	return adapterResponse(update.result, nil)
+	return session.ProtoResponse(update.result, nil)
 }
 
 // prepareConfigUpdate records a candidate only after preparation succeeds against the current revision.
@@ -95,7 +96,7 @@ func (p *Plugin) prepareConfigUpdate(ctx context.Context, request *pb.ConfigUpda
 		if update.baseRevision != request.BaseRevision || request.Revision != request.BaseRevision+1 || update.input != sha512.Sum384([]byte(request.ConfigJson)) {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "operation_id has different config input")
 		}
-		return adapterResponse(update.result, nil)
+		return session.ProtoResponse(update.result, nil)
 	}
 
 	// 1. Require a current base revision before preparing a candidate.
@@ -130,7 +131,7 @@ func (p *Plugin) prepareConfigUpdate(ctx context.Context, request *pb.ConfigUpda
 		result.Corrections = append(result.Corrections, &pb.ConfigCorrection{Path: c.Path, Reason: string(c.Reason), OriginalJson: string(c.Old)})
 	}
 	p.configUpdates[request.OperationId] = &configUpdate{baseRevision: request.BaseRevision, input: sha512.Sum384([]byte(request.ConfigJson)), prepared: prepared, result: result}
-	return adapterResponse(result, nil)
+	return session.ProtoResponse(result, nil)
 }
 
 // finish keeps the outcome for status and retries. Only prepare needs values and corrections.
@@ -145,7 +146,7 @@ func (update *configUpdate) finish(state string) {
 // Stale or restart-required candidates fail. A rejected hot update records the failure without replacing the snapshot.
 func (p *Plugin) applyConfigUpdate(ctx context.Context, update *configUpdate) wire.Response {
 	if update.result.State != "prepared" {
-		return adapterResponse(update.result, nil)
+		return session.ProtoResponse(update.result, nil)
 	}
 	current := p.configState.Load()
 	if current.revision != update.baseRevision {
@@ -167,31 +168,31 @@ func (p *Plugin) applyConfigUpdate(ctx context.Context, update *configUpdate) wi
 		update.result.State = "applying"
 		if err := callConfigChanged(ctx, p, config.Change{PreviousRevision: current.revision, Revision: next.revision,
 			Old: current.base, New: next.base, ChangedPaths: slices.Clone(update.result.ChangedPaths)}); err != nil {
-			update.result.ErrorMessage = configSafeError(err, current.raw, next.raw)
+			update.result.ErrorMessage = session.ConfigSafeError(err, current.raw, next.raw)
 			update.finish("failed")
-			return adapterResponse(update.result, nil)
+			return session.ProtoResponse(update.result, nil)
 		}
 		p.configState.Store(next)
 	}
 
 	update.finish("applied")
-	return adapterResponse(update.result, nil)
+	return session.ProtoResponse(update.result, nil)
 }
 
 // callConfigLoad invokes the load callback, logs its failure and converts a panic to an error.
 // The SDK runs it on a separate goroutine, where an unrecovered panic would end the process.
 func callConfigLoad(ctx context.Context, p *Plugin, raw, previous json.RawMessage) (loaded json.RawMessage, err error) {
-	ctx, leave := enterComponentLog(ctx)
+	ctx, leave := session.EnterComponentLog(ctx)
 	defer leave()
 	defer func() {
 		if value := recover(); value != nil {
 			err = fmt.Errorf("OnConfigLoad panicked: %v", value)
-			logPanic(ctx, "OnConfigLoad", configSafeError(err, raw, previous))
+			session.LogPanic(ctx, "OnConfigLoad", session.ConfigSafeError(err, raw, previous))
 		}
 	}()
 	loaded, err = p.onConfigLoad(ctx, slices.Clone(raw))
 	if err != nil {
-		registry.Logger(ctx).Error("OnConfigLoad rejected the configuration", "err", configSafeError(err, raw, previous))
+		registry.Logger(ctx).Error("OnConfigLoad rejected the configuration", "err", session.ConfigSafeError(err, raw, previous))
 	}
 	return loaded, err
 }
@@ -290,7 +291,7 @@ func (p *Plugin) changeProfileOverrides(ctx context.Context, in *wire.Inbound) w
 	if err := p.setProfileOverrides(ctx, request.GetProfileOverridesJson()); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
-	return adapterResponse(&pb.ProfileSetOverridesResponse{}, nil)
+	return session.ProtoResponse(&pb.ProfileSetOverridesResponse{}, nil)
 }
 
 // freezeProfile captures the selected profile and its configuration for this invocation.
