@@ -60,7 +60,7 @@ func (r *Router) listCommands(ctx context.Context, _ Caller, in *wire.Inbound) w
 		if !ok || !sameRoute(winner, identity) {
 			continue
 		}
-		profileID, enabled, err := r.Profile(ctx, route.pluginID, parent.DefaultTarget)
+		profileID, enabled, err := r.commandProfile(ctx, &route.candidate, parent.DefaultTarget, actor)
 		if err != nil {
 			return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}}
 		}

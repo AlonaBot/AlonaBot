@@ -62,6 +62,10 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return editRejected(rejectedTarget, safe)
 	}
 
+	if failure := s.router.CheckAgentAccess(ctx, caller.PluginID, target); failure != nil {
+		return editRejected(target, failure)
+	}
+
 	// 3. 校验待编辑的原平台消息 ID。
 	if request.PlatformMessageId == "" {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "platform_message_id is empty")

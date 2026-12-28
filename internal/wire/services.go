@@ -167,6 +167,12 @@ const ServiceProfileAssign = "core.profile.assign"
 // ServiceProfileSet 写入调用插件的配置文件字段。
 const ServiceProfileSet = "core.profile.set"
 
+// ServiceProfileSetAgent 由 Agent 管理命令切换当前配置文件的 Agent 开关。
+const ServiceProfileSetAgent = "core.profile.set_agent"
+
+// ServiceProfileCheckAgent 检查 Agent 后台任务指定的目标会话。
+const ServiceProfileCheckAgent = "core.profile.check_agent"
+
 // ServiceProfileReplaceField 原子清空或替换调用插件的 profile 字段在全部配置中的匹配引用。
 const ServiceProfileReplaceField = "core.profile.replace_field"
 

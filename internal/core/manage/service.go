@@ -81,6 +81,7 @@ type Options struct {
 	Settings           *settings.File
 	Policy             *policy.Policy
 	Router             *router.Router
+	CancelAgentProfile func(pluginID, profileID string) // 配置文件停用 Agent 时结束在途请求与延续。
 	Options            *options.Service
 	Tools              *tool.Catalog
 	Adapters           *adapter.Registry
