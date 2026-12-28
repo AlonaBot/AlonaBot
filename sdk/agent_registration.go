@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
@@ -117,7 +118,36 @@ func (b *agentHookBuilder[In, Out]) Handle(fn func(*AgentHookContext, In) (Out, 
 		b.service.bind(nil)
 		return
 	}
-	b.service.bind(func(c serviceView, in In) (Out, error) { return fn(&AgentHookContext{c}, in) })
+	b.service.bind(func(c serviceView, in In) (Out, error) {
+		out, err := fn(&AgentHookContext{c}, in)
+		if err != nil {
+			return out, err
+		}
+		// Older Agents ignore unknown JSON fields and would promote reference material to system instructions.
+		switch patch := any(out).(type) {
+		case hook.RunPatch:
+			if input, ok := any(in).(hook.RunInput); ok {
+				err = checkInjectionPositions(input.Meta, patch.Injections)
+			}
+		case hook.RequestPatch:
+			if input, ok := any(in).(hook.RequestInput); ok {
+				err = checkInjectionPositions(input.Meta, patch.Injections)
+			}
+		}
+		return out, err
+	})
+}
+
+// checkInjectionPositions prevents a positional upsert from losing its role on an older Agent.
+func checkInjectionPositions(meta hook.Meta, changes []hook.InjectionChange) error {
+	if !meta.InjectionPositions {
+		for _, c := range changes {
+			if c.Op == hook.Upsert && c.Position != "" && c.Position != hook.System {
+				return errcode.FailedPrecondition.New("agent does not support injection positions")
+			}
+		}
+	}
+	return nil
 }
 
 // agentObserverBuilder collects an Agent observation callback and its order.
