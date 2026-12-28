@@ -42,6 +42,9 @@ type toolRoute struct {
 type serviceRegistration struct {
 	Scope              *pluginScope
 	Name, Target       string
+	Stage              string // base service name for Agent hooks that accept .ID suffixes
+	IDSet              bool   // true when .ID was explicitly called on an Agent hook builder
+	SupportsID         bool   // true for Agent hook services whose duplicates can be disambiguated with .ID
 	Encoding           pb.PayloadEncoding
 	Reentrant          bool
 	Optional           bool

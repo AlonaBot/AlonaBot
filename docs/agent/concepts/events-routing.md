@@ -20,7 +20,7 @@ Router 用 `Target` 的 Adapter 实例 ID、聊天 ID、话题 ID 和 `Actor` �
 1. Adapter 提交事件，Core 核对实例归属和入站消息链结构，再持久化接收游标、重建可信字段。
 2. Router 按条数、字节和全局预算接纳；预算不足返回 queue full，由 Adapter 记一次丢弃。
 3. 按配置文件检查会话访问，计算 user/admin 权限。
-4. PreEvent Hook 可以改写业务载荷或终止分发；正在等待下一句话的多轮对话先取走匹配的消息。
+4. BeforeEvent Hook 可以改写业务载荷或终止分发；正在等待下一句话的多轮对话先取走匹配的消息。
 5. 对 `message.created`，依次处理路径命令、文本匹配、Agent 消息事件、Raw 和其余消息事件。路径命令按会话前缀匹配并绑定参数。一旦识别路径命令，就跳过文本匹配和 Raw。路由返回 `STOP` 时结束分发。
 6. 插件休眠时先唤醒，醒来后复核代次、路由和权限，再为接收方签发媒体令牌并调用 Handler。
 7. Handler 回复时，消息服务做发送策略检查、执行 BeforeSend Hook、预留 AfterSend 容量，再调用一次 Adapter 发送。
@@ -42,7 +42,7 @@ Agent 的消息过滤与 Rule 沿用普通事件流程，提前分发给 Agent �
 
 ## Hook 的边界
 
-PreEvent 只能改写事件载荷，不能改身份；BeforeSend 只能改写消息链，改写后重新完整预检；AfterSend 只观察。出站 Hook 内禁止再发消息，避免递归。
+BeforeEvent 只能改写事件载荷，不能改身份；BeforeSend 只能改写消息链，改写后重新完整预检；AfterSend 只观察。出站 Hook 内禁止再发消息，避免递归。
 
 ## 媒体
 

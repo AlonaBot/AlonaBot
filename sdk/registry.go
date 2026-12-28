@@ -432,10 +432,20 @@ type schedule struct {
 }
 
 // intervalBuilder registers a job triggered at a fixed interval.
-type intervalBuilder struct{ *scheduleBuilder }
+type intervalBuilder struct{ schedule *scheduleBuilder }
+
+// Handle registers the handler for each interval trigger.
+//
+//	p.Every("cleanup", time.Hour).Handle(func(c *sdk.TaskContext) error {
+//		slog.Info("Cleanup started.")
+//		return nil
+//	})
+//
+// Run rejects a missing, repeated, or nil handler.
+func (b *intervalBuilder) Handle(fn func(*TaskContext) error) { b.schedule.handle(fn) }
 
 // cronBuilder registers a job triggered by a five-field cron expression.
-type cronBuilder struct{ *scheduleBuilder }
+type cronBuilder struct{ schedule *scheduleBuilder }
 
 // scheduleBuilder holds registration and validation state for interval and cron jobs.
 type scheduleBuilder struct {
@@ -453,23 +463,26 @@ type scheduleBuilder struct {
 //		return nil
 //	})
 func (b *cronBuilder) Timezone(name string) *cronBuilder {
-	b.registry.plugin.checkRegistration()
-	if b.handles != 0 {
-		b.afterHandle = true
+	b.schedule.registry.plugin.checkRegistration()
+	if b.schedule.handles != 0 {
+		b.schedule.afterHandle = true
 	}
-	b.schedule.Timezone = name
+	b.schedule.schedule.Timezone = name
 	return b
 }
 
-// Handle registers the handler for each scheduled trigger.
+// Handle registers the handler for each cron trigger.
 //
-//	p.Every("cleanup", time.Hour).Handle(func(c *sdk.TaskContext) error {
-//		slog.Info("Cleanup started.")
+//	p.Cron("morning", "0 9 * * *").Handle(func(c *sdk.TaskContext) error {
+//		slog.Info("The morning task started.")
 //		return nil
 //	})
 //
 // Run rejects a missing, repeated, or nil handler.
-func (b *scheduleBuilder) Handle(fn func(*TaskContext) error) {
+func (b *cronBuilder) Handle(fn func(*TaskContext) error) { b.schedule.handle(fn) }
+
+// handle records the callback on the underlying schedule builder.
+func (b *scheduleBuilder) handle(fn func(*TaskContext) error) {
 	b.registry.plugin.checkRegistration()
 	b.handles++
 	b.schedule.Handler = fn

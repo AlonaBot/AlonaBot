@@ -282,7 +282,7 @@ func (b *serviceBuilder) checkMessageDeclarations(info *types.Info, paths []stri
 		}
 		path := fn.Pkg().Path()
 		switch {
-		case path == taskPath && fn.Name() == "New", path == pubsubPath && fn.Name() == "Topic":
+		case path == taskPath && fn.Name() == "New", path == pubsubPath && fn.Name() == "New":
 		default:
 			continue
 		}
@@ -535,7 +535,7 @@ func (w *rpcSchemaWalker) inspect(source ast.Node, params *types.TypeParamList, 
 					method, _ = resolved.(*types.Func)
 				}
 				if method != nil {
-					err = w.method(method, params, args)
+					err = w.method(method, node.Pos(), params, args)
 				}
 			}
 		}
@@ -562,8 +562,11 @@ func (w *rpcSchemaWalker) constructor(fn *types.Func, ident *ast.Ident, params *
 	return w.builder.publishRPCSchemas(instantiateTypes(declaration.TypeArgs(), params, args), ident.Pos(), fn.Name() == "Proto")
 }
 
-// method 展开包装接收者的方法；RPC Call 的 Schema 由其接收者引用的实际构造器提供。
-func (w *rpcSchemaWalker) method(method *types.Func, params *types.TypeParamList, args []types.Type) error {
+// method 展开包装接收者的方法；Agent 钩子入口按返回构造器发布 Schema，RPC Call 交由构造器本身处理。
+func (w *rpcSchemaWalker) method(method *types.Func, pos token.Pos, params *types.TypeParamList, args []types.Type) error {
+	if err := w.agentHook(method, pos); err != nil {
+		return err
+	}
 	receiver := method.Signature().Recv().Type()
 	if method.Name() == "Call" && (namedType(receiver, rpcPath, "Method") != nil || namedType(receiver, rpcPath, "Stream") != nil) {
 		return nil
@@ -574,6 +577,51 @@ func (w *rpcSchemaWalker) method(method *types.Func, params *types.TypeParamList
 	}
 	if named, ok := actual.(*types.Named); ok {
 		return w.follow(method.Origin(), nil, slices.Collect(named.TypeArgs().Types()))
+	}
+	return nil
+}
+
+// agentHook 识别 Plugin 与 SubPlugin 上返回 Agent 钩子构造器的独立方法，按需发布其输入输出 Schema。
+func (w *rpcSchemaWalker) agentHook(method *types.Func, pos token.Pos) error {
+	if method.Pkg() == nil || method.Pkg().Path() != sdkPath {
+		return nil
+	}
+	recv := types.Unalias(method.Signature().Recv().Type())
+	if pointer, ok := recv.(*types.Pointer); ok {
+		recv = pointer.Elem()
+	}
+	if namedType(recv, sdkPath, "Plugin") == nil && namedType(recv, sdkPath, "SubPlugin") == nil {
+		return nil
+	}
+	results := method.Signature().Results()
+	if results.Len() != 1 {
+		return nil
+	}
+	result := types.Unalias(results.At(0).Type())
+	if pointer, ok := result.(*types.Pointer); ok {
+		result = pointer.Elem()
+	}
+	if named := namedType(result, sdkPath, "agentHookBuilder"); named != nil {
+		return w.builder.publishRPCSchemas(slices.Collect(named.TypeArgs().Types()), pos, false)
+	}
+	if named := namedType(result, sdkPath, "agentObserverBuilder"); named != nil {
+		fields, ok := named.Underlying().(*types.Struct)
+		if !ok {
+			return nil
+		}
+		for i := range fields.NumFields() {
+			field := fields.Field(i)
+			if field.Name() != "service" {
+				continue
+			}
+			serviceType := types.Unalias(field.Type())
+			if pointer, ok := serviceType.(*types.Pointer); ok {
+				serviceType = pointer.Elem()
+			}
+			if rpcBuilder := namedType(serviceType, sdkPath, "rpcBuilder"); rpcBuilder != nil {
+				return w.builder.publishRPCSchemas(slices.Collect(rpcBuilder.TypeArgs().Types()), pos, false)
+			}
+		}
 	}
 	return nil
 }

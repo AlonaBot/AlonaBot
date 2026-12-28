@@ -86,8 +86,8 @@ type accountContext struct {
 // AccountContext exposes an account event and operations with explicit targets.
 type AccountContext struct{ accountContext }
 
-// AccountPreEventContext exposes the account event and lets a hook stop dispatch.
-type AccountPreEventContext struct{ accountContext }
+// AccountBeforeEventContext exposes the account event and lets a hook stop dispatch.
+type AccountBeforeEventContext struct{ accountContext }
 
 // RuleContext exposes the incoming event, chat and match to route predicates.
 // Rules should not produce side effects.
@@ -125,8 +125,8 @@ type TaskContext struct{ messageContext }
 // SubscriptionContext exposes config, logging and explicit-target operations for a subscription callback.
 type SubscriptionContext struct{ messageContext }
 
-// PreEventContext exposes a conversation event and propagation control before dispatch.
-type PreEventContext struct {
+// BeforeEventContext exposes a conversation event and propagation control before dispatch.
+type BeforeEventContext struct {
 	eventContext
 	incomingMessage
 }
@@ -148,7 +148,7 @@ var (
 	_ context.Context = (*EventContext)(nil)
 	_ context.Context = (*ButtonContext)(nil)
 	_ context.Context = (*AccountContext)(nil)
-	_ context.Context = (*AccountPreEventContext)(nil)
+	_ context.Context = (*AccountBeforeEventContext)(nil)
 	_ context.Context = (*RuleContext)(nil)
 	_ context.Context = (*CheckContext)(nil)
 	_ context.Context = (*RPCContext)(nil)
@@ -156,7 +156,7 @@ var (
 	_ context.Context = (*ToolContext)(nil)
 	_ context.Context = (*TaskContext)(nil)
 	_ context.Context = (*SubscriptionContext)(nil)
-	_ context.Context = (*PreEventContext)(nil)
+	_ context.Context = (*BeforeEventContext)(nil)
 	_ context.Context = (*SendContext)(nil)
 	_ context.Context = (*ContinuationContext)(nil)
 )
@@ -511,12 +511,12 @@ func (c *RuleContext) Match() []string { return c.call.Match() }
 // StopPropagation stops dispatch of the current incoming event.
 //
 //	c.StopPropagation()
-func (c *PreEventContext) StopPropagation() { c.call.StopPropagation() }
+func (c *BeforeEventContext) StopPropagation() { c.call.StopPropagation() }
 
 // StopPropagation stops dispatch of the current account event.
 //
 //	c.StopPropagation()
-func (c *AccountPreEventContext) StopPropagation() { c.call.StopPropagation() }
+func (c *AccountBeforeEventContext) StopPropagation() { c.call.StopPropagation() }
 
 // Instance returns the trusted adapter instance ID for this account event.
 //

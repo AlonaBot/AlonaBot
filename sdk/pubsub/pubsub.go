@@ -1,6 +1,6 @@
 // Package pubsub publishes typed JSON events without persisting them.
 //
-// Declare an [Event] with [Topic], and send it with [Event.Publish].
+// Declare a [Topic] with [New], and send it with [Topic.Publish].
 // Register a consumer with sdk.Plugin.Subscribe and its Handle method.
 //
 // See [Broadcasts].
@@ -23,19 +23,19 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Event binds a full topic name to its payload type. The zero value is invalid.
-type Event[T any] internaldecl.Topic[T]
+// Topic binds a full topic name to its payload type. The zero value is invalid.
+type Topic[T any] internaldecl.Topic[T]
 
-// Topic declares a JSON event and its payload type.
+// New declares a JSON topic and its payload type.
 //
 // Share the same declaration with the publisher and the subscribers.
 //
-//	notes := pubsub.Topic[Note]("alonabot-plugin-notebook/notes")
+//	notes := pubsub.New[Note]("alonabot-plugin-notebook/notes")
 //
 // name must have the form plugin_id/event_name. The event name is 1 to 64
 // bytes, starts with a lowercase ASCII letter, and contains only lowercase
 // ASCII letters, digits, underscores and dots.
-func Topic[T any](name string) Event[T] { return Event[T](internaldecl.NewTopic[T](name)) }
+func New[T any](name string) Topic[T] { return Topic[T](internaldecl.NewTopic[T](name)) }
 
 // Publish submits a typed event to Core and returns its event ID.
 //
@@ -44,13 +44,13 @@ func Topic[T any](name string) Event[T] { return Event[T](internaldecl.NewTopic[
 // T must be a named, non-generic value type and payload must encode as JSON.
 // The SDK returns [errcode.InvalidArgument] for an invalid type or encoding,
 // a topic without a slash, an empty part, or a different plugin's ID.
-// Core returns [errcode.PermissionDenied] if the event name violates [Topic]'s rules.
+// Core returns [errcode.PermissionDenied] if the event name violates [New]'s rules.
 //
 // Use a ready session, inside or outside a handler. ctx controls cancellation
 // and deadline. The event carries the plugin identity and no user permissions.
 // A successful call confirms admission, without waiting for subscribers.
-func (e Event[T]) Publish(ctx context.Context, payload T) (eventID string, err error) {
-	name := internaldecl.Topic[T](e).Name()
+func (t Topic[T]) Publish(ctx context.Context, payload T) (eventID string, err error) {
+	name := internaldecl.Topic[T](t).Name()
 	pluginID, eventName, ok := strings.Cut(name, "/")
 	if !ok || pluginID == "" || eventName == "" {
 		return "", errcode.InvalidArgument.Errorf("invalid bus event name %q", name)

@@ -191,7 +191,7 @@ func invokeSubscription(a *session.Activation, routes map[string]subscriptionRou
 //
 // Log the status of each changed ticket.
 //
-//	ticketsChanged := pubsub.Topic[TicketStatus]("tickets-changed")
+//	ticketsChanged := pubsub.New[TicketStatus]("tickets-changed")
 //	p.Subscribe(ticketsChanged).Handle(func(c *sdk.SubscriptionContext, status TicketStatus) error {
 //		slog.Info("A ticket changed.", "status", status.Status)
 //		return nil
@@ -204,7 +204,7 @@ func invokeSubscription(a *session.Activation, routes map[string]subscriptionRou
 //		return nil
 //	})
 //
-// Declare the topic with [pubsub.Topic], using a name of the form
+// Declare the topic with [pubsub.New], using a name of the form
 // "plugin_id/event_name". Declare its named, non-generic payload type at
 // package scope. The full topic name is the default route ID. Set a nonempty,
 // unique ID to register another callback for the same topic.
@@ -216,20 +216,20 @@ func invokeSubscription(a *session.Activation, routes map[string]subscriptionRou
 // See [Subscribe to a broadcast].
 //
 // [Subscribe to a broadcast]: https://alonabot.github.io/en/docs/advanced/services#subscribe
-func (p *Plugin) Subscribe[T any](topic pubsub.Event[T]) *subscriptionBuilder[T] {
+func (p *Plugin) Subscribe[T any](topic pubsub.Topic[T]) *subscriptionBuilder[T] {
 	return registerSubscription[T](&p.scope, topic)
 }
 
 // Subscribe starts registering a callback owned by this subplugin.
 //
-//	notes := pubsub.Topic[Note]("notes")
+//	notes := pubsub.New[Note]("notes")
 //	sub.Subscribe(notes).Handle(func(c *sdk.SubscriptionContext, note Note) error {
 //		slog.Info("A note arrived.", "note", note)
 //		return nil
 //	})
 //
 // See [Plugin.Subscribe] for topic and delivery requirements.
-func (s *SubPlugin) Subscribe[T any](topic pubsub.Event[T]) *subscriptionBuilder[T] {
+func (s *SubPlugin) Subscribe[T any](topic pubsub.Topic[T]) *subscriptionBuilder[T] {
 	return registerSubscription[T](&s.scope, topic)
 }
 
@@ -244,11 +244,11 @@ type subscriptionBuilder[T any] struct {
 }
 
 // registerSubscription preserves registration order and uses the full event name as the default route ID.
-func registerSubscription[T any](scope *pluginScope, e pubsub.Event[T]) *subscriptionBuilder[T] {
+func registerSubscription[T any](scope *pluginScope, t pubsub.Topic[T]) *subscriptionBuilder[T] {
 	// 1. Capture the declared topic and queue its registration in declaration order.
 	scope.plugin.checkRegistration()
 	r := &scope.plugin.subscriptions
-	name := internaldecl.Topic[T](e).Name()
+	name := internaldecl.Topic[T](t).Name()
 	s := &subscriptionBuilder[T]{scope: scope, routeID: name, eventName: name}
 	r.Pending = append(r.Pending, func() error {
 		// 2. At collection, require a completed builder and resolve the input schema.
@@ -284,7 +284,7 @@ func registerSubscription[T any](scope *pluginScope, e pubsub.Event[T]) *subscri
 
 // ID overrides the route ID, which defaults to the full event name.
 //
-//	notes := pubsub.Topic[Note]("notes")
+//	notes := pubsub.New[Note]("notes")
 //	p.Subscribe(notes).ID("log-notes").Handle(func(c *sdk.SubscriptionContext, note Note) error {
 //		slog.Info("A note arrived.", "note", note)
 //		return nil
@@ -303,7 +303,7 @@ func (s *subscriptionBuilder[T]) ID(routeID string) *subscriptionBuilder[T] {
 
 // Handle binds the callback and ends registration. An invocation has no actor or default target.
 //
-//	notes := pubsub.Topic[Note]("notes")
+//	notes := pubsub.New[Note]("notes")
 //	p.Subscribe(notes).Handle(func(c *sdk.SubscriptionContext, note Note) error {
 //		slog.Info("A note arrived.", "note", note)
 //		return nil

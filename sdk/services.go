@@ -35,11 +35,22 @@ func collectServices(root *Plugin, reg *registration) error {
 			invalidDeclaration = !validate.IsServiceName(b.Name)
 		}
 		if invalidDeclaration || b.Encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_UNSPECIFIED {
-			r.Errs = append(r.Errs, fmt.Errorf("service %q has an invalid declaration", b.Target))
+			switch {
+			case b.SupportsID && b.IDSet && b.Name == "":
+				r.Errs = append(r.Errs, fmt.Errorf("agent hook %q has an empty ID", b.Stage))
+			case b.SupportsID:
+				r.Errs = append(r.Errs, fmt.Errorf("agent hook %q has an invalid service name %q", b.Stage, b.Name))
+			default:
+				r.Errs = append(r.Errs, fmt.Errorf("service %q has an invalid declaration", b.Target))
+			}
 			continue
 		}
 		if seen[b.Name] {
-			r.Errs = append(r.Errs, fmt.Errorf("service %q registered twice", b.Name))
+			if b.SupportsID {
+				r.Errs = append(r.Errs, fmt.Errorf("service %q registered twice; use .ID to distinguish routes", b.Name))
+			} else {
+				r.Errs = append(r.Errs, fmt.Errorf("service %q registered twice", b.Name))
+			}
 			continue
 		}
 		seen[b.Name] = true

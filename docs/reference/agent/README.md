@@ -87,12 +87,11 @@ SDK 已提供 `llm.Generate`、`embed.Text` 以及[语音、重排与决策服�
 | `sdk/ai/rerank` | `Documents` | `@agent/ai.rerank` |
 | `sdk/ai/decide` | `Ask` | `@agent/ai.decide` |
 | `sdk/agent/turn` | `Run`、`Get` 和[句柄操作](turn.md) | `@agent/agent.turn.*` |
-| `sdk/agent/hook/compact` | `Before`、`After` | 本插件的 `agent.hook.beforecompact.<id>`、`agent.hook.aftercompact.<id>` |
+| `sdk`（配合 `sdk/agent/hook/compact`） | `BeforeAgentCompact`、`AfterAgentCompact` | 本插件的 `agent.hook.beforecompact`（或 `.<id>`）、`agent.hook.aftercompact`（或 `.<id>`） |
 | `sdk/agent` | `Run` | `@agent/agent.run` |
 | `sdk/agent` | `RunStream` | `@agent/agent.run.stream` |
 | `sdk/agent` | `GetContext` | `@agent/agent.context` |
-| `sdk/agent/hook` | `RewriteResponse`、`RewriteStream`、`BeforeToolCall`、`AfterToolCall` | `agent.hook.rewriteresponse.<id>`、`agent.hook.rewritestream.<id>`、`agent.hook.beforetoolcall.<id>`、`agent.hook.aftertoolcall.<id>` |
-| `sdk/agent/hook` | 在插件上用 `AgentHook` 和 `AgentObserver` 登记[各阶段](hooks.md#阶段接口) | 本插件 `agent.hook.<阶段小写>.<id>` 服务，route ID 为 `svc.` 加服务名 |
+| `sdk`（配合 `sdk/agent/hook`） | `BeforeAgentRun`、`BeforeAgentRequest`、`RewriteAgentResponse`、`RewriteAgentStream`、`BeforeAgentToolCall`、`AfterAgentToolCall`、`OnAgentResponse`、`AfterAgentRun` | 本插件 `agent.hook.<阶段小写>`（可选 `.ID` 追加 `.<id>`）服务，route ID 为 `svc.` 加服务名 |
 | `sdk/rpc` | `Discover` | `core.service.discover` |
 | `sdk/rpc` | 流式初始调用 | `core.service.stream.call` |
 | `sdk/rpc` | 提供方增量 | `core.service.stream.emit` |

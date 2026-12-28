@@ -91,13 +91,13 @@ func (conversation[P]) Subscribe() (payload P) { return }
 type rewriteEvent[P any] struct{ conversation[P] }
 
 // Intercept carries the payload and conversation rewrite shape for use only by SDK registration.
-// Plugins register through PreEvent.
+// Plugins register through BeforeEvent.
 func (rewriteEvent[P]) Intercept() (payload, rewrite P, observe, account unavailable) { return }
 
 type observeEvent[P any] struct{ definition }
 
 // Intercept carries the payload and observation shape for use only by SDK registration.
-// Plugins register through PreEvent.
+// Plugins register through BeforeEvent.
 func (observeEvent[P]) Intercept() (payload P, rewrite unavailable, observe P, account unavailable) {
 	return
 }
@@ -107,7 +107,7 @@ type observableConversation[P any] struct {
 }
 
 // Intercept carries the payload and observation shape for use only by SDK registration.
-// Plugins register through PreEvent.
+// Plugins register through BeforeEvent.
 func (observableConversation[P]) Intercept() (payload P, rewrite unavailable, observe P, account unavailable) {
 	return
 }
@@ -120,7 +120,7 @@ func (accountEvent[P]) SubscribeAccount() (payload P) { return }
 type rewriteAccount[P any] struct{ accountEvent[P] }
 
 // Intercept carries the payload and account rewrite shape for use only by SDK registration.
-// Plugins register through PreEvent.
+// Plugins register through BeforeEvent.
 func (rewriteAccount[P]) Intercept() (payload P, rewrite, observe unavailable, account P) { return }
 
 // standard binds a built-in event name to its payload type.
@@ -157,7 +157,7 @@ var (
 	MessageEdited = standardRewrite[*message.EditedPayload](MessageEditedName)
 	// MessageDeleted binds the deletion event to [message.DeletedPayload]. Only OneBot 11 emits it among the official adapters.
 	MessageDeleted = observableConversation[*message.DeletedPayload]{conversation[*message.DeletedPayload]{standard[*message.DeletedPayload](MessageDeletedName)}}
-	// ButtonClicked binds a signed click to [message.ButtonClickedPayload] for PreEvent.
+	// ButtonClicked binds a signed click to [message.ButtonClickedPayload] for BeforeEvent.
 	ButtonClicked = observeEvent[*message.ButtonClickedPayload]{standard[*message.ButtonClickedPayload](ButtonClickedName)}
 	// MemberJoined binds the join event to [message.MemberPayload]. Telegram and OneBot 11 emit it.
 	MemberJoined = standardRewrite[*message.MemberPayload](MemberJoinedName)

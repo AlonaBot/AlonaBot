@@ -3,10 +3,10 @@
 本页说明 Agent 钩子的登记、阶段接口、载荷、注入与响应观察契约，面向编写 Agent 钩子与观察者的组件作者。
 更新时机：钩子阶段、载荷字段、注入规则或执行顺序变化时。
 
-插件和子插件用 `AgentHook` 登记修改阶段，用 `AgentObserver` 登记观察阶段。阶段由 `sdk/agent/hook` 声明。
+插件和子插件通过按阶段拆分的独立方法登记 Agent 钩子与观察者（例如 `p.BeforeAgentRequest()`、`p.AfterAgentRun()`、`p.BeforeAgentCompact()`），载荷与补丁类型由 `sdk/agent/hook` 和 `sdk/agent/hook/compact` 定义。
 
 ```go
-p.AgentHook(hook.BeforeRequest, "weather").
+p.BeforeAgentRequest().
     Priority(10).
     Handle(func(c *sdk.AgentHookContext, in hook.RequestInput) (hook.RequestPatch, error) {
         return hook.RequestPatch{Injections: []hook.InjectionChange{{
@@ -16,7 +16,7 @@ p.AgentHook(hook.BeforeRequest, "weather").
     })
 ```
 
-每项登记要求插件内稳定 ID，提供 `Priority(int32)` 和类型化 `Handle`。内部登记为普通 Service，附带通用重入声明和当前 `@agent` 调用授权。
+每项登记默认使用阶段名本身作为服务名（如 `agent.hook.beforerequest`），同一插件或子插件在同一阶段登记多个钩子时通过 `.ID("...")` 追加阶段内后缀（拼为 `agent.hook.<stage>.<id>`，仅允许 `[a-z0-9_.]` 且总长不超过 64 字节）。各入口提供 `.Priority(int32)`、`.Optional()` 和类型化 `.Handle(...)`，内部登记为普通 Service，附带通用重入声明和当前 `@agent` 调用授权。
 
 Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小越先。
 
@@ -26,16 +26,16 @@ Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小
 
 | 注册入口 | 输入 | 返回值与作用 |
 |---|---|---|
-| `BeforeRun` | `RunInput` | `RunPatch`：调整初始请求及注入；对话轮次可返回 `hook.RunPatch{Skip: true}`，在模型执行前以 `turn.Silent` 结束。`RunInput.Metadata` 提供[主动对话](turn.md)的插件标注。 |
-| `BeforeRequest` | `RequestInput` | `RequestPatch`：调整当前版本模型请求及注入 |
-| `RewriteResponse` | `ResponseInput` | `ResponsePatch`：改写一次性 `llm.Generate` 响应正文 |
-| `RewriteStream` | `StreamInput` | `StreamPatch`：逐段改写流式正文 |
-| `BeforeToolCall` | `ToolCallInput` | `ToolCallPatch`：替换参数或拦截调用 |
-| `AfterToolCall` | `ToolResultInput` | `ToolResultPatch`：改写模型和历史摘要使用的结果文字 |
-| `compact.Before` | `compact.Input` | `compact.Patch`：追加一段摘要保留重点 |
-| `compact.After` | `compact.Outcome` | `error`：观察已发布的检查点 |
-| `OnResponse` | `ResponseOutcome` | `error`：观察最终响应、用量及错误 |
-| `AfterRun` | `RunOutcome` | `error`：观察 Run 结果及错误。`BeforeRun` 返回的 `RunPatch.Skip` 生效时，本轮消息不写入历史，`RunOutcome.Skipped` 为 `true`，`HistoryWritten` 为 `false`。 |
+| `BeforeAgentRun()` | `hook.RunInput` | `hook.RunPatch`：调整初始请求及注入；对话轮次可返回 `hook.RunPatch{Skip: true}`，在模型执行前以 `turn.Silent` 结束。`RunInput.Metadata` 提供[主动对话](turn.md)的插件标注。 |
+| `BeforeAgentRequest()` | `hook.RequestInput` | `hook.RequestPatch`：调整当前版本模型请求及注入 |
+| `RewriteAgentResponse()` | `hook.ResponseInput` | `hook.ResponsePatch`：改写一次性 `llm.Generate` 响应正文 |
+| `RewriteAgentStream()` | `hook.StreamInput` | `hook.StreamPatch`：逐段改写流式正文 |
+| `BeforeAgentToolCall()` | `hook.ToolCallInput` | `hook.ToolCallPatch`：替换参数或拦截调用 |
+| `AfterAgentToolCall()` | `hook.ToolResultInput` | `hook.ToolResultPatch`：改写模型和历史摘要使用的结果文字 |
+| `BeforeAgentCompact()` | `compact.Input` | `compact.Patch`：追加一段摘要保留重点 |
+| `AfterAgentCompact()` | `compact.Outcome` | `error`：观察已发布的检查点 |
+| `OnAgentResponse()` | `hook.ResponseOutcome` | `error`：观察最终响应、用量及错误 |
+| `AfterAgentRun()` | `hook.RunOutcome` | `error`：观察 Run 结果及错误。`BeforeAgentRun` 返回的 `RunPatch.Skip` 生效时，本轮消息不写入历史，`RunOutcome.Skipped` 为 `true`，`HistoryWritten` 为 `false`。 |
 
 ### 响应改写
 
@@ -120,11 +120,11 @@ Injection 包含可信 PluginID/RouteID、Key、Scope、Text。
 
 SDK 提供注册和 JSON 契约，配套 Agent 按 `hook_allowed_plugins` 准入并同步派发：
 
-1. 每次选定移出记录后调用 `compact.Before`。`Records` 按原顺序提供 `Speaker`、`Role`、`Text`，媒体转成文字占位，工具调用转成紧凑摘要。同轮临时工具摘要不触发压缩钩子。
+1. 每次选定移出记录后调用 `BeforeAgentCompact`。`Records` 按原顺序提供 `Speaker`、`Role`、`Text`，媒体转成文字占位，工具调用转成紧凑摘要。同轮临时工具摘要不触发压缩钩子。
 2. `Trigger` 为 `compact.Auto`（`auto`）或 `compact.Manual`（`manual`）。
-   - `Mode` 为 `compact.Summary`（`summary`）时，`compression_prompt` 后先放用户 `Focus`，再按钩子顺序放标有插件 ID 的 `Contributions`。后续插件可读前文，只能通过 `AppendFocus` 追加自己的一段。内部摘要请求跳过 `BeforeRequest` 和 `OnResponse`。
+   - `Mode` 为 `compact.Summary`（`summary`）时，`compression_prompt` 后先放用户 `Focus`，再按钩子顺序放标有插件 ID 的 `Contributions`。后续插件可读前文，只能通过 `AppendFocus` 追加自己的一段。内部摘要请求跳过 `BeforeAgentRequest` 和 `OnAgentResponse`。
    - `compact.Trim`（`trim`）仍调用两阶段，忽略追加内容，`Summary` 为空。
-3. 检查点发布后、下一次模型请求发出前调用 `compact.After`，提供同一批记录和新摘要。已有更大范围检查点或 `/new` 重置导致发布作废时跳过。回退到较小模型窗口时，同一请求可再次压缩，两批记录互不重叠；`BeforeRequest` 仍只调用一次。
+3. 检查点发布后、下一次模型请求发出前调用 `AfterAgentCompact`，提供同一批记录和新摘要。已有更大范围检查点或 `/new` 重置导致发布作废时跳过。回退到较小模型窗口时，同一请求可再次压缩，两批记录互不重叠；`BeforeAgentRequest` 仍只调用一次。
 
 ## 提示词注入
 

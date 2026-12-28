@@ -72,9 +72,9 @@
 | `sdk`、`sdk/{action,adapter,command,component,config,conversation,gormdb,i18n,media,packages,pubsub,render,rpc,task,tool} -> sdk/internal/registry` | 根 SDK 在启动读循环前发布 Session，关闭时撤销默认值。分类包直接读取同一组件的就绪和停止标志、父调用有效期、目录、翻译、能力与 Profile 覆盖；根包准备配置，`sdk/config` 读取同一配置视图并支持子插件延迟读取。 |
 | `sdk/packages -> sdk/errcode`、`-> sdk/internal/registry`、`-> contracts/pb`、`-> internal/shared/wire` | 包查询、安装与更新沿固定服务保留父调用及部分结果，管理员判定、安装与更新归 Core |
 | `sdk/render -> sdk/errcode`、`-> sdk/internal/registry`、`-> internal/shared/wire`；`internal/core/diagnostics -> internal/core/settings` | SDK 按已就绪 Session 取得渲染设置，直接使用 htmlrender 客户端。诊断归档沿用地址校验，遮盖手工文件中的非法地址和凭据 |
-| `sdk -> sdk/rpc`、`-> sdk/button`、`-> sdk/task`、`-> sdk/pubsub`、`-> sdk/tool`、`-> sdk/options`、`-> sdk/web`、`-> sdk/agent/hook`；这些分类包不 import 根 SDK | 分类包定义声明和调用方法。根包按声明登记类型化 Handler、构造 Context 并分派；RPC 流接收按 Session 在 `sdk/internal/registry` 关联 |
+| `sdk -> sdk/rpc`、`-> sdk/button`、`-> sdk/task`、`-> sdk/pubsub`、`-> sdk/tool`、`-> sdk/options`、`-> sdk/web`、`-> sdk/agent/hook`、`-> sdk/agent/hook/compact`；这些分类包不 import 根 SDK | 分类包定义声明、载荷和调用方法。根包按声明登记类型化 Handler、构造 Context 并分派；RPC 流接收按 Session 在 `sdk/internal/registry` 关联 |
 | `sdk`、`sdk/button`、`sdk/task`、`sdk/pubsub`、`sdk/rpc -> sdk/internal/declaration`；`sdk/internal/declaration -> contracts/pb` | 根 SDK 与分类包共用声明的底层类型，在登记时读取名称、版本、目标或编码 |
-| `sdk/agent`、`sdk/agent/hook`、`sdk/agent/turn`、`sdk/agent/hook/compact`、`sdk/ai/{llm,embed,speech,rerank,decide} -> sdk/rpc` | Agent、钩子、主动对话与模型客户端声明并调用各自的 RPC |
+| `sdk/agent`、`sdk/agent/turn`、`sdk/ai/{llm,embed,speech,rerank,decide} -> sdk/rpc` | Agent、主动对话与模型客户端声明并调用各自的 RPC；`sdk/agent/hook` 与 `sdk/agent/hook/compact` 只声明载荷与补丁类型 |
 | `sdk/ai/{llm,embed,speech,rerank,decide}`、`sdk/agent -> sdk/ai`；`sdk/agent -> sdk/ai/llm`；`sdk/agent`、`sdk/agent/turn`、`sdk/ai/llm -> sdk/errcode`；`sdk/agent/turn -> sdk/message` | 模型客户端共享 Agent 目标和媒体引用，工具循环复用生成请求，主动对话接收消息链 |
 | `sdk/agent`、`sdk/agent/turn`、`sdk/ai/{llm,speech} -> sdk/media` | 客户端在传递媒体前通过 `media.Grant` 授权；`sdk/media` 直接引用 `sdk/errcode`，避免循环依赖根包 |
 | `sdk/tool -> sdk/errcode`、`-> sdk/message`、`-> sdk/internal/convert`、`-> sdk/internal/registry` | 工具通过根 SDK 的建造者登记，调用沿内部 registry 复用当前 Session 和父调用，并返回调用期间的发送回执 |

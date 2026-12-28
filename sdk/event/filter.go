@@ -5,9 +5,9 @@ import "github.com/AlonaBot/AlonaBot/sdk/message"
 // MessageFilter tells Core which message events to deliver to a route. Core
 // accepts it for [MessageCreated], [MessageEdited] and [MessageDeleted].
 //
-// ToMe matches the original new-message flag, before PreEvent hooks. ChatTypes
+// ToMe matches the original new-message flag, before BeforeEvent hooks. ChatTypes
 // matches the chat type of any of the three events. Wake words match text in the
-// created or edited payload after PreEvent hooks. Deletions have no text to match.
+// created or edited payload after BeforeEvent hooks. Deletions have no text to match.
 // With no TriggersConfig, any enabled condition can match.
 //
 // TriggersConfig selects conditions from the chat's effective configuration.

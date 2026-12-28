@@ -65,7 +65,7 @@ An activated plugin reads the demonstration list with `notesService.Call(c, Note
 
 ## Publish and subscribe
 
-`notesPublished = pubsub.Topic[Notes]("echo/notes_published")` is shared by Publish and Subscribe. Successful publication confirms Core acceptance; subscriptions run asynchronously, and `/note published` shows the most recently received list.
+`notesPublished = pubsub.New[Notes]("echo/notes_published")` is shared by Publish and Subscribe. Successful publication confirms Core acceptance; subscriptions run asynchronously, and `/note published` shows the most recently received list.
 
 Subscription Context has no user Actor or default target; its Handler only needs to save the list.
 
