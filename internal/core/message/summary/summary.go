@@ -118,11 +118,19 @@ func Chain(chain *pb.MessageChain, show bool) string {
 			for _, row := range value.Buttons.GetRows() {
 				count += len(row.GetButtons())
 			}
-			fmt.Fprintf(&b, "[buttons×%d]", count)
+			fmt.Fprintf(&b, "[buttons×%d", count)
+			if show && remaining > 0 {
+				for _, row := range value.Buttons.GetRows() {
+					for _, button := range row.GetButtons() {
+						text(" " + button.GetLabel())
+					}
+				}
+			}
+			b.WriteByte(']')
 		case *pb.Segment_Forward:
 			fmt.Fprintf(&b, "[forward×%d]", len(value.Forward.GetItems()))
 		case *pb.Segment_Extension:
-			b.WriteString("[extension]")
+			b.WriteString("[extension " + Clean(value.Extension.GetName()) + "]")
 		}
 	}
 	return Clean(b.String())
@@ -179,11 +187,12 @@ func Event(event *pb.Event, chatType, title string, show bool) string {
 	case "reaction.added":
 		action = "reacted " + strconv.Quote(Chain(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: payload.GetReactionAdded().GetReaction()}}}}}, show))
 	case "button.clicked":
-		action = "clicked button" // 标准载荷没有按钮标签；value 与 action 路由绑定只留在协议中。
-	case "bot.online":
-		action = "Account " + identity(payload.GetBotOnline().GetAccountDisplayName(), payload.GetBotOnline().GetAccountId()) + " is online"
+		action = "clicked button"
+		if id := payload.GetButtonClicked().GetOriginPlatformMessageId(); id != "" {
+			action += " on message " + Clean(id)
+		}
 	case "bot.offline":
-		action = "Account " + Clean(payload.GetBotOffline().GetAccountId()) + " is offline"
+		action = Clean(event.GetAdapterId()+"/"+event.GetAdapterInstanceId()) + " account " + Clean(payload.GetBotOffline().GetAccountId()) + " is offline"
 	case "scheduled":
 		action = "Scheduled task " + Clean(payload.GetScheduled().GetJobId()) + " triggered"
 	case "bot.command_menu_ready":

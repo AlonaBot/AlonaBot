@@ -295,7 +295,7 @@ func ResolveAgent(ctx context.Context, agent func(context.Context) (string, erro
 	if agent != nil {
 		id, err := agent(ctx)
 		if err != nil {
-			slog.Error("failed to resolve the current agent", "error", err)
+			slog.Error(fmt.Sprintf("Failed to resolve the current agent: %v", err), "error", err)
 			return "", &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "resolve agent failed"}
 		}
 		if id != "" {
@@ -429,7 +429,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 	buttonClick := ev.GetEventType() == "button.clicked"
 	if buttonClick {
 		if r.buttons == nil {
-			slog.Info("Discarded a button click because no button resolver is registered")
+			slog.Info(fmt.Sprintf("Discarded button click %s because no button resolver is registered", ev.GetEventId()), "event_id", ev.GetEventId())
 			return
 		}
 
@@ -437,13 +437,14 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 		snapshot := r.candidates(ev)
 		pluginID, routeID, err := r.buttons(ctx, ev)
 		if err != nil {
-			slog.Info(fmt.Sprintf("Discarded an invalid button click: %v", err), "error", err)
+			slog.Info(fmt.Sprintf("Discarded invalid button click %s: %v", ev.GetEventId(), err), "event_id", ev.GetEventId(), "error", err)
 			return
 		}
 		if pluginID == "" {
 			return
 		}
 
+		r.logEvent(ctx, ev, pluginID, routeID)
 		for _, c := range snapshot {
 			if c.pluginID == pluginID && c.route.GetRouteId() == routeID {
 				candidates = append(candidates, c)
@@ -589,11 +590,9 @@ func (r *Router) runEvent(ctx context.Context, event *trustedEvent, ev *pb.Event
 	response, callError := r.call(ctx, &candidate, event, nil)
 	result := dispatchResult{handlerCallResult: handlerCallResult{response: response, err: callError}}
 	if callError != nil {
-		slog.With("plugin_id", candidate.pluginID, "route_id", routeID).Warn(fmt.Sprintf("Failed to call event handler %s of component %s: %v", routeID, candidate.pluginID, callError), "error", callError)
-	}
-
-	if response.Err != nil && callError == nil {
-		slog.With("plugin_id", candidate.pluginID, "route_id", routeID).Warn(fmt.Sprintf("Event handler %s of component %s returned an error: %s", routeID, candidate.pluginID, response.Err.GetSafeMessage()), "code", response.Err.GetCode(), "error", response.Err.GetSafeMessage())
+		logHandlerFailure(ctx, candidate.pluginID, routeID, invocationError(callError))
+	} else if response.Err != nil {
+		logHandlerFailure(ctx, candidate.pluginID, routeID, response.Err)
 	}
 
 	// 业务错误仍可能携带有效 STOP；先读取传播结果，再决定是否继续。

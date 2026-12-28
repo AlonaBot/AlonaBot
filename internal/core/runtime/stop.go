@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -85,7 +86,11 @@ func (c *Runtime) stop(r *runningComponent, t0 time.Time, timing host.StopTiming
 	if result.Exited && result.CleanupErr == nil {
 		// 已休眠的计划和 Waker 由 Supervisor 在退出确认后归还。
 		c.release(r)
-		slog.Info(fmt.Sprintf("Component %s stopped", r.id), "plugin_id", r.id, "drained", result.Drained, "killed", result.Killed)
+		log := slog.Info
+		if reason == pb.StopReason_STOP_REASON_IDLE && !result.Killed {
+			log = slog.Debug
+		}
+		log(fmt.Sprintf("Component %s stopped (%s, drained=%t, killed=%t)", r.id, strings.ToLower(strings.TrimPrefix(reason.String(), "STOP_REASON_")), result.Drained, result.Killed), "reason", reason.String(), "plugin_id", r.id, "drained", result.Drained, "killed", result.Killed)
 	}
 	if result.Err != nil {
 		return fmt.Errorf("component %s: %w", r.id, result.Err)

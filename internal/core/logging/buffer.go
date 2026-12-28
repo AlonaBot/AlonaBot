@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -97,6 +98,31 @@ func (b *recordBuffer) append(record Record) {
 			close(sub.overflow)
 		}
 	}
+}
+
+// HasReplyFailure 只匹配本次调用链中已输出的同一路由、同一平台错误。
+// 摘要已被环形缓冲淘汰时保留处理器警告。
+func (o *Output) HasReplyFailure(trace, pluginID, routeID string, code int32, message string) bool {
+	if o == nil || trace == "" || message == "" {
+		return false
+	}
+	b := o.buffer
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ring := b.sources[ComponentCore]
+	if ring == nil {
+		return false
+	}
+	for _, record := range ring.records {
+		if record.TraceID != trace || record.Level != slog.LevelWarn {
+			continue
+		}
+		a := record.Attrs
+		if a[KeyMessageSummary] == true && a["caller_plugin_id"] == pluginID && a["route_id"] == routeID && a["code"] == json.Number(strconv.FormatInt(int64(code), 10)) && a["error"] == message {
+			return true
+		}
+	}
+	return false
 }
 
 // cloneRecord 复制记录中的可变属性，保留其余字段。

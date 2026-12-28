@@ -64,7 +64,6 @@ func (p *Process) retryStart(id string, config []byte, reason *pb.ErrorInfo) {
 				return
 			}
 			if err == nil {
-				slog.Info(fmt.Sprintf("Instance %s of component %s reached its platform and started", id, p.opt.PluginID), "plugin_id", p.opt.PluginID, "instance_id", id)
 				return
 			}
 

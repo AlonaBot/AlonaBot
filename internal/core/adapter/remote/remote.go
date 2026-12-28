@@ -290,6 +290,11 @@ func (p *Process) attempt(ctx context.Context, id string, config []byte) error {
 	delete(p.failures, id)
 	ev := p.event(entry, "bot.online")
 	ev.EventPayload = &pb.EventPayload{Kind: &pb.EventPayload_BotOnline{BotOnline: &pb.BotOnlinePayload{AdapterId: p.opt.AdapterID, AdapterInstanceId: id, AccountId: entry.account, AccountDisplayName: entry.displayName}}}
+	if entry.reconnecting != nil {
+		entry.logAccount("started and is waiting for a connection", ev)
+	} else {
+		entry.logAccount("started", ev)
+	}
 	err = p.deliver(ctx, entry, ev, false)
 	p.mu.Unlock()
 	p.startCommandSync(entry)

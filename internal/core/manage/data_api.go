@@ -88,7 +88,7 @@ func (s *Service) dataHandler(operation dataOperation) http.HandlerFunc {
 			result, err = operation(r, selected)
 		}
 		if err == nil && len(selected.audit) != 0 {
-			slog.Info("plugin data changed", selected.audit...)
+			slog.Info(fmt.Sprintf("Admin changed data for %s via %s", selected.id, r.Pattern), selected.audit...)
 		}
 		if download, ok := result.(*dataDownload); ok {
 			if err == nil {
@@ -395,13 +395,16 @@ func (s *Service) dataClear(r *http.Request, selected *dataSelection) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	slog.Info("plugin data changed", "plugin_id", selected.id, "operation", "clear")
 
-	// 2. 文件系统单独清理，错误原样返回；数据库已提交的结果保持可观察。
+	// 2. 文件清理失败时，数据库事务已提交，审计记录需区分部分完成。
 	root, err := dataFilesRoot(selected)
+	if err == nil {
+		err = errors.Join(dataClearFiles(root), root.Close())
+	}
 	if err != nil {
+		slog.Warn(fmt.Sprintf("Admin cleared database rows for %s but file cleanup failed: %v", selected.id, err), "plugin_id", selected.id, "operation", "clear", "error", err)
 		return nil, err
 	}
-	err = dataClearFiles(root)
-	return struct{}{}, errors.Join(err, root.Close())
+	slog.Info(fmt.Sprintf("Admin cleared database rows and files for %s", selected.id), "plugin_id", selected.id, "operation", "clear")
+	return struct{}{}, nil
 }
