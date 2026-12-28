@@ -169,7 +169,7 @@ func (r *Router) syncCommands(state *commandSync) {
 	}
 	commands, err := r.commandMenu(state.ctx, state.instance)
 	if err != nil {
-		slog.Error("compute adapter command menu failed", "adapter_instance_id", state.instance.InstanceID(), "error", err)
+		slog.Error(fmt.Sprintf("Could not compute the command menu for %s/%s account %s: %v", state.instance.AdapterID(), state.instance.InstanceID(), state.instance.AccountID(), err), "adapter_instance_id", state.instance.InstanceID(), "error", err)
 		return
 	}
 	if state.ctx.Err() != nil {
@@ -183,7 +183,7 @@ func (r *Router) syncCommands(state *commandSync) {
 		failure = synchronizer.SyncCommands(state.ctx, commands)
 	}
 	if failure != nil {
-		slog.Error("adapter command synchronization failed", "adapter_instance_id", state.instance.InstanceID(), "error", failure)
+		slog.Error(fmt.Sprintf("Could not sync %d commands for %s/%s account %s: %s", len(commands), state.instance.AdapterID(), state.instance.InstanceID(), state.instance.AccountID(), failure.GetSafeMessage()), "adapter_instance_id", state.instance.InstanceID(), "error", failure)
 	}
 }
 

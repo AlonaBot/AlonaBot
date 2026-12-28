@@ -12,6 +12,8 @@ Core 通过 Go 标准库 `log/slog` 的进程默认 Logger 接收日志。已登
 - 每条日志正文写成可独立读懂的句子，DEBUG 也遵循同一规则：明确组件或路由、动作和结果，失败或状态变化时交代原因。结构化字段用于筛选与 Trace 关联，阅读正文就能理解发生了什么。
   - 例如写 `Component rollpig changed from ACTIVE to QUIESCING: idle timeout`，避免只写泛化的状态变化标题再附字段。摘要遵守消息正文、凭据等敏感信息的保护规则。
 
+检查默认折叠的一行能否认出操作对象。账号接入写平台、实例和已知账号，模型请求写来源、提供方和模型，工具与按钮写可信名称。失败说明原因和已确定的后续动作，区分等待连接、自动恢复、部分成功与需要干预的故障。不要将按钮值、令牌、原始工具参数和请求 URL 拼进正文。
+
 ### 记录与归属
 
 - Core、SDK 和示例在记录处调用 `slog.Info`、`slog.Warn`、`slog.Error`、`slog.With` 等普通写法，不传日志 ctx，不手工填写 `trace_id`。自定义级别调用 `slog.Log(context.Background(), level, ...)`。Core 与 SDK 的 Handler 继续处理显式上下文。

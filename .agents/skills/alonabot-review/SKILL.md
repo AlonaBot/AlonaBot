@@ -7,6 +7,8 @@ description: 审查 AlonaBot 工作区、commit 范围或 PR 时使用；分别�
 
 本技能用于只读审查和交付前自审。跨模块大改动使用独立审阅者，可用时同时加载 `code-review-expert`；不可用时按以下项目检查，不能只凭测试通过给出认可。
 
+涉及日志时，按[日志正文](../../../docs/agent/standards/logging-output.md)核对默认单行能否识别来源、对象、结果与失败原因，检查跨层重复告警、敏感内容和正常恢复的级别。
+
 ## 固定对象
 
 检查 `git status -sb`、范围 diff 与 stat，记录 base 和 head 的完整 SHA。PR 没有工作区 diff 不表示分支没有改动。读取原始需求或 Issue、[模块与职责](../../../docs/agent/architecture/modules.md)、[依赖方向](../../../docs/agent/architecture/dependencies.md#依赖方向)和 [AGENTS.md](../../../AGENTS.md#硬规则) 硬规则链接的规范页。未获修复授权时不改源文件。

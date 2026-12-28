@@ -40,8 +40,8 @@
 | `internal/core/journal`、`internal/core/gc`、`internal/core/manage`、`internal/core/runtime -> internal/core/packages` | 共用不可变程序包目录的命名规则；安装包预检与已登记组件的启动和回退共用协议检查 |
 | `internal/app`、`internal/cli`、`internal/core/packages`、`internal/core/manage`、`internal/core/router`、`internal/pluginkit`、`sdk/debug -> internal/adminapi`；`internal/adminapi -> contracts/debugapi` | Core、CLI 与调试客户端共用管理路径前缀，WebUI 工程模板沿用 Core 的 Admin API 主版本，调试事件的 HTTP 编解码在公开回复上附加平台与账号元数据 |
 | `internal/core/packages`、`internal/pluginkit -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest` | 打包和安装预检共用变更日志文件校验，包结构和 SemVer 排序归 manifest |
-| `internal/core/router -> internal/core/message/summary` | Router 从本 Core 的设置快照读取文字显示开关并生成单行摘要。摘要只依赖协议与标准库 |
-| `internal/core/router -> internal/core/logging` | Core 入站及出站摘要使用 Adapter 来源标签，保留默认 slog 出口 |
+| `internal/core/{router,adapter/remote} -> internal/core/message/summary` | 远程实例记录账号身份和连接状态。Router 从本 Core 的设置快照读取文字显示开关并生成单行摘要。摘要只依赖协议与标准库 |
+| `internal/core/{router,adapter/remote} -> internal/core/logging` | 远程实例记录账号身份和连接状态。Core 入站及出站摘要使用 Adapter 来源标签，保留默认 slog 出口 |
 | `internal/app`、`internal/core/{broker,diagnostics,manage,router,state,tool,tracing}`、`alonabot-agent -> contracts/execution` | 官方 Agent 使用固定 JSON RPC；Core 识别目标、按 Session 授权、过滤正文并分库存储。`internal/app`、`internal/core/{manage,tool} -> internal/core/diagnostics` 复用文本脱敏。 |
 | `internal/app`、`internal/core/{router,scheduler,hook,adapter/remote,continuation,tool} -> internal/core/tracing` | Core 装配存储，Mux、Plugin.Call、Core 执行起点和远程平台入口采集步骤；延续与工具确认报告等待阶段。depguard 限定直接引用的位置 |
 | `internal/core/tracing -> internal/core/logging`、`internal/core/logging -> internal/inproc` | 从既有文件格式读取日志位置，同进程 SDK 共享已绑定的组件日志出口 |

@@ -130,7 +130,12 @@ func (s *Server) Bind(pluginID, generationID string, endpoint *pb.HttpListener, 
 			request.Out.Header.Set(wire.HeaderProxyAuth, auth)
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			slog.Error(fmt.Sprintf("HTTP proxy request to component %s failed: %v", pluginID, err), "plugin_id", pluginID, "err", err)
+			// 只显示注册的路由，实际路径和查询可能含有凭据。
+			routePath := ""
+			if matched, _ := matchRoute(current.routes, r.Method, strings.TrimPrefix(r.URL.Path, prefix)); matched != nil {
+				routePath = matched.path
+			}
+			slog.Error(fmt.Sprintf("HTTP proxy failed forwarding %s %s to component %s: %v", r.Method, routePath, pluginID, err), "plugin_id", pluginID, "method", r.Method, "route", routePath, "err", err)
 			if role == component.RoleWebUI {
 				w.Header().Set("Cache-Control", "no-store")
 			}
@@ -406,7 +411,7 @@ func (s *Server) admit(w http.ResponseWriter, r *http.Request, id string, p *pb.
 		var err error
 		logged, err = s.auth.Authorize(r, header)
 		if err != nil {
-			slog.Error("Failed to authenticate HTTP request", "plugin_id", id, "error", err)
+			slog.Error(fmt.Sprintf("Failed to authenticate %s request for %s: %v", r.Method, id, err), "plugin_id", id, "error", err)
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return access, false
 		}

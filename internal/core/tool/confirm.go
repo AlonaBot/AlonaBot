@@ -282,10 +282,13 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	if ctx.Err() != nil {
 		return false, contextFailure(ctx).Err
 	}
+	decision := "denied"
 	key := "core.tool.denied"
 	if allowed {
+		decision = "allowed"
 		key = "core.tool.allowed"
 	}
+	slog.Info(fmt.Sprintf("Confirmation %s for %s tool %s was %s", id, caller.PluginID, name, decision), "confirmation_id", id, "caller_plugin_id", caller.PluginID, "tool", name, "decision", decision, "platform_message_id", sent.GetPrimaryPlatformMessageId())
 	conclusion, err := text(key, map[string]string{"name": name})
 	if err != nil {
 		return true, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err

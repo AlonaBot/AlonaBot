@@ -117,12 +117,19 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 	case *pb.AdapterStatusRequest:
 		switch r.State {
 		case pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_RUNNING:
-			entry.reconnecting = nil
+			if entry.reconnecting != nil {
+				entry.reconnecting = nil
+				entry.logAccount("connected", nil)
+			}
 		case pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_RECONNECTING:
 			if r.SafeError == nil {
 				return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "a reconnecting adapter instance requires an error")
 			}
+			wasConnected := entry.reconnecting == nil
 			entry.reconnecting = r.SafeError
+			if wasConnected {
+				entry.logAccount("disconnected and is reconnecting", nil)
+			}
 		case pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_FAILED:
 			entry.enabled = false
 			if err := p.offline(ctx, entry, pb.BotOfflineReason_BOT_OFFLINE_REASON_INSTANCE_FAILED, r.SafeError); err != nil && !errors.Is(err, adapter.ErrQueueFull) {
@@ -181,7 +188,7 @@ func (p *Process) deliverUpdate(ctx context.Context, entry *instance, r *pb.Adap
 		err := p.deliver(ctx, entry, ev, !injected)
 		admissions[index] = err == nil
 		if err != nil && !errors.Is(err, adapter.ErrQueueFull) {
-			slog.Warn("Core could not enqueue an event from a committed adapter update", "plugin_id", p.opt.PluginID, "instance_id", entry.id, "event_index", index, "error", err)
+			slog.Warn(fmt.Sprintf("Core could not enqueue %s event %d from a committed update for %s/%s: %v", ev.EventType, index, p.opt.AdapterID, entry.id, err), "plugin_id", p.opt.PluginID, "instance_id", entry.id, "event_index", index, "error", err)
 		}
 	}
 	return serviceResponse(&pb.AdapterDeliverResponse{Admissions: admissions})

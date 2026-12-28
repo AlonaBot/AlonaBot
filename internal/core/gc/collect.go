@@ -35,10 +35,13 @@ func Collect(ctx context.Context, st *state.Store, secrets *secret.Store, packag
 
 	// 已删除资源都位于 packagesDir 的父目录下；返回时一并记录部分成功的结果。
 	defer func() {
+		if len(removed) > 0 {
+			slog.Info(fmt.Sprintf("Removed %d unreferenced resources", len(removed)), "count", len(removed))
+		}
 		for _, path := range removed {
 			relative := strings.TrimPrefix(path, filepath.Dir(packagesDir))
 			relative = strings.TrimPrefix(relative, string(filepath.Separator))
-			slog.Info(fmt.Sprintf("Removed unreferenced resource %s", relative), "path", path)
+			slog.Debug(fmt.Sprintf("Removed unreferenced resource %s", relative), "path", path)
 		}
 	}()
 

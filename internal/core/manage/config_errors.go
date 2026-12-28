@@ -3,6 +3,7 @@ package manage
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -54,7 +55,8 @@ func (s *Service) saveConfigOperation(ctx context.Context, operation component.C
 		}
 		operation.PublicErrorMessage = diagnostics.RedactText(text)
 		if operation.State == "failed" {
-			slog.Warn("Failed to apply component configuration", "plugin_id", operation.PluginID, "operation_id", operation.OperationID, "error", operation.PublicErrorMessage)
+			reason := strings.Join(strings.Fields(operation.PublicErrorMessage), " ")
+			slog.Warn(fmt.Sprintf("Configuration operation %s failed for %s: %s", operation.OperationID, operation.PluginID, reason), "plugin_id", operation.PluginID, "operation_id", operation.OperationID, "error", reason)
 		}
 	}
 

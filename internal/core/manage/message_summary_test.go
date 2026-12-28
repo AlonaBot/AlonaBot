@@ -111,7 +111,7 @@ func TestMessageSummarySettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	send := func(want string) {
+	send := func(want, messageID string) {
 		t.Helper()
 		console.Reset()
 		result := sender.Send(t.Context(), router.Caller{PluginID: "demo"}, &wire.Inbound{
@@ -121,7 +121,7 @@ func TestMessageSummarySettings(t *testing.T) {
 		if result.Err != nil {
 			t.Fatal(result.Err)
 		}
-		if line := console.String(); !strings.Contains(line, "[Adpt:test/test-instance] [INFO]: group Test group(7890) ← "+want) || strings.Count(line, "\n") != 1 {
+		if line := console.String(); !strings.Contains(line, "[Adpt:test/test-instance] [INFO]: [demo] group Test group(7890) ← "+want+" (message "+messageID+")") || strings.Count(line, "\n") != 1 {
 			t.Fatalf("console summary: %q", line)
 		}
 		records := output.Recent("")
@@ -129,15 +129,15 @@ func TestMessageSummarySettings(t *testing.T) {
 			t.Fatal("structured source was lost")
 		}
 	}
-	send("Hello")
+	send("Hello", "m1")
 	request(http.MethodPut, `{"message_content":false}`)
-	send("[text 5 chars]")
+	send("[text 5 chars]", "m2")
 	reloaded, err := settings.Load(dir)
 	if err != nil || reloaded.Settings().LogMessageContent {
 		t.Fatalf("persisted content setting: %v", err)
 	}
 	request(http.MethodPut, `{"message_content":true}`)
-	send("Hello")
+	send("Hello", "m3")
 	if sent := platform.Sent(); len(sent) != 3 || sent[1].Chain.GetSegments()[0].GetText().GetText() != "Hello" {
 		t.Fatalf("platform messages changed: %v", sent)
 	}

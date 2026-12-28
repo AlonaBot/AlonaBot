@@ -119,7 +119,7 @@ func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) 
 		}
 		// 确认解析会查询插件身份，必须在锁外执行且无需等待派发槽。
 		if r.intercept(ctx, ev) {
-			r.logEvent(ctx, ev)
+			r.logEvent(ctx, ev, "", "")
 			r.publishDispatch(Dispatch{InstanceID: ev.GetAdapterInstanceId(), SourceEventID: ev.GetSourceEventId()})
 			return nil
 		}
@@ -214,8 +214,8 @@ func (r *Router) run(event *trustedEvent) {
 		r.recordDiagnostic(tracing.RootContext(ctx), event.dispatch, candidate{}, debugapi.PhaseAdmission, invocationError(err))
 		slog.Debug(fmt.Sprintf("Discarded queued event %s because its processing budget ended: %v", event.retained.GetEventId(), err), "event_id", event.retained.GetEventId(), "error", err)
 	} else {
-		if event.retained.GetEventType() != commandInvokedEvent {
-			r.logEvent(ctx, event.rebuild())
+		if event.retained.GetEventType() != commandInvokedEvent && event.retained.GetEventType() != "button.clicked" {
+			r.logEvent(ctx, event.rebuild(), "", "")
 		}
 		r.dispatch(ctx, event)
 	}

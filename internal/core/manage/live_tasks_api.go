@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -83,7 +84,7 @@ func (s *Service) listLiveTasks(w http.ResponseWriter, r *http.Request) {
 				result.Tasks = tasks
 			}
 		} else if code := wire.CodeOf(err); code != pb.ErrorCode_ERROR_CODE_NOT_FOUND && code != pb.ErrorCode_ERROR_CODE_UNAVAILABLE && code != pb.ErrorCode_ERROR_CODE_UNSUPPORTED {
-			slog.Error("Core could not query live tasks", "error", diagnostics.RedactCredentials(err.Error()))
+			slog.Error(fmt.Sprintf("Core could not query live tasks from %s: %s", caller.PluginID, diagnostics.RedactCredentials(err.Error())), "plugin_id", caller.PluginID, "error", diagnostics.RedactCredentials(err.Error()))
 			writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "could not query live tasks")
 			return
 		}
@@ -122,7 +123,7 @@ func (s *Service) cancelLiveTask(w http.ResponseWriter, r *http.Request) {
 	result := cancelTaskResult{RunID: runID, Operator: adminOperator, Status: "unavailable"}
 	var trace string
 	defer func() {
-		slog.Info("Admin requested task cancellation", "operator", adminOperator, "action", "cancel_task", "run_id", diagnostics.RedactCredentials(runID), "status", result.Status, "handled_at_ms", result.HandledAtMS)
+		slog.Info(fmt.Sprintf("Admin cancellation of run %q: %s", diagnostics.RedactCredentials(runID), result.Status), "operator", adminOperator, "action", "cancel_task", "run_id", diagnostics.RedactCredentials(runID), "status", result.Status, "handled_at_ms", result.HandledAtMS)
 		s.recordAuditEvent(ctx, runID, trace, "run", result.Status, result.HandledAtMS)
 	}()
 	if strings.TrimSpace(runID) == "" {
@@ -163,7 +164,7 @@ func (s *Service) cancelLiveTask(w http.ResponseWriter, r *http.Request) {
 	err = s.callAgent(ctx, caller, execution.CancelTaskService, execution.CancelTaskRequest{RunID: runID, Operator: adminOperator}, &response, "CancelTaskRequest", "CancelTaskResponse")
 	result.HandledAtMS = time.Now().UnixMilli()
 	if err != nil {
-		slog.Error("Core could not cancel the live task", "error", diagnostics.RedactCredentials(err.Error()))
+		slog.Error(fmt.Sprintf("Core could not cancel run %q: %s", diagnostics.RedactCredentials(runID), diagnostics.RedactCredentials(err.Error())), "error", diagnostics.RedactCredentials(err.Error()))
 		writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "agent cancellation service is unavailable")
 		return
 	}
@@ -242,7 +243,7 @@ func (s *Service) decideLiveConfirmation(w http.ResponseWriter, r *http.Request)
 		respond(w, nil, err)
 		return
 	}
-	slog.Info("Admin handled a tool confirmation", "operator", result.Operator, "action", "confirm_"+result.Decision, "target_id", result.ID, "result", result.Status, "handled_at_ms", result.HandledAtMS)
+	slog.Info(fmt.Sprintf("Admin chose %s for tool confirmation %s (%s)", result.Decision, result.ID, result.Status), "operator", result.Operator, "action", "confirm_"+result.Decision, "target_id", result.ID, "result", result.Status, "handled_at_ms", result.HandledAtMS)
 	s.recordAuditEvent(r.Context(), result.ID, result.TraceID, "confirmation", result.Status, result.HandledAtMS)
 	respond(w, result, nil)
 }
