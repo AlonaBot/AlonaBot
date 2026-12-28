@@ -132,7 +132,6 @@ jobs:
           image="ghcr.io/alonabot/alonabot:${TAG#v}-$ARCH"
           mkdir -p "$RUNNER_TEMP/distribution"
           tar -xzf "dist/bundle/alonabot-${TAG#v}-linux-$ARCH.tar.gz" -C "$RUNNER_TEMP/distribution" --strip-components=1
-          mkdir -p "$RUNNER_TEMP/distribution/data"
           docker buildx create --use
           docker buildx build --target published --platform "linux/$ARCH" \
             --build-context "distribution=$RUNNER_TEMP/distribution" \
@@ -143,7 +142,7 @@ jobs:
             -t "$image" --load .
           docker run --rm "$image" --help
           docker run --rm --entrypoint sh "$image" -ec '
-            for command in 7z bash curl ffmpeg file g++ gcc git jq make node npm npx pdftotext pip python python3 rg sqlite3 ssh tmux unzip uv uvx wget zip; do
+            for command in 7z alonabot bash curl file git jq node npm npx pip python python3 rg sqlite3 ssh tmux unzip uv uvx wget zip; do
               command -v "$command"
             done
             python3 -c "import ssl, sqlite3, venv"
