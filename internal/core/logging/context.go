@@ -5,9 +5,9 @@ import (
 	"log/slog"
 	"slices"
 
-	"github.com/AlonaBot/AlonaBot/internal/inproc"
-	"github.com/AlonaBot/AlonaBot/internal/logscope"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/inproc"
+	"github.com/AlonaBot/AlonaBot/internal/shared/logscope"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 type captureKey struct{}

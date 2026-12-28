@@ -22,8 +22,8 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
-	"github.com/AlonaBot/AlonaBot/internal/core/manage"
+	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
+	components "github.com/AlonaBot/AlonaBot/internal/core/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
@@ -178,6 +178,8 @@ func TestScenarioRecovery(t *testing.T) {
 		}
 		c = scenarioRecoveryStart(t, binary, dir, "")
 		c.waitFor("fixture ready failed")
+		// OnReady 先记录回调错误，运行槽随后才发布失败状态。
+		recoveryWait(t, func() bool { return scenarioPackage(t, c, dir, "recovery").State != "Preparing" })
 		if item := scenarioPackage(t, c, dir, "recovery"); item.Active != current.Active || item.State != "Degraded" {
 			t.Fatalf("failed resume changed authority: %+v", item)
 		}
@@ -368,11 +370,11 @@ func scenarioRecoveryFaultFixture(t *testing.T, dir string) (string, string, str
   return
  } else if !os.IsNotExist(err) {panic(err)}
  select {}`)
-	patch("internal/core/runtime/candidate.go", "if err := c.attach(ctx, running); err != nil {", `if os.Getenv("ALONABOT_TEST_CRASH_PHASE")=="binding"&&id=="recovery"{
+	patch("internal/core/component/slots/candidate.go", "if err := c.Bindings.attach(ctx, running); err != nil {", `if os.Getenv("ALONABOT_TEST_CRASH_PHASE")=="binding"&&id=="recovery"{
   name:=os.Getenv("ALONABOT_TEST_CHECKPOINT");if err:=os.WriteFile(name,[]byte("binding"),0600);err!=nil{panic(err)}
   if _,err:=os.ReadFile(name+".release");err!=nil{panic(err)}
  }
- if err := c.attach(ctx, running); err != nil {`)
+ if err := c.Bindings.attach(ctx, running); err != nil {`)
 	raw, err := json.Marshal(overlay)
 	if err != nil {
 		t.Fatal(err)
@@ -443,6 +445,7 @@ func scenarioRecoveryCandidateGates(t *testing.T, binary, archive, probe, phase 
 	scenarioManagement(t, c, dir, "", "plugin", "install", adapter, "--yes")
 	scenarioManagement(t, c, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
 	scenarioManagement(t, c, dir, "", "plugin", "enable", "alonabot-adapter-fixture")
+	c.waitFor("fixture instance one started")
 	scenarioManagement(t, c, dir, "", "plugin", "install", probe, "--yes")
 	scenarioManagement(t, c, dir, "", "plugin", "enable", "gateprobe")
 	scenarioManagement(t, c, dir, "", "plugin", "install", archive, "--yes")
@@ -479,6 +482,7 @@ func scenarioRecoveryCandidateGates(t *testing.T, binary, archive, probe, phase 
 	stopTestCore(t, c)
 	scenarioRecoveryReleasePipe(t, dir)
 	c = scenarioRecoveryStart(t, binary, dir, phase)
+	c.waitFor("fixture instance one started")
 	c.waitActivation("recovery")
 	reload := scenarioRecoveryStartCommand(t, recoveryCommand(t, c, dir, "plugin", "reload", "recovery"))
 	scenarioRecoveryWaitFile(t, filepath.Join(dir, "checkpoint"))
@@ -628,14 +632,15 @@ func scenarioRecoveryBuild(t *testing.T) {
 	if err := json.Unmarshal(scenarioRecoveryRead(t, filepath.Join(dir, "fault-overlay.json")), &fault); err != nil {
 		t.Fatal(err)
 	}
-	if err := buildResourceFixture(adapterBinary, adapterFile, componentresources.Resources{}, fault.Replace); err != nil {
+	schema := scenarioRecoveryRead(t, loopbackSchemaFile)
+	if err := buildResourceFixture(adapterBinary, adapterFile, componentresources.Resources{AdapterConfigSchema: schema}, fault.Replace); err != nil {
 		t.Fatal(err)
 	}
 	adapterDir := filepath.Join(dir, "adapter-package")
 	if err := os.Mkdir(adapterDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	archive, err := writeTestPackage(adapterDir, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "1.0.0", adapterBinary, "", map[string][]byte{"adapter_config_schema.json": []byte(`{}`)})
+	archive, err := writeTestPackage(adapterDir, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "1.0.0", adapterBinary, "", map[string][]byte{"adapter_config_schema.json": schema})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,27 +9,27 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
-// DenyKind 区分被禁止的用户与会话。
-type DenyKind string
+// DenySubject 区分被禁止的用户与会话。
+type DenySubject string
 
 const (
 	// DenyUser 禁止指定用户触发命令。
-	DenyUser DenyKind = "user"
+	DenyUser DenySubject = "user"
 	// DenyChat 禁止指定会话触发命令及接收发送。
-	DenyChat DenyKind = "chat"
+	DenyChat DenySubject = "chat"
 )
 
 // Deny 保存一个 Adapter 作用域中的用户或会话禁止。
 type Deny struct {
-	Kind                 DenyKind
+	Kind                 DenySubject
 	AdapterID, SubjectID string
 }
 
 // Deny 幂等禁止指定用户或会话，持久化提交后才返回成功。
-func (p *Policy) Deny(ctx context.Context, kind DenyKind, adapterID, subjectID string) error {
+func (p *Policy) Deny(ctx context.Context, kind DenySubject, adapterID, subjectID string) error {
 	if err := checkDeny(kind, adapterID, subjectID); err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func (p *Policy) Deny(ctx context.Context, kind DenyKind, adapterID, subjectID s
 }
 
 // Undeny 按完整身份幂等取消用户或会话禁止。
-func (p *Policy) Undeny(ctx context.Context, kind DenyKind, adapterID, subjectID string) error {
+func (p *Policy) Undeny(ctx context.Context, kind DenySubject, adapterID, subjectID string) error {
 	if err := checkDeny(kind, adapterID, subjectID); err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func (p *Policy) Denies(ctx context.Context) ([]Deny, error) {
 	rows, err := p.store.Policy.GlobalDenies(ctx)
 	denies := make([]Deny, 0, len(rows))
 	for _, row := range rows {
-		denies = append(denies, Deny{Kind: DenyKind(row.Kind), AdapterID: row.AdapterID, SubjectID: row.SubjectID})
+		denies = append(denies, Deny{Kind: DenySubject(row.Kind), AdapterID: row.AdapterID, SubjectID: row.SubjectID})
 	}
 	slices.SortFunc(denies, func(a, b Deny) int {
 		if order := cmp.Compare(a.Kind, b.Kind); order != 0 {
@@ -72,7 +72,7 @@ func (p *Policy) Denies(ctx context.Context) ([]Deny, error) {
 }
 
 // checkDeny 校验全局禁止类型、平台 ID 和主体 ID。
-func checkDeny(kind DenyKind, adapterID, subjectID string) error {
+func checkDeny(kind DenySubject, adapterID, subjectID string) error {
 	if kind != DenyUser && kind != DenyChat {
 		return invalidArgument("unknown deny kind")
 	}

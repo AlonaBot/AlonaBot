@@ -147,7 +147,7 @@ jobs:
             esac
             case "$path" in
               contracts/*) printf '%s\n' contracts >> "$RUNNER_TEMP/root-test-dirs" ;;
-              internal/core/trust/official.yaml) printf '%s\n' internal/core/manage >> "$RUNNER_TEMP/root-test-dirs" ;;
+              internal/core/trust/official.yaml) printf '%s\n' internal/core/component >> "$RUNNER_TEMP/root-test-dirs" ;;
             esac
           done < "$RUNNER_TEMP/affected-paths"
 
@@ -375,7 +375,7 @@ jobs:
             go.sum
             tests/go.sum
       - name: Test release packages
-        run: go test ./internal/pluginkit ./scripts/dist ./scripts/release-check
+        run: go test ./internal/core/build/pluginkit ./scripts/dist ./scripts/release-check
       - name: Compile release end-to-end tests
         working-directory: tests
         run: go test -c -o /tmp/release-e2e.test ./e2e

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/oslock"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/oslock"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // helperEnv 选择测试二进制作为辅助进程时的行为。

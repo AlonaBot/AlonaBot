@@ -14,11 +14,10 @@ import (
 
 	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	corei18n "github.com/AlonaBot/AlonaBot/internal/core/i18n"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -459,26 +458,14 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 	}
 
 	request := &pb.SendRequest{Chain: chain, ReplyConfig: parent.CommandFeedback(), ForwardConfig: true}
-	encoded, err := proto.Marshal(request)
-	if err != nil {
-		slog.Warn(fmt.Sprintf("Failed to encode the reply from component %s: %v", c.pluginID, err), "error", err)
-		return
-	}
-
 	// 静态策略在唤醒之前执行，休眠快照只有组件和代次身份。
 	caller := Caller{PluginID: c.pluginID, GenerationID: c.generationID}
 	if c.pluginSession != nil {
 		caller = c.caller
 	}
-	response := r.send(ctx, caller, &wire.Inbound{Target: wire.ServiceSend, ParentAttach: parent, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: handlerSchemaVersion, Bytes: encoded}})
-
-	result := &pb.SendResult{}
-	if err := proto.Unmarshal(response.Payload.Bytes, result); err != nil {
-		slog.Warn(fmt.Sprintf("Failed to decode the reply receipt for component %s: %v", c.pluginID, err), "error", err)
-	}
-
-	if response.Err != nil {
-		slog.Warn(fmt.Sprintf("Failed to send the reply from route %s of component %s: %s", c.route.GetRouteId(), c.pluginID, response.Err.GetSafeMessage()), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", response.Err.GetSafeMessage(), "error_info", response.Err, "result", result)
+	result, failure := r.send(ctx, caller, parent, request)
+	if failure != nil {
+		slog.Warn(fmt.Sprintf("Failed to send the reply from route %s of component %s: %s", c.route.GetRouteId(), c.pluginID, failure.GetSafeMessage()), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", failure.GetSafeMessage(), "error_info", failure, "result", result)
 	} else {
 		slog.Debug(fmt.Sprintf("Completed the reply from route %s of component %s with status %s", c.route.GetRouteId(), c.pluginID, result.GetStatus()), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "result", result)
 	}

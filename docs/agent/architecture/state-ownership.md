@@ -18,16 +18,16 @@
 | 组件会话历史 | `state/conversation` |
 | 按钮 token | `state/button` |
 | 管理员凭据、登录会话 | `state/admin` |
-| `<data_dir>/logs/trace.sqlite` 与日志文件位置 | `internal/core/tracing` 单协程维护追踪、Span、位置检查点与更新水位；原文及分卷由 `internal/core/logging` 拥有。追踪查询使用独立只读连接和固定日志目录中的普通文件句柄。`internal/core/manage` 管理 HTTP 游标和实时连接。只有位置重建推进日志位置修复代次，常规保留和关联更新保持游标有效。 |
-| 组件当前运行槽、退出证据、操作队列及管理和遥测投影 | `internal/core/runtime`。槽在取得监听器或进程资源时登记。退出须确认 SDK 入口返回，或领头进程已回收且整棵树已清空。资源全部归还后才能替换运行槽。 |
-| 单次组件候选、数据库和 PREPARED Session | `internal/core/journal` 按单次操作准备并登记资源。提交前由 Journal 中止和回收。状态库原子发布 Active 后，`internal/core/runtime` 接收候选的真实进程和 Session 结果。 |
+| `<data_dir>/logs/trace.sqlite` 与日志文件位置 | `internal/core/tracing` 单协程维护追踪、Span、位置检查点与更新水位；原文及分卷由 `internal/core/logging` 拥有。追踪查询使用独立只读连接和固定日志目录中的普通文件句柄。`internal/api/logs` 管理 HTTP 游标和实时连接。只有位置重建推进日志位置修复代次，常规保留和关联更新保持游标有效。 |
+| 组件当前运行槽、退出证据、操作队列及管理和遥测投影 | `internal/core/component/slots`。槽在取得监听器或进程资源时登记。退出须确认 SDK 入口返回，或领头进程已回收且整棵树已清空。资源全部归还后才能替换运行槽。 |
+| 单次组件候选、数据库和 PREPARED Session | `internal/core/journal` 按单次操作准备并登记资源。提交前由 Journal 中止和回收。状态库原子发布 Active 后，`internal/core/component/slots` 接收候选的真实进程和 Session 结果。 |
 | WebUI 组件、组件图标与配置示例图片（不可变包目录） | `internal/core` 只读提供；内容归组件发布者 |
 | 官方 WebUI 的主题、语言与侧栏偏好（按源保存于 `localStorage`） | `alonabot-webui` 的浏览器端 |
 | `<plugins>/<id>/runtime.lock`、插件受管 DB 连接 | 插件进程内的 `sdk` |
 | 插件业务数据（受管 SQLite 候选文件） | 插件；Core 只负责候选复制与准入 |
 | `_alonabot_kv` | `contracts/kv` 定义表结构与键值约束，`sdk/sqlitedb` 初始化，插件经 `sdk/kv` 管理键值。表随受管 SQLite 处理。 |
-| `<data_dir>/toolchain/`、`<data_dir>/cache/`（源码构建的 Go 工具链与 GOCACHE、GOMODCACHE 等缓存） | `internal/core/manage` |
-| `<data_dir>/plugin_data/<id>/` | `internal/core/runtime` 在启动时创建并下发路径（离线 `test` 由 CLI 准备临时目录），`internal/core/manage` 清理；文件由插件管理 |
+| `<data_dir>/toolchain/`、`<data_dir>/cache/`（源码构建的 Go 工具链与 GOCACHE、GOMODCACHE 等缓存） | `internal/core/build` |
+| `<data_dir>/plugin_data/<id>/` | `internal/core/component/slots` 在启动时创建并下发路径（离线 `test` 由 CLI 准备临时目录），`internal/core/component` 清理；文件由插件管理 |
 | 插件自管的外部数据（外部数据库、框架外文件） | 插件；Core 不创建、不校验、不备份 |
 | Agent 的人格表 `persona`、会话目录 `conversation_record` 与记忆 | 官方 Agent 的受管库：人格表与会话目录纳入初始迁移 ID:1，记忆保留 ID:2。会话正文归 Core，Agent 在追加成功后记录完整会话键，目录清理与追加/reset 复用会话锁。 |
 
@@ -43,6 +43,6 @@ Core 的事件队列在内存中，日志保存消息摘要，运行期回复数
 
 ## 运行中的配置发布
 
-`internal/core/manage` 拥有配置 apply 的逐组件操作，RPC 等待位于 Core 元数据运行循环外。`state/component` 在 `active_config` 一行保存当前代次、修订号和完整生效配置，在 `config_operation` 保存发布操作，代次提交同事务替换生效配置。运行读取经 `EffectiveGenerationConfig` 与 `EffectiveGenerationSecretPaths` 取当前值；回滚继续读取原始 `GenerationConfig`。GC 同时保护生效配置、Pending 和未完成操作的秘密引用。旧热更新内容随生效配置替换，代次初始配置仍由 `generation` 保留。
+`internal/core/config/apply` 拥有配置 apply 的逐组件操作，RPC 等待位于 Core 元数据运行循环外。`state/component` 在 `active_config` 一行保存当前代次、修订号和完整生效配置，在 `config_operation` 保存发布操作，代次提交同事务替换生效配置。运行读取经 `EffectiveGenerationConfig` 与 `EffectiveGenerationSecretPaths` 取当前值；回滚继续读取原始 `GenerationConfig`。GC 同时保护生效配置、Pending 和未完成操作的秘密引用。旧热更新内容随生效配置替换，代次初始配置仍由 `generation` 保留。
 
 `contracts/configschema` 按准备后的实际变化分类；`sdk.config.prepare/apply/discard/status` 复用 REQUEST/RESPONSE，原 Session 按 operation ID 保存结果。SDK 通过一个原子快照发布基础配置、有效 Profile 覆盖及基础修订，所有 Context 在建立调用时只读一次。组件的资源切换归 `OnConfigChanged`，Profile 原有即时覆盖入口保持原义。

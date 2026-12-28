@@ -15,16 +15,16 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	debugapihttp "github.com/AlonaBot/AlonaBot/internal/api/debug"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter/remote"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
-	"github.com/AlonaBot/AlonaBot/internal/core/manage"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	coremessage "github.com/AlonaBot/AlonaBot/internal/core/message"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/debug"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -39,10 +39,10 @@ func TestDebugAdapter(t *testing.T) {
 	registry := adapter.NewRegistry()
 	media := openMediaStore(t)
 	sink := &eventSink{}
-	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: sink, RegisterIncoming: media.RegisterIncoming})
+	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: sink, Menus: sink, RegisterIncoming: media.RegisterIncoming})
 	mux := router.NewMux()
 	media.AddReadServices(mux, registry, nil, store.Component.AdapterInstanceAllowed)
-	process.Services(mux)
+	bindAdapterServices(mux, process)
 	messages := coremessage.New(registry, router.New(router.Options{}), policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
 	mux.HandleResult(wire.ServiceSend, messages.Send)
 	mux.HandleResult(wire.ServiceDelete, messages.Delete)
@@ -70,17 +70,18 @@ func TestDebugAdapter(t *testing.T) {
 		t.Fatal(err)
 	}
 	credentials := t.TempDir()
-	token, err := adminauth.InitToken(ctx, store.Admin, credentials)
+	token, err := auth.InitToken(ctx, store.Admin, credentials)
 	if err != nil {
 		t.Fatal(err)
 	}
 	base, _ := url.Parse("http://localhost")
-	manager := manage.New(manage.Options{Store: store, Adapters: registry, DebugCall: func(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response { return mux.For(c)(ctx, in) }, DebugRelease: func(c router.Caller) {
-		if err := messages.Release(c); err != nil {
+	endpoints := http.NewServeMux()
+	(&debugapihttp.Handler{Adapters: registry, DebugCall: func(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response { return mux.For(c)(ctx, in) }, DebugRelease: func(c router.Caller) {
+		if err := messages.Replies.Release(c); err != nil {
 			t.Error(err)
 		}
-	}, DebugMedia: media.ReadDebugIncoming})
-	client := &debug.Client{URL: base.String(), Token: token, HTTP: &http.Client{Transport: debugTransport{manager.Handler(adminauth.New(store.Admin, time.Now, base, credentials))}}}
+	}, DebugMedia: media.ReadDebugIncoming}).Register(endpoints)
+	client := &debug.Client{URL: base.String(), Token: token, HTTP: &http.Client{Transport: debugTransport{auth.New(store.Admin, time.Now, base, credentials).Require(endpoints)}}}
 	operations, err := client.Operations(ctx, "one", "")
 	if err != nil {
 		t.Fatal(err)

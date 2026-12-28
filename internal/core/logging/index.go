@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // fileIdentity 扩展持久日志，旧管理出口仍按 Record 编码。

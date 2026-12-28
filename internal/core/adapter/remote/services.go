@@ -11,18 +11,11 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
-	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/component/session"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 )
-
-// Services 注册只对本安装包开放的交付、游标与故障服务。
-func (p *Process) Services(m *router.Mux) {
-	m.Handle(wire.ServiceCoreAdapterDeliver, p.service)
-	m.Handle(wire.ServiceCoreAdapterCursor, p.service)
-	m.Handle(wire.ServiceCoreAdapterStatus, p.service)
-}
 
 // serviceError 构造仅含安全错误的 Adapter 服务响应。
 func serviceError(code pb.ErrorCode, message string) wire.Response {
@@ -38,8 +31,8 @@ func serviceResponse(message proto.Message) wire.Response {
 	return wire.Response{Payload: out}
 }
 
-// service 接收实际 Adapter Session 的请求，允许交付推进平台游标。
-func (p *Process) service(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+// Handle 接收所属 Session 分流的 Adapter 私有请求。真实平台交付可以推进游标。
+func (p *Process) Handle(ctx context.Context, caller session.Identity, in *wire.Inbound) wire.Response {
 	return p.serviceRequest(ctx, caller, in, nil)
 }
 
@@ -47,7 +40,7 @@ func (p *Process) service(ctx context.Context, caller router.Caller, in *wire.In
 // 请求必须来自实例当前使用的 Session，并带有本次启动的代次。
 // 管理端注入事件时，expected 指向它原先选中的实例。
 // 注入事件不能登记平台媒体，也不会更新平台游标。
-func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *wire.Inbound, expected *instance) wire.Response {
+func (p *Process) serviceRequest(ctx context.Context, caller session.Identity, in *wire.Inbound, expected *instance) wire.Response {
 	// 1. 只从安装包自己的请求里读取实例号和启动代次。
 	// 不属于本安装包的调用者在解析请求前就被拒绝。
 	if caller.PluginID != p.opt.PluginID {

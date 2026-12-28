@@ -30,8 +30,8 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/oslock"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/oslock"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // inheritedEnv 列出从 Core 环境继承到插件的变量；其余变量（含管理凭证）一律不传。Windows 命令解析和用户目录需要额外的系统变量。

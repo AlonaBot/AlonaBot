@@ -13,10 +13,10 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // TestHTTPAdmission 验证休眠路由准入、请求期凭证与双向头过滤。
@@ -31,11 +31,11 @@ func TestHTTPAdmission(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	secret, err := adminauth.InitToken(t.Context(), st.Admin, dir)
+	secret, err := auth.InitToken(t.Context(), st.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth := adminauth.New(st.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	authentication := auth.New(st.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	leaf := func(v pb.RequestPermission) *pb.Permission {
 		return &pb.Permission{Node: &pb.Permission_Request{Request: v}}
 	}
@@ -65,8 +65,8 @@ func TestHTTPAdmission(t *testing.T) {
 		{"changed during wake", anyone, false, false, "", "", 503},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			proxy := New(auth)
-			proxy.AdminGrants = new(adminauth.PageGrants)
+			proxy := New(authentication)
+			proxy.AdminGrants = new(auth.PageGrants)
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if _, err := io.ReadAll(r.Body); err != nil {
 					t.Error(err)

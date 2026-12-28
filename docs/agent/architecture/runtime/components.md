@@ -7,7 +7,7 @@
 
 ### 页面声明
 
-`contracts/manifest` 解析[页面清单](../../../reference/management/components/package-info.md#组件页面加载)。`pluginkit` 收录目录并检查入口和图标，`packages` 在解包后复查。`manage` 从已启用的安装记录和清单生成页面列表，按页面 ID 翻译标题。读取文件时在包锁内核对启用状态和发布代次，复用静态文件检查，绕开组件代理和唤醒流程。`examples/plugins/showcase` 演示静态页面与独立的数据接口。
+`contracts/manifest` 解析[页面清单](../../../reference/management/components/package-info.md#组件页面加载)。`pluginkit` 收录目录并检查入口和图标，`packages` 在解包后复查。`internal/api/packages` 从已启用的安装记录和清单生成页面列表，按页面 ID 翻译标题。读取文件时在包锁内核对启用状态和发布代次，复用静态文件检查，绕开组件代理和唤醒流程。`examples/plugins/showcase` 演示静态页面与独立的数据接口。
 
 开发模式监控页面目录，构建成功后由 runtime 发布新资源根和代次。库模式由 `component.FromFS` 保留页面所在的文件系统。两者都从同一份开发描述读取清单、翻译和文件。`httpproxy` 负责业务路由并清理跨域授权响应头及 trailer。
 
@@ -29,11 +29,11 @@ SDK 侧的组件资源见[普通 Go 构建的组件资源](https://alonabot.gith
 
 ### 配置示例图片
 
-配置回复示例沿用现有依赖方向：`contracts/configschema` 检查示例、字段引用与翻译的对应关系，并通过 `Schema.ExampleImages()` 返回去重排序的图片路径；`contracts/i18n` 检查通用词典中示例覆盖的结构与文案类型。`internal/pluginkit` 校验两种配置 schema 引用的图片并收集到资源快照，`internal/core/packages` 在安装和更新时复核。`internal/core/manage` 按 Active 代次的已提交 Journal 选包，只通过认证后的 GET/HEAD 提供包中 `plugin_config_schema.json` 引用的图片。
+配置回复示例沿用现有依赖方向：`contracts/configschema` 检查示例、字段引用与翻译的对应关系，并通过 `Schema.ExampleImages()` 返回去重排序的图片路径；`contracts/i18n` 检查通用词典中示例覆盖的结构与文案类型。`internal/core/build/pluginkit` 校验两种配置 schema 引用的图片并收集到资源快照，`internal/core/packages` 在安装和更新时复核。`internal/api/configuration` 按 Active 代次的已提交 Journal 选包，只通过认证后的 GET/HEAD 提供包中 `plugin_config_schema.json` 引用的图片。
 
 ### 组件 changelog
 
-组件 changelog由 `internal/pluginkit` 在 `check`、`build`、`pack` 的资源扫描中校验，`pack` 保留文件原文；`internal/core/packages` 在安装包解压后复核。`internal/core/manage` 通过 `GET /api/v1/packages/{id}/changelog` 读取当前安装包，通过 `GET /api/v1/core/changelog` 读取由 `changelog/v<SemVer>/{en,zh-CN}.md` 生成并编入 Core 的 `changelog_core.go`。
+组件 changelog由 `internal/core/build/pluginkit` 在 `check`、`build`、`pack` 的资源扫描中校验，`pack` 保留文件原文；`internal/core/packages` 在安装包解压后复核。`internal/api/changelog` 通过 `GET /api/v1/packages/{id}/changelog` 读取当前安装包，通过 `GET /api/v1/core/changelog` 读取由 `changelog/v<SemVer>/{en,zh-CN}.md` 生成并编入 Core 的 `changelog_core.go`。
 
 ### 普通构建的 Assets 目录
 

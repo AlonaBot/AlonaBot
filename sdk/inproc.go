@@ -7,10 +7,10 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
-	"github.com/AlonaBot/AlonaBot/internal/inproc"
-	"github.com/AlonaBot/AlonaBot/internal/logscope"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/shared/inproc"
+	"github.com/AlonaBot/AlonaBot/internal/shared/logscope"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )

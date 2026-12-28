@@ -25,7 +25,7 @@ Waker 通过 `Activity(pluginID string) ActivityStatus` 提供 Session、Ready�
 
 ## 调度到期唤醒
 
-`scheduler.Options.EnsureActive func(ctx context.Context, pluginID string, payloadBytes int64) (release func(), err error)` 由 app 接到同一 `runtime.Runtime.EnsureActive`；`func (s *Scheduler) Suspend(pluginID string)` 保留正常 IDLE 计划。静态绝对期限为原 scheduled_at 加 JOB_TIMEOUT，动态从取得并发名额、开始交付或唤醒等待时计算；等待保留运行槽与动态并发名额，按完整 HandlerRequest 编码字节占用既有唤醒预算。相同代次与路由的 resume Attach 保留计划、已接纳项、已消费 at 的待交付所有权、起点和暂停状态；清理未注册的过期 at 并更新 Expired/Unregistered、归还配额。Supervisor 独占独立进程的调度撤销与 Released，旧树退出只释放旧 Session 的实际槽；runtime 在操作队列内撤销唤醒失败的计划并保留完整错误。
+`scheduler.Options.EnsureActive func(ctx context.Context, pluginID string, payloadBytes int64) (release func(), err error)` 由 app 接到同一 `slots.Controller.EnsureActive`；`func (s *Scheduler) Suspend(pluginID string)` 保留正常 IDLE 计划。静态绝对期限为原 scheduled_at 加 JOB_TIMEOUT，动态从取得并发名额、开始交付或唤醒等待时计算；等待保留运行槽与动态并发名额，按完整 HandlerRequest 编码字节占用既有唤醒预算。相同代次与路由的 resume Attach 保留计划、已接纳项、已消费 at 的待交付所有权、起点和暂停状态；清理未注册的过期 at 并更新 Expired/Unregistered、归还配额。Supervisor 独占独立进程的调度撤销与 Released，旧树退出只释放旧 Session 的实际槽；runtime 在操作队列内撤销唤醒失败的计划并保留完整错误。
 
 ## 空闲控制器
 
@@ -33,8 +33,8 @@ Waker 通过 `Activity(pluginID string) ActivityStatus` 提供 Session、Ready�
 
 ## 手动休眠
 
-`runtime.Runtime.Suspend(ctx, id)` 在运行操作内核对手动休眠资格、运行状态与活动快照，再与空闲控制器共用 `stopIdle` 和 `StopIdle`。活动门禁取消停止时没有错误返回，因此停止后读取持久运行状态：唤醒须再次进入同一运行队列，本次操作返回前 SUSPENDED 不会被改写。
+`slots.Controller.Suspend(ctx, id)` 在运行操作内核对手动休眠资格、运行状态与活动快照，再与空闲控制器共用 `stopIdle` 和 `StopIdle`。活动门禁取消停止时没有错误返回，因此停止后读取持久运行状态：唤醒须再次进入同一运行队列，本次操作返回前 SUSPENDED 不会被改写。
 
 ## 休眠策略查询与写入
 
-`manage.Options.SleepPolicy` 由 app 注入只读策略：复用 `idle.Resolve` 与已提交的身份匹配快照，管理层沿用原依赖方向。休眠管理端点共享管理认证，写入策略时经受管设置发布；CLI 经同一 HTTP 管理服务查询/写入。查询不启动组件，自动准入缺有效快照时返回实际 412，全局 `always_on` 下只将手动休眠标为 `route_snapshot_unavailable`；写入沿既有锁外恢复并完整返回持久化和唤醒错误。
+`packages.Handler.SleepPolicy` 由 app 注入只读策略：复用 `idle.Resolve` 与已提交的身份匹配快照，管理层沿用原依赖方向。休眠管理端点共享管理认证，写入策略时经受管设置发布；CLI 经同一 HTTP 管理服务查询/写入。查询不启动组件，自动准入缺有效快照时返回实际 412，全局 `always_on` 下只将手动休眠标为 `route_snapshot_unavailable`；写入沿既有锁外恢复并完整返回持久化和唤醒错误。

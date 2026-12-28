@@ -21,7 +21,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -117,8 +117,8 @@ type Router struct {
 	profiles       profile.Reader
 	ensureActive   func(context.Context, string, int64) (func(), error)
 	requestTimeout time.Duration
-	adapters       *adapter.Registry
-	send           ServiceFunc
+	adapters       Accounts
+	send           ReplySender
 	prepare        func(*pb.Event, Caller, *adapter.Definitions) (*pb.Event, error)
 	buttons        func(context.Context, *pb.Event) (string, string, error)
 	intercept      func(context.Context, *pb.Event) bool
@@ -126,7 +126,8 @@ type Router struct {
 	commandState   func(context.Context, string, *pb.RouteDescriptor) (bool, *pb.Permission, error)
 	commandNames   func(string) map[string][][]string
 	pluginMetadata func(context.Context, string) (string, string, error)
-	commandSyncs   map[string]*commandSync // 当前运行实例身份与任务，由 mu 保护。
+	menus          menuWorkers
+	publisher      menuPublisher // 当前运行实例身份与任务，由 mu 保护。
 	menuStore      *state.Store
 	matches        map[string][]commandRoute // 在 mu 下替换，路由快照发布后只读
 	queue          []queuedEvent
@@ -156,9 +157,9 @@ type Router struct {
 func New(opt Options) *Router {
 	ctx, cancel := context.WithCancel(context.Background())
 
-	return &Router{messageContent: opt.MessageContent, trace: opt.Trace,
+	r := &Router{messageContent: opt.MessageContent, trace: opt.Trace,
 		agent:    opt.Agent,
-		adapters: opt.Adapters, send: opt.Send, prepare: opt.Prepare, policy: opt.Policy, buttons: opt.Buttons, intercept: opt.Intercept, preEvent: opt.PreEvent,
+		adapters: opt.Adapters, send: opt.SendReply, prepare: opt.Prepare, policy: opt.Policy, buttons: opt.Buttons, intercept: opt.Intercept, preEvent: opt.PreEvent,
 		profiles: opt.Profiles, ensureActive: opt.EnsureActive, requestTimeout: opt.RequestTimeout,
 		concurrency: opt.Concurrency, queueEvents: opt.QueueEvents, queueBytes: opt.QueueBytes, global: opt.Global,
 		ctx: ctx, cancel: cancel, drained: make(chan struct{}),
@@ -167,9 +168,13 @@ func New(opt Options) *Router {
 		matches: make(map[string][]commandRoute), plugins: make(map[string]*pluginSession),
 		restarting: make(map[string]routeSnapshot), snapshots: make(map[string]routeSnapshot),
 		inFlight: make(map[inFlightKey]int), commands: &CommandIndex{},
-		commandState: opt.CommandState, commandNames: opt.CommandNames, commandSyncs: make(map[string]*commandSync), menuStore: opt.MenuStore,
+		commandState: opt.CommandState, commandNames: opt.CommandNames, menus: make(menuWorkers), menuStore: opt.MenuStore,
 		pluginMetadata: opt.PluginMetadata,
 	}
+	if opt.MenuStore != nil {
+		r.publisher = menuPublisher{chats: opt.MenuStore.Chat, commands: r.commandMenuForTarget, allowed: r.menuOwnerAllowed, ready: r.notifyMenuReady}
+	}
+	return r
 }
 
 // Attach 注册一个接收派发的插件并重建命令索引；相同插件 ID 替换为新实例。

@@ -123,7 +123,7 @@ JSON 的 `recovery` 保存源码与候选提交、构建参数、七个产物的
 
 CGO fixture 源码和产物留在 ignored 目录。
 
-它是使用当前候选 SDK 的独立 `package main`，构建时通过 `internal/componentresources/lookup.go` 的 overlay 提供 `main` 资源绑定，经 `sdk.Run` 启动。
+它是使用当前候选 SDK 的独立 `package main`，构建时通过 `internal/shared/componentresources/lookup.go` 的 overlay 提供 `main` 资源绑定，经 `sdk.Run` 启动。
 
 真实 `GET /native?value=81` 路由解析输入、调用 C 数学库的 `sqrt`，返回 `{"value":9,"compiler":"C __VERSION__","os":"darwin","arch":"arm64","pid":123}`，平台、PID 和编译器字符串均取实际值。
 

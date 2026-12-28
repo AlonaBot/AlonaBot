@@ -1,7 +1,7 @@
-// Package webhost 按受控主机名分派管理入口和插件路由，并统一隔离插件响应。
+// Package webhost 按受控主机名分派站点入口和插件路由，并统一隔离插件响应。
 //
-// [Host] 将 /plugins/ 请求交给代理、/media/ 交给媒体处理器，其余交给管理处理器。
-// WebUI 后台与管理入口同源，管理认证由代理按 Session 执行。
+// [Host] 将 /plugins/ 请求交给代理、/media/ 交给媒体处理器，其余交给站点根处理器。
+// WebUI 后台与站点入口同源，管理认证由代理按 Session 执行。
 // 插件响应经过沙箱 CSP、Cookie 与凭证 CORS 过滤。
 package webhost
 
@@ -17,10 +17,10 @@ import (
 
 const pluginPrefix = "/plugins/"
 
-// Options 配置受控入口、管理与媒体处理器及插件代理。
+// Options 配置受控入口、根路由与媒体处理器及插件代理。
 type Options struct {
 	BaseURL    *url.URL     // 来自已校验的 settings，构造后不再修改
-	Admin      http.Handler // nil 时管理入口返回 404
+	Root       http.Handler // nil 时站点入口返回 404
 	Media      http.Handler // 自行校验签发 Host；nil 时保留的 /media/ 路径返回 404。
 	Proxy      *httpproxy.Server
 	PublicOnly bool // 仅供宿主挂载，拒绝一切管理凭证与私有页面。
@@ -42,7 +42,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 2. 其他请求必须与管理入口主机名一致，插件路径的错误响应也经过隔离。
+	// 2. 其他请求必须与站点入口主机名一致，插件路径的错误响应也经过隔离。
 	pluginPath := strings.HasPrefix(r.URL.Path, pluginPrefix)
 	if !strings.EqualFold(requestHostname(r.Host), h.opt.BaseURL.Hostname()) {
 		if pluginPath {
@@ -52,7 +52,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. 将通过主机校验的请求交给插件代理或管理入口；未配置的媒体入口返回 404。
+	// 3. 将通过主机校验的请求交给插件代理或站点入口；未配置的媒体入口返回 404。
 	if pluginPath {
 		h.opt.Proxy.ServeWithIsolation(w, r, h.opt.PublicOnly, func(w http.ResponseWriter) (http.ResponseWriter, func()) {
 			plugin := h.pluginWriter(w, r)
@@ -69,11 +69,11 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if h.opt.Admin == nil {
+	if h.opt.Root == nil {
 		http.NotFound(w, r)
 		return
 	}
-	h.opt.Admin.ServeHTTP(w, r)
+	h.opt.Root.ServeHTTP(w, r)
 }
 
 // requestHostname 从 HTTP Host 提取主机，去除端口和 IPv6 方括号。

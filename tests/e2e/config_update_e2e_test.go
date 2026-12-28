@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
 )
 
 // TestConfigApply 通过真实 Core、SDK 子进程和管理 API 验证配置应用及持久恢复。

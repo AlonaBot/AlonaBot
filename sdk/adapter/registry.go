@@ -11,8 +11,8 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
-	"github.com/AlonaBot/AlonaBot/internal/inproc"
+	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/shared/inproc"
 	formatapi "github.com/AlonaBot/AlonaBot/sdk/adapter/format"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"

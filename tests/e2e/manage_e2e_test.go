@@ -31,15 +31,15 @@ import (
 
 	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
-	"github.com/AlonaBot/AlonaBot/internal/core/manage"
+	"github.com/AlonaBot/AlonaBot/internal/core/build/generate"
+	"github.com/AlonaBot/AlonaBot/internal/core/build/pluginkit"
+	components "github.com/AlonaBot/AlonaBot/internal/core/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
-	"github.com/AlonaBot/AlonaBot/internal/generate"
-	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
+	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -126,7 +126,7 @@ func fixtureResourceOverlay(path string, resources componentresources.Resources,
 	if err != nil {
 		return "", err
 	}
-	original, err := filepath.Abs("../../internal/componentresources/lookup.go")
+	original, err := filepath.Abs("../../internal/shared/componentresources/lookup.go")
 	if err != nil {
 		return "", err
 	}
@@ -1564,9 +1564,9 @@ func testPackage(t *testing.T, id string, role contractmanifest.Role, adapter, s
 }
 
 // findPackage 从管理列表读取指定组件的状态。
-func findPackage(t *testing.T, c *core, dir, id string) manage.Package {
+func findPackage(t *testing.T, c *core, dir, id string) components.Package {
 	t.Helper()
-	var packages []manage.Package
+	var packages []components.Package
 	if err := json.Unmarshal([]byte(c.management(t, dir, "", "plugin", "list")), &packages); err != nil {
 		t.Fatal(err)
 	}
@@ -1576,7 +1576,7 @@ func findPackage(t *testing.T, c *core, dir, id string) manage.Package {
 		}
 	}
 	t.Fatalf("package %s not listed", id)
-	return manage.Package{}
+	return components.Package{}
 }
 
 // stopTestCore 停止 Core 并等待进程回收。

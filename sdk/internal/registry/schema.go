@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AlonaBot/AlonaBot/internal/payloadschema"
+	"github.com/AlonaBot/AlonaBot/internal/shared/payloadschema"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/google/jsonschema-go/jsonschema"
 )

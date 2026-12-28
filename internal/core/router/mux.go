@@ -9,25 +9,26 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
+	"github.com/AlonaBot/AlonaBot/internal/core/component/session"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
-	"github.com/AlonaBot/AlonaBot/internal/logscope"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/logscope"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
+	"google.golang.org/protobuf/proto"
 )
 
 const sessionKeyBytes = 16
 
-// Caller 保存 Core 认证的插件身份与本次 Session 标识。
-type Caller struct {
-	PluginID     string
-	GenerationID string
-	SessionKey   string // 每次启动唯一，资源所有权按本次 Session 绑定
-}
+// Caller 是分流器从已认证连接取得的身份，私有服务也使用同一份身份。
+type Caller = session.Identity
 
 // DebugCallerID 标识经管理认证创建的调试调用者。
 const DebugCallerID = "@debug"
@@ -242,4 +243,25 @@ func (inv *Invocation) AfterFinished(finished func()) {
 		finished()
 	}
 	root.finishMu.Unlock()
+}
+
+// ReplySender 以触发路由的身份和调用上下文发送回复，失败时保留部分回执。
+type ReplySender func(context.Context, Caller, *Invocation, *pb.SendRequest) (*pb.SendResult, *pb.ErrorInfo)
+
+// BindReplySender 将固定的发送服务绑定到回复入口，沿用服务调用的追踪和权限检查。
+func BindReplySender(send ServiceFunc) ReplySender {
+	return func(ctx context.Context, caller Caller, parent *Invocation, request *pb.SendRequest) (*pb.SendResult, *pb.ErrorInfo) {
+		encoded, err := proto.Marshal(request)
+		if err != nil {
+			return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: fmt.Sprintf("encode reply: %v", err)}
+		}
+		response := send(ctx, caller, &wire.Inbound{Target: wire.ServiceSend, ParentAttach: parent, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: handlerSchemaVersion, Bytes: encoded}})
+
+		result := &pb.SendResult{}
+		if err := proto.Unmarshal(response.Payload.Bytes, result); err != nil {
+			slog.Warn(fmt.Sprintf("Failed to decode the reply receipt for component %s: %v", caller.PluginID, err), "error", err)
+		}
+
+		return result, response.Err
+	}
 }

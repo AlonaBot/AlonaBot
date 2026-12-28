@@ -10,9 +10,9 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/schedule"
-	"github.com/AlonaBot/AlonaBot/internal/clock"
 	schedulestate "github.com/AlonaBot/AlonaBot/internal/core/state/schedule"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/clock"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // TaskStats 汇总本次 Core 的过期计数、当前缺少处理函数的实例和实际动态槽。

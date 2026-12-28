@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	formatapi "github.com/AlonaBot/AlonaBot/sdk/adapter/format"
 	menuapi "github.com/AlonaBot/AlonaBot/sdk/command/menu"

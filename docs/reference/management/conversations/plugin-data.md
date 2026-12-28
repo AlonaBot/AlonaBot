@@ -11,7 +11,7 @@
 
 ## 数据端点
 
-`/api/v1/plugins/{id}/data/` 下的 tables/rows、kv、files、export、clear，见[数据处理器](../../../../internal/core/manage/data_api.go)
+`/api/v1/plugins/{id}/data/` 下的 tables/rows、kv、files、export、clear，见[数据处理器](../../../../internal/api/data/data.go)
 
 ## 数据浏览与清理
 

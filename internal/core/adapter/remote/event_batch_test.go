@@ -16,7 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter/remote"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -28,9 +28,9 @@ func TestRemoteEventBatch(t *testing.T) {
 	store, spec, _ := setup(t)
 	registry := adapter.NewRegistry()
 	sink := &eventSink{rejectMessageID: "full"}
-	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: sink, RegisterIncoming: openMediaStore(t).RegisterIncoming})
+	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: sink, Menus: sink, RegisterIncoming: openMediaStore(t).RegisterIncoming})
 	mux := router.NewMux()
-	process.Services(mux)
+	bindAdapterServices(mux, process)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	service := mux.For(caller)
 	var generation atomic.Uint64
@@ -133,7 +133,21 @@ func TestRemoteEventBatch(t *testing.T) {
 		t.Fatal("instance reused the old generation")
 	}
 
-	// 4. 即使代次匹配，已超时的请求也不能推进游标。
+	// 4. 同一组件和代次的另一条连接无权向当前实例上报，即使请求带有正确的账号代次。
+	other := mux.For(router.NewCaller(caller.PluginID, caller.GenerationID))
+	current := generation.Load()
+	for method, request := range map[string]proto.Message{
+		wire.ServiceCoreAdapterDeliver: &pb.AdapterDeliverRequest{InstanceId: id, InstanceGeneration: current},
+		wire.ServiceCoreAdapterCursor:  &pb.AdapterCursorRequest{InstanceId: id, InstanceGeneration: current, Cursor: []byte("other")},
+		wire.ServiceCoreAdapterStatus:  &pb.AdapterStatusRequest{InstanceId: id, InstanceGeneration: current, State: pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_FAILED},
+	} {
+		failure := sendDeliveryRequest(t, ctx, other, method, request).Err
+		if failure.GetCode() != pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT || !strings.Contains(failure.GetSafeMessage(), "identity mismatch") {
+			t.Fatalf("%s did not reject another Session: %v", method, failure)
+		}
+	}
+
+	// 5. 即使代次匹配，已超时的请求也不能推进游标。
 	expired, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
 	defer cancel()
 	body := &pb.AdapterCursorRequest{InstanceId: id, InstanceGeneration: generation.Load(), Cursor: []byte("expired")}

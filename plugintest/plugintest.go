@@ -25,12 +25,12 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
-	"github.com/AlonaBot/AlonaBot/internal/app"
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
-	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
-	"github.com/AlonaBot/AlonaBot/internal/development"
-	"github.com/AlonaBot/AlonaBot/internal/generate"
-	"github.com/AlonaBot/AlonaBot/internal/inproc"
+	"github.com/AlonaBot/AlonaBot/internal/cli/development"
+	"github.com/AlonaBot/AlonaBot/internal/core/app"
+	"github.com/AlonaBot/AlonaBot/internal/core/build/generate"
+	"github.com/AlonaBot/AlonaBot/internal/core/component/launch"
+	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/shared/inproc"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	sdkdebug "github.com/AlonaBot/AlonaBot/sdk/debug"
@@ -220,7 +220,7 @@ func (o builder) Start() *Harness {
 		if project.binding != nil {
 			packageDirs[id] = project.directory
 		}
-		rootOptions.Components = append(rootOptions.Components, func() (runtime.Development, error) { return resolved, nil })
+		rootOptions.Components = append(rootOptions.Components, func() (launch.Development, error) { return resolved, nil })
 		rootOptions.Owners = append(rootOptions.Owners, p)
 	}
 	pluginID := func(p *sdk.Plugin) string {

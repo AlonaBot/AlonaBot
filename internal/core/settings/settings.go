@@ -25,9 +25,9 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/configenv"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
+	"github.com/AlonaBot/AlonaBot/internal/shared/configenv"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 )
 
 // FileName 指定 data_dir 中的 Core 设置文件名。

@@ -24,8 +24,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/core/webhost"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"google.golang.org/protobuf/proto"
@@ -118,8 +118,8 @@ func TestMediaSources(t *testing.T) {
 	server.Config.Handler = webhost.New(webhost.Options{BaseURL: baseURL, Media: mediaStore})
 	server.Start()
 	t.Cleanup(server.Close)
-	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: &eventSink{}, RegisterIncoming: mediaStore.RegisterIncoming})
-	process.Services(mux)
+	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: &eventSink{}, Menus: &eventSink{}, RegisterIncoming: mediaStore.RegisterIncoming})
+	bindAdapterServices(mux, process)
 	adapterCaller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(adapterCaller)
 	running, err := supervisor.Launch(ctx, store.Component, spec)

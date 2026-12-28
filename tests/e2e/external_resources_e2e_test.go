@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 )
 
 const (
@@ -88,7 +88,7 @@ func TestExternalResourceBuild(t *testing.T) {
 	}
 	originals := make(map[string][]byte)
 	for _, path := range []string{
-		filepath.Join(cache, "go.mod"), filepath.Join(cache, "internal/componentresources/lookup.go"),
+		filepath.Join(cache, "go.mod"), filepath.Join(cache, "internal/shared/componentresources/lookup.go"),
 		filepath.Join(cache, "examples/devbot/plugin/sql/startup.sql"),
 		filepath.Join(app, "main.go"), filepath.Join(app, "go.mod"), filepath.Join(app, "go.sum"),
 		filepath.Join(standalone, "main.go"), filepath.Join(standalone, "go.mod"), filepath.Join(standalone, "go.sum"),
@@ -155,7 +155,7 @@ func TestExternalResourceBuild(t *testing.T) {
 
 	// 4. 用普通 Go 编译确认资源包遵守外部模块的 internal 可见性。
 	probe := filepath.Join(app, "internal_probe.go")
-	developmentWrite(t, probe, "package main\nimport _ \""+externalResourceSDK+"/internal/componentresources\"\n")
+	developmentWrite(t, probe, "package main\nimport _ \""+externalResourceSDK+"/internal/shared/componentresources\"\n")
 	command := exec.CommandContext(t.Context(), "go", "build", ".")
 	command.Dir = app
 	output, err := command.CombinedOutput()

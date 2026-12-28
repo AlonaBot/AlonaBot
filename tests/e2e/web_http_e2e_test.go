@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
+	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
 )
 
 // TestWebHTTPRouteContract 通过真实 Core 和插件进程验证 HTTP 登记、认证、请求 trailer 和取消。
@@ -103,7 +103,7 @@ func TestWebHTTPRouteContract(t *testing.T) {
 	}
 
 	// 3. 经真实管理登录取得会话，分别验证 Cookie 的两个写入门禁和独立 Bearer。
-	raw, err := os.ReadFile(filepath.Join(dir, adminauth.FirstTokenFile))
+	raw, err := os.ReadFile(filepath.Join(dir, auth.FirstTokenFile))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -39,7 +39,7 @@ def fixture_source(source):
         '//go:build unix\n\npackage main\nimport ("fmt"; "os"; '
         '"path/filepath"; "runtime"; "strings"; "testing"; '
         '"github.com/AlonaBot/AlonaBot/contracts/validate"; '
-        '"github.com/AlonaBot/AlonaBot/internal/componentresources")\n\n'
+        '"github.com/AlonaBot/AlonaBot/internal/shared/componentresources")\n\n'
         + function
         + '\tfor _, version := range []string{"1.0.0", "2.0.0", "3.0.0"} {\n'
         + '\t\tt.Logf("built fixture %s", packageAt(version))\n\t}\n}\n'
@@ -64,12 +64,12 @@ def management_source(source):
         'os.Getenv("ALONABOT_SCENARIO_PACKAGE_2"), os.Getenv("ALONABOT_SCENARIO_PACKAGE_3")',
     )
     source = replace_once(source, "\tdir := t.TempDir()", '\tdir := os.Getenv("ALONABOT_SCENARIO_DATA_DIR")')
-    for package in ("fmt", "runtime", "github.com/AlonaBot/AlonaBot/contracts/validate", "github.com/AlonaBot/AlonaBot/internal/componentresources"):
+    for package in ("fmt", "runtime", "github.com/AlonaBot/AlonaBot/contracts/validate", "github.com/AlonaBot/AlonaBot/internal/shared/componentresources"):
         source = replace_once(source, f'\t"{package}"\n', "")
     source = replace_once(
         source,
         '\t"github.com/AlonaBot/AlonaBot/internal/core/buttons"',
-        '\t"github.com/AlonaBot/AlonaBot/internal/core/manage"\n'
+        '\tcomponents "github.com/AlonaBot/AlonaBot/internal/core/component"\n'
         '\t"github.com/AlonaBot/AlonaBot/internal/core/buttons"',
     )
     source = source.replace("startEmptyCore(t, ", "scenarioStartCore(t, ")
@@ -163,7 +163,7 @@ func scenarioFailure(t *testing.T, c *core, dir string, args ...string) string {
     return output
 }
 
-func scenarioPackage(t *testing.T, c *core, dir, id string) manage.Package {
+func scenarioPackage(t *testing.T, c *core, dir, id string) components.Package {
     t.Helper()
     item := findPackage(t, c, dir, id)
     scenarioRecord(t, "package", item)

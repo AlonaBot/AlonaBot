@@ -17,7 +17,7 @@ HTTP、Hook、Raw、Bus 订阅及持续事件路由在自动策略下返回 `rou
 
 ### 等待预算与 HTTP 错误
 
-`internal/tune` 统一登记 `WAKE_QUEUE_REQUESTS` 与 `WAKE_QUEUE_BYTES`；等待 payload 同时占用 Core 总预算。缺省值与上下界用 `alonabot tune list` 查看，可经 `--args` 覆盖，见[调优参数](../access/tuning.md)。
+`internal/shared/tune` 统一登记 `WAKE_QUEUE_REQUESTS` 与 `WAKE_QUEUE_BYTES`；等待 payload 同时占用 Core 总预算。缺省值与上下界用 `alonabot tune list` 查看，可经 `--args` 覆盖，见[调优参数](../access/tuning.md)。
 
 HTTP 等待只占条数，正文在交付后流式读取；唤醒失败分别映射为 429（预算满）、504（期限到达）或 503（其他失败）。
 

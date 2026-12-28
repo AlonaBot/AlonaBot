@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/markdown"
@@ -21,10 +20,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
-	"gorm.io/gorm"
 )
 
 // schemaVersion 是 Core 消息服务请求与响应的 Protobuf 载荷版本。
@@ -38,10 +35,16 @@ type Hooks interface {
 	PrepareAfterSend(ctx context.Context, source router.Caller, op pb.SendOperation, edited string, target *pb.Target, chain *pb.MessageChain, parent *router.Invocation) (complete func(*pb.SendResult, *pb.ErrorInfo), release func(), err error)
 }
 
+// replyRoutes 是发送和编辑共用的会话准入与结果观察入口。
+type replyRoutes interface {
+	CheckAgentAccess(context.Context, string, *pb.Target) *pb.ErrorInfo
+	ObserveReply(context.Context, string, *router.Invocation, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo, time.Duration)
+}
+
 // Service 先检查调用方能否访问会话或 Adapter 实例，再转发消息和平台动作。
 // 查目录时按 Agent 筛选动作。执行前再检查策略，最终由注册的 Adapter 调用平台。
 type Service struct {
-	router *router.Router
+	routes replyRoutes
 	// adapterActionPolicies 决定本次目录查询向 Agent 显示哪些动作。
 	adapterActionPolicies func(context.Context, router.Caller, *wire.Inbound, *pb.Target, []*pb.ActionDeclaration) (map[*pb.ActionDeclaration]pb.ToolPolicy, *pb.ErrorInfo)
 	// authorizeAdapterAction 在提交动作前读取当前策略。需要确认时，等待原会话中的用户答复。
@@ -50,11 +53,7 @@ type Service struct {
 	// 返回经过核实的来源信息，不在这一步发放下载令牌。
 	checkSource     func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error)
 	prepareIncoming func(*pb.MessageChain, router.Caller, *pb.Target, *adapter.Definitions) (*pb.MessageChain, error)
-	replyMu         sync.Mutex // 保护根首条标记与 Session 回执关联，不跨配置读取和平台调用持锁。
-	resolveReply    func(context.Context, *pb.Target) (settings.Reply, error)
-	replyRoots      map[*router.Invocation]struct{}
-	replySessions   map[router.Caller]*replySession
-	replyDB         *gorm.DB
+	Replies         ReplyTracker
 	requestTimeout  time.Duration
 	adapters        *adapter.Registry
 	policy          *policy.Policy
@@ -68,8 +67,8 @@ type Service struct {
 // lease 由媒体 Store 提供，准备平台文件标识或绑定目标 Adapter Session 的只读令牌；
 // issue 在媒体租约前签发按钮；nil 仅供无按钮的测试。
 // requestTimeout 使用生效配置，在调用没有期限时提供媒体请求预算。
-func New(adapters *adapter.Registry, routes *router.Router, p *policy.Policy, lease func(context.Context, router.Caller, string, *pb.Target, *pb.MediaSource, time.Time) (*pb.MediaSource, func(), error), issue func(context.Context, router.Caller, *pb.Target, *pb.MessageChain) error, requestTimeout time.Duration, hooks Hooks) *Service {
-	return &Service{adapters: adapters, router: routes, policy: p, lease: lease, issue: issue, requestTimeout: requestTimeout, hooks: hooks}
+func New(adapters *adapter.Registry, routes replyRoutes, p *policy.Policy, lease func(context.Context, router.Caller, string, *pb.Target, *pb.MediaSource, time.Time) (*pb.MediaSource, func(), error), issue func(context.Context, router.Caller, *pb.Target, *pb.MessageChain) error, requestTimeout time.Duration, hooks Hooks) *Service {
+	return &Service{adapters: adapters, routes: routes, policy: p, lease: lease, issue: issue, requestTimeout: requestTimeout, hooks: hooks}
 }
 
 // Send 按载荷、可信目标、消息链和实例绑定依次准入，不自动重试平台发送。
@@ -127,7 +126,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 
 	// 配置文件命令仍需向原会话回执，其他在途输出按目标的最新开关判断。
 	if !invocation.ProfileReply() || !proto.Equal(target, defaultTarget) {
-		if failure := s.router.CheckAgentAccess(ctx, caller.PluginID, target); failure != nil {
+		if failure := s.routes.CheckAgentAccess(ctx, caller.PluginID, target); failure != nil {
 			return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, failure)
 		}
 	}
@@ -144,7 +143,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
 
-	chain, decoration, session, replyIndexes, err := s.prepareReply(ctx, caller, invocation, target, instance, request)
+	chain, decoration, session, replyIndexes, err := s.Replies.prepareReply(ctx, caller, invocation, target, instance, request)
 	if err != nil {
 		return rejectError(target, err)
 	}
@@ -212,8 +211,8 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if invocation != nil {
 		invocation.RecordDelivery(result)
 	}
-	s.router.ObserveReply(ctx, caller.PluginID, invocation, "send", target, observedChain, result, sendError, time.Since(started))
-	if err := s.rememberReply(caller, session, target, observedChain, result, decoration); err != nil {
+	s.routes.ObserveReply(ctx, caller.PluginID, invocation, "send", target, observedChain, result, sendError, time.Since(started))
+	if err := s.Replies.rememberReply(caller, session, target, observedChain, result, decoration); err != nil {
 		slog.Error(fmt.Sprintf("The platform send completed, but saving its reply decoration failed: %v", err), "error", err)
 		if sendError == nil {
 			sendError = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "platform send completed; save reply decoration: " + err.Error()}

@@ -6,8 +6,8 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/logscope"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/logscope"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // RootContext 生成 Core 起点的标识，记录关闭时也保留调用关联。

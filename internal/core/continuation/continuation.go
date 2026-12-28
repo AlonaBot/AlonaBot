@@ -1,6 +1,6 @@
 // Package continuation 管理 Handler 的一次性延续调用与同用户、同会话的消息等待。
 //
-// Manager 将登记保留到原调用结束，再在独立 goroutine 中发出延续请求；
+// Registry 将登记保留到原调用结束，再在独立 goroutine 中发出延续请求；
 // 等待只保存在内存中，命中事件由 Router 在命令层之前交付。
 package continuation
 
@@ -13,11 +13,11 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/clock"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/clock"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -34,8 +34,8 @@ type Options struct {
 	AcquireActivity func(c router.Caller) (release func(), err error)
 }
 
-// Manager 串行化登记、等待命中与释放；网络调用及事件准备在锁外进行。
-type Manager struct {
+// Registry 串行化登记、等待命中与释放；网络调用及事件准备在锁外进行。
+type Registry struct {
 	opt        Options
 	mu         sync.Mutex // 保护 calls、waits 与 delivering；只有一方取得交付权。
 	calls      map[*router.Invocation]*continuation
@@ -62,24 +62,24 @@ type waiter struct {
 	result chan wire.Response // 单次交付缓冲，超时退出后匹配仍可完成交接。
 }
 
-var _ router.Continuations = (*Manager)(nil)
+var _ router.Continuations = (*Registry)(nil)
 
 // New 创建内存中的延续登记与等待表。
-func New(opt Options) *Manager {
+func New(opt Options) *Registry {
 	if opt.Clock == nil {
 		opt.Clock = clock.Real{}
 	}
-	return &Manager{opt: opt, calls: make(map[*router.Invocation]*continuation), waits: make(map[waitKey]*waiter), delivering: make(map[*waiter]struct{})}
+	return &Registry{opt: opt, calls: make(map[*router.Invocation]*continuation), waits: make(map[waitKey]*waiter), delivering: make(map[*waiter]struct{})}
 }
 
 // Register 注册 core.continuation.start 与 core.wait。
-func (m *Manager) Register(mux *router.Mux) {
+func (m *Registry) Register(mux *router.Mux) {
 	mux.Handle(wire.ServiceContinuationStart, m.start)
 	mux.Handle(wire.ServiceWait, m.wait)
 }
 
 // start 验证入站 Handler 身份，为同一调用登记一次延续。
-func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+func (m *Registry) start(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 只接受能被重发的调用：普通服务 Handler 沿用服务调用实际继承的上下文，Actor 与默认目标可以为空；
 	// 事件 Handler 须具备可信 Actor 和默认目标。流式服务、工具与 Hook 等调用没有重发路径，一律拒绝。
 	inv, ok := router.ParentInvocation(in)
@@ -145,7 +145,7 @@ func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbo
 }
 
 // CancelProfile 取消已登记与正在执行的会话延续，任务结束时仍由原路径释放引用。
-func (m *Manager) CancelProfile(pluginID, profileID string) {
+func (m *Registry) CancelProfile(pluginID, profileID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for inv, call := range m.calls {
@@ -156,7 +156,7 @@ func (m *Manager) CancelProfile(pluginID, profileID string) {
 }
 
 // Finished 在原调用成功结束后交接登记，失败则立即释放名额。
-func (m *Manager) Finished(inv *router.Invocation, ok bool) {
+func (m *Registry) Finished(inv *router.Invocation, ok bool) {
 	m.mu.Lock()
 	call := m.calls[inv]
 	if call == nil || call.started {
@@ -187,7 +187,7 @@ func (m *Manager) Finished(inv *router.Invocation, ok bool) {
 }
 
 // run 在独立期限内调用已登记的 Handler，并交回实际响应和错误；期限不晚于登记时通告的保留截止时刻。
-func (m *Manager) run(ctx context.Context, inv *router.Invocation, call *continuation) (wire.Response, error) {
+func (m *Registry) run(ctx context.Context, inv *router.Invocation, call *continuation) (wire.Response, error) {
 	// 执行超时按 Core 时钟计，保留截止时刻是双方约定的协议绝对时间，两者同时约束。
 	ctx, cancel := clock.WithDeadline(ctx, m.opt.Clock, m.opt.Clock.Now().Add(m.opt.Timeout))
 	defer cancel()
@@ -208,7 +208,7 @@ func (m *Manager) run(ctx context.Context, inv *router.Invocation, call *continu
 }
 
 // remove 撤销已结束延续的登记，再归还分发和组件活动引用。
-func (m *Manager) remove(inv *router.Invocation, call *continuation) {
+func (m *Registry) remove(inv *router.Invocation, call *continuation) {
 	call.cancel()
 	m.mu.Lock()
 	delete(m.calls, inv)
@@ -227,7 +227,7 @@ func key(target *pb.Target, actor *pb.Actor) waitKey {
 }
 
 // wait 在当前延续调用中登记同会话同 Actor 的消息等待，调用结束或超时后撤销登记。
-func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+func (m *Registry) wait(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 只接受延续父调用，等待身份取 Core 保留的原目标与 Actor。
 	inv, ok := router.ParentInvocation(in)
 	if in.ParentCallID == 0 || !ok || inv.PluginID != caller.PluginID || !inv.Continuation || inv.Event.GetActor() == nil || inv.DefaultTarget == nil {
@@ -301,7 +301,7 @@ func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbou
 }
 
 // Match 消费同一 Target 与 Actor 的下一条 message.created，并为等待 Session 准备事件。
-func (m *Manager) Match(ev *pb.Event, definitions *adapter.Definitions) bool {
+func (m *Registry) Match(ev *pb.Event, definitions *adapter.Definitions) bool {
 	// 1. 按消息类型、目标和 Actor 认领仍在当前 Session 的等待项。
 	if ev.GetEventType() != "message.created" || ev.GetActor() == nil || ev.GetTarget() == nil {
 		return false
@@ -352,13 +352,13 @@ func (m *Manager) Match(ev *pb.Event, definitions *adapter.Definitions) bool {
 }
 
 // current 核对调用者是否仍为插件当前 Session。
-func (m *Manager) current(c router.Caller) bool {
+func (m *Registry) current(c router.Caller) bool {
 	current, ok := m.opt.Caller(c.PluginID)
 	return ok && current == c
 }
 
 // Release 取消指定 Session 的延续调用，以 UNAVAILABLE 结束等待并丢弃待发登记。
-func (m *Manager) Release(c router.Caller) {
+func (m *Registry) Release(c router.Caller) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for inv, call := range m.calls {

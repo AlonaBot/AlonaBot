@@ -28,7 +28,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // schemaVersion 是 Core 工具接口的 Protobuf 载荷版本。
@@ -251,7 +251,7 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if parent != nil && parent.CheckingToolVisibility {
 		return failure(pb.ErrorCode_ERROR_CODE_CALL_CYCLE, "tool visibility cannot query the tool list")
 	}
-	view, err := c.profileSnapshot(ctx, in)
+	view, err := c.resolveProfilePolicy(ctx, in)
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
 	}

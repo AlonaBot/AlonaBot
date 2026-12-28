@@ -21,8 +21,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"google.golang.org/protobuf/proto"
@@ -41,9 +41,9 @@ func TestMessageSegments(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: dispatch, RegisterIncoming: mediaStore.RegisterIncoming})
+	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: dispatch, Menus: dispatch, RegisterIncoming: mediaStore.RegisterIncoming})
 	mux := router.NewMux()
-	process.Services(mux)
+	bindAdapterServices(mux, process)
 	tokens := buttons.New(store.Button, time.Now, tune.Defaults().ButtonTokenTTL, func(string) (string, []*pb.RouteDescriptor, bool) {
 		t.Error("URL buttons queried action routes")
 		return "", nil, false

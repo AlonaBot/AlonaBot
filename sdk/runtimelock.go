@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/AlonaBot/AlonaBot/internal/oslock"
+	"github.com/AlonaBot/AlonaBot/internal/shared/oslock"
 )
 
 // acquireRuntimeLock locks the component's runtime before opening its database or invoking user code.

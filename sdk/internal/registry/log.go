@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"slices"
 
-	"github.com/AlonaBot/AlonaBot/internal/logscope"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/logscope"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // BindLogger retains a diagnostic's explicit context across goroutines and host logging handlers.

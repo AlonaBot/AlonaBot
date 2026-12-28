@@ -15,6 +15,23 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 )
 
+// directorySyncError 仅在设置文件已替换且新设置已发布后返回。
+type directorySyncError struct{ cause error }
+
+// Error 保持设置已保存时的错误说明。
+func (e *directorySyncError) Error() string {
+	return "settings saved but directory sync failed: " + e.cause.Error()
+}
+
+// Unwrap 保留文件系统同步错误。
+func (e *directorySyncError) Unwrap() error { return e.cause }
+
+// Saved 报告 Update 是否已替换设置文件，包括后续目录同步失败的情况。
+func Saved(err error) bool {
+	var committed *directorySyncError
+	return err == nil || errors.As(err, &committed)
+}
+
 // WithPublisher 返回共享文档与快照的受管视图，Update/Reload 交由 publish 执行。
 // publish 应同步完成 change，再在文件锁外应用已发布设置；原视图供所有者直接使用。
 func (f *File) WithPublisher(publish func(change func() error) error) *File {
@@ -88,7 +105,7 @@ func (f *File) update(edit func(doc *Document) error) error {
 	logCorrections(current.Corrections)
 	if err := syncDirectory(filepath.Dir(f.name)); err != nil {
 		slog.Log(context.Background(), logging.LevelCritical, fmt.Sprintf("Failed to synchronize the directory containing settings file %s: %v", f.name, err), "file", f.name, "error", err)
-		return fmt.Errorf("settings saved but directory sync failed: %w", err)
+		return &directorySyncError{err}
 	}
 	return nil
 }

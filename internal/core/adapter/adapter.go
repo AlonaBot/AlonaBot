@@ -28,15 +28,12 @@ type Sink interface {
 	Deliver(ctx context.Context, ev *pb.Event) error
 }
 
-// Instance 提供一个平台账号实例的接收与发送入口。
+// Instance 描述已登记的平台账号与发送能力。启停由持有该账号的实现负责。
 type Instance interface {
 	AdapterID() string
 	InstanceID() string
 	AccountID() string
 	Capabilities() []*pb.Capability
-	// Start 完成凭证和冲突检查，启动接收后返回。
-	Start(ctx context.Context, sink Sink) error
-	Stop(ctx context.Context) error
 	// Send 保留已确认结果，即使同时返回错误。
 	Send(ctx context.Context, target *pb.Target, chain *pb.MessageChain) (*pb.SendResult, *pb.ErrorInfo)
 }

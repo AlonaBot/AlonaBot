@@ -26,11 +26,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
+	"github.com/AlonaBot/AlonaBot/internal/core/build/pluginkit"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
-	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 )
 
 const (
@@ -167,7 +167,7 @@ func (c *core) management(t *testing.T, dir, token string, args ...string) strin
 	t.Helper()
 	address := c.address()
 	if token == "" {
-		raw, err := os.ReadFile(filepath.Join(dir, adminauth.FirstTokenFile))
+		raw, err := os.ReadFile(filepath.Join(dir, auth.FirstTokenFile))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -507,7 +507,7 @@ func TestAdminAuthRun(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				token, err = adminauth.InitToken(context.Background(), store.Admin, dir)
+				token, err = auth.InitToken(context.Background(), store.Admin, dir)
 				closeErr := store.Close()
 				if err != nil || closeErr != nil {
 					t.Fatalf("prepare credential: %v; close: %v", err, closeErr)
@@ -657,7 +657,7 @@ func TestPluginPageSandbox(t *testing.T) {
 	send(http.MethodGet, "/plugins/demo/page", "core.test", pageHeaders, nil, "", http.StatusUnauthorized)
 
 	// 2. 经真实登录取得 Cookie 和 CSRF token，核对页面的响应头被 Core 覆盖。
-	raw, err := os.ReadFile(filepath.Join(dir, adminauth.FirstTokenFile))
+	raw, err := os.ReadFile(filepath.Join(dir, auth.FirstTokenFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -726,7 +726,7 @@ func TestFirstAdminToken(t *testing.T) {
 	c := startCore(t, dir, "--listen", "127.0.0.1:0")
 	c.waitActivation("demo")
 	address := c.address()
-	name := filepath.Join(dir, adminauth.FirstTokenFile)
+	name := filepath.Join(dir, auth.FirstTokenFile)
 	stat, err := os.Stat(name)
 	if err != nil {
 		t.Fatal(err)

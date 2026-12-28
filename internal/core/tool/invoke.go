@@ -15,7 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/protobuf/proto"
 )
@@ -110,7 +110,7 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 	spec := route.GetTool()
 
 	// 1. 先按原始调用的 Profile 决定能不能继续。拒绝的请求不校验参数，也不唤醒组件。
-	view, err := i.catalog.profileSnapshot(ctx, in)
+	view, err := i.catalog.resolveProfilePolicy(ctx, in)
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
 	}

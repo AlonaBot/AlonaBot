@@ -15,8 +15,8 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
+	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
 )
 
 // TestManualMigrationApproval 经真实管理 CLI/API、插件进程与 SQLite 验证单次许可及停机恢复。

@@ -13,7 +13,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/permission"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/concurrent"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // 命令菜单变化从首次变化起合并 2 秒。
@@ -34,9 +35,47 @@ type commandSync struct {
 	chats      map[string]chat.CommandMenuChat
 	published  map[string]*pb.CommandMenu // 本 Session 已发布且位置记账成功的自动菜单。
 	notified   map[menuReadyKey]bool
-	pending    map[string]bool // true 提示成员关系发生变化，仅触发处理与缓存失效，由 Router.mu 保护。
-	observed   map[string]bool // 已见聊天，由 Router.mu 保护。
+	changes    concurrent.Locked[menuChanges]
 	due        time.Time
+}
+
+// menuChanges 合并新聊天和成员变化。工作器只在认领或归还整批变化时持锁。
+type menuChanges struct {
+	pending  map[string]bool
+	observed map[string]bool
+}
+
+// menuWorkers 的登记与关闭共用路由接纳锁，等待旧任务退出时须先释放该锁。
+type menuWorkers map[string]*commandSync
+
+func (workers menuWorkers) replace(next *commandSync) (*commandSync, bool) {
+	id := next.instance.InstanceID()
+	previous := workers[id]
+	if previous != nil {
+		if previous.instance == next.instance && previous.ctx.Err() == nil {
+			return previous, false
+		}
+		previous.cancel()
+	}
+	workers[id] = next
+	return previous, true
+}
+
+// stop 保留任务登记，供替换与停机等待最后一次记账。
+func (workers menuWorkers) stop(instance adapter.Instance) {
+	if current := workers[instance.InstanceID()]; current != nil && current.instance == instance {
+		current.cancel()
+	}
+}
+
+func (workers menuWorkers) cancelAll() []*commandSync {
+	pending := make([]*commandSync, 0, len(workers))
+	for id, worker := range workers {
+		worker.cancel()
+		pending = append(pending, worker)
+		delete(workers, id)
+	}
+	return pending
 }
 
 // StartCommandSync 为声明支持菜单同步的运行实例发布一次菜单，并管理后续变化。
@@ -49,7 +88,17 @@ func (r *Router) StartCommandSync(in adapter.Instance) {
 	}
 
 	ctx, cancel := context.WithCancel(r.ctx)
-	next := &commandSync{instance: in, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}), operations: make(chan *menuOperation), chats: make(map[string]chat.CommandMenuChat), published: make(map[string]*pb.CommandMenu), notified: make(map[menuReadyKey]bool), pending: make(map[string]bool), observed: make(map[string]bool)}
+	next := &commandSync{
+		instance: in, ctx: ctx, cancel: cancel,
+		wake: make(chan struct{}, 1), done: make(chan struct{}), operations: make(chan *menuOperation),
+		chats:     make(map[string]chat.CommandMenuChat),
+		published: make(map[string]*pb.CommandMenu),
+		notified:  make(map[menuReadyKey]bool),
+	}
+	next.changes.Update(func(c *menuChanges) {
+		c.pending = make(map[string]bool)
+		c.observed = make(map[string]bool)
+	})
 	if controller, ok := in.(adapter.CommandMenuController); ok && controller.CommandMenuConfig() != nil {
 		next.controller = controller
 	}
@@ -61,17 +110,12 @@ func (r *Router) StartCommandSync(in adapter.Instance) {
 		cancel()
 		return
 	}
-	previous := r.commandSyncs[in.InstanceID()]
-	if previous != nil {
-		if previous.instance == in && previous.ctx.Err() == nil {
-			r.mu.Unlock()
-			cancel()
-			return
-		}
-		previous.cancel()
-	}
-	r.commandSyncs[in.InstanceID()] = next
+	previous, installed := r.menus.replace(next)
 	r.mu.Unlock()
+	if !installed {
+		cancel()
+		return
+	}
 
 	// 3. 等旧工作器排空后再启动新一轮同步，避免跨 Session 的模式切换与写入重叠。
 	go func() {
@@ -85,10 +129,7 @@ func (r *Router) StartCommandSync(in adapter.Instance) {
 // StopCommandSync 撤销本次运行的同步任务；旧实例的通知保留新实例的任务。
 func (r *Router) StopCommandSync(in adapter.Instance) {
 	r.mu.Lock()
-	state := r.commandSyncs[in.InstanceID()]
-	if state != nil && state.instance == in {
-		state.cancel()
-	}
+	r.menus.stop(in)
 	r.mu.Unlock()
 }
 
@@ -110,7 +151,7 @@ func (r *Router) scheduleCommandSync() {
 	if r.closed {
 		return
 	}
-	for _, state := range r.commandSyncs {
+	for _, state := range r.menus {
 		if state.due.IsZero() {
 			state.due = time.Now().Add(commandSyncWindow)
 		}

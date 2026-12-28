@@ -10,7 +10,7 @@
       - any-glob-to-any-file: ["sdk/**", "examples/**"]
 "area: core":
   - changed-files:
-      - any-glob-to-any-file: ["internal/core/**", "internal/app/**", "internal/wire/**", "internal/oslock/**", "cmd/**", "go.mod", "go.sum"]
+      - any-glob-to-any-file: ["internal/core/**", "internal/api/**", "internal/shared/**", "internal/cli/**", "cmd/**", "go.mod", "go.sum"]
 "area: adapters":
   - changed-files:
       - any-glob-to-any-file: ["internal/core/adapter/**"]

@@ -18,11 +18,11 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
-	"github.com/AlonaBot/AlonaBot/internal/core/manage"
+	"github.com/AlonaBot/AlonaBot/internal/core/build/generate"
+	"github.com/AlonaBot/AlonaBot/internal/core/build/pluginkit"
+	components "github.com/AlonaBot/AlonaBot/internal/core/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
-	"github.com/AlonaBot/AlonaBot/internal/generate"
-	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 )
 
 // TestDevelopmentCLI 通过真实 CLI、组件进程与预检闭合作者工程到可安装包的主路径。
@@ -57,7 +57,11 @@ func testDevelopmentCLI(t *testing.T, role manifest.Role) {
 	if mod := string(developmentRead(t, filepath.Join(dir, "go.mod"))); !strings.Contains(mod, "module alonabot-plugin-cli\n") {
 		t.Fatalf("default module: %s", mod)
 	}
-	developmentWrite(t, filepath.Join(dir, "plugin_test.go"), `package plugin
+	greeting := "Hello AlonaBot"
+	if role == manifest.RoleAgent {
+		greeting += " Agent"
+	}
+	developmentWrite(t, filepath.Join(dir, string(role)+"_test.go"), `package `+string(role)+`
 import (
  "testing"
  "github.com/AlonaBot/AlonaBot/plugintest"
@@ -66,7 +70,7 @@ import (
 func TestHello(t *testing.T) {
  h := plugintest.New(t).Plugin(New()).Start()
  result := h.Message(plugintest.Private("alice"), plugintest.User{ID:"alice"}, message.Text("/hello"))
- if len(result.Sends) != 1 || result.Sends[0].Text() != "Hello AlonaBot" { t.Fatalf("unexpected greeting: %+v", result) }
+ if len(result.Sends) != 1 || result.Sends[0].Text() != "`+greeting+`" { t.Fatalf("unexpected greeting: %+v", result) }
 }
 `)
 	author := developmentRead(t, filepath.Join(dir, "plugin.yaml"))
@@ -183,7 +187,7 @@ func TestHello(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(out)
-	var installed manage.Package
+	var installed components.Package
 	if err := json.Unmarshal([]byte(c.management(t, coreDir, "", "plugin", "install", "--yes")), &installed); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +195,7 @@ func TestHello(t *testing.T) {
 	if installed.ID != id || installed.Source != "github.com/CHANGE-ME/CHANGE-ME" {
 		t.Fatalf("installed: %+v", installed)
 	}
-	var registered []manage.Package
+	var registered []components.Package
 	if err := json.Unmarshal([]byte(c.management(t, coreDir, "", "plugin", "list")), &registered); err != nil {
 		t.Fatal(err)
 	}

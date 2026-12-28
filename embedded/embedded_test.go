@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/generate"
-	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
+	"github.com/AlonaBot/AlonaBot/internal/core/build/generate"
+	"github.com/AlonaBot/AlonaBot/internal/core/build/pluginkit"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 )
 
 // TestLibraryLifecycle 验证内嵌 Core 示例的启动、重启后数据库内容与 SIGTERM 停止。
