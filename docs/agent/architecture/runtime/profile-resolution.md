@@ -31,7 +31,7 @@
 
 ## 回复修饰
 
-设置了 `SendRequest.reply_config` 的请求通过 `Invocation.Root` 共享首条回复标记，根结束时清理。Core 在 Hook 前加入请求所需的修饰并复检。
+请求 `SendRequest.reply_config` 的命令反馈通过 `Invocation.Root` 共享首条修饰资格，单独请求 `forward_config` 的正文保留此资格，根结束时清理。Core 在 Hook 前加入请求所需的修饰并复检。
 
 Edit 修饰按 Caller Session、完整 Target 与选定物理消息 ID 的已确认片段关联；非空修饰由 `message.Service.OpenReplyStore` 存入独立 `runtime/reply.sqlite`，按需读取，Session 清理删除关联，Core 启动清理旧运行文件，关闭时释放连接。组件 Session 退出时，`runtime.detach` 调用 `message.Service.Release(router.Caller)`，配置读取中的准备及迟到回执随之失效。
 

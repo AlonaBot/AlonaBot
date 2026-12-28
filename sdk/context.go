@@ -283,7 +283,7 @@ func (c messageContext) Delete(refs ...string) (*message.DeleteResult, error) {
 //
 //	return c.Reply("Thanks for the report, ", message.Mention(reporterID))
 //
-// The reply settings in Core can add a mention, quote or prefix. A call without
+// Core can add a mention, quote or prefix to the first command reply. A call without
 // a default target returns [errcode.NoDefaultTarget].
 //
 // See [Reply to a message].
@@ -335,7 +335,7 @@ func sendOptions(opts []sendapi.Options) (registry.SendOptions, error) {
 	}
 }
 
-// Stream sends incremental text to the default chat using its reply settings.
+// Stream sends incremental text using only the chat's long message threshold.
 //
 // Pass your generator's next-text function to stream a live reply.
 //

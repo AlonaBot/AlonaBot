@@ -2974,7 +2974,7 @@ type SendRequest struct {
 	Chain *MessageChain `protobuf:"bytes,2,opt,name=chain,proto3" json:"chain,omitempty"`
 	// 要求回执关联调用方原始片段；BeforeSend 非等值改链时在平台副作用前拒绝。
 	KeepSegmentIndexes bool `protobuf:"varint,3,opt,name=keep_segment_indexes,json=keepSegmentIndexes,proto3" json:"keep_segment_indexes,omitempty"`
-	// 在可信原消息的会话套用回复配置；缺省时直接发送。
+	// 使用平台转发阈值，并为命令的首条反馈应用平台提及、引用与前缀。
 	ReplyConfig bool `protobuf:"varint,4,opt,name=reply_config,json=replyConfig,proto3" json:"reply_config,omitempty"`
 	// 提及可信调用中的消息发送者。
 	Mention bool `protobuf:"varint,5,opt,name=mention,proto3" json:"mention,omitempty"`
@@ -2984,8 +2984,10 @@ type SendRequest struct {
 	Prefix string `protobuf:"bytes,7,opt,name=prefix,proto3" json:"prefix,omitempty"`
 	// 文本超过此 Unicode 码点数时使用合并转发；零值不设置阈值。
 	ForwardThreshold int64 `protobuf:"varint,8,opt,name=forward_threshold,json=forwardThreshold,proto3" json:"forward_threshold,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// 仅使用可信原会话的平台转发阈值；显式阈值优先。
+	ForwardConfig bool `protobuf:"varint,9,opt,name=forward_config,json=forwardConfig,proto3" json:"forward_config,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SendRequest) Reset() {
@@ -3072,6 +3074,13 @@ func (x *SendRequest) GetForwardThreshold() int64 {
 		return x.ForwardThreshold
 	}
 	return 0
+}
+
+func (x *SendRequest) GetForwardConfig() bool {
+	if x != nil {
+		return x.ForwardConfig
+	}
+	return false
 }
 
 // SendResult 描述一次逻辑发送的结果；出错时仍保留已确认的部分。
@@ -4377,7 +4386,7 @@ const file_alonabot_v1_message_proto_rawDesc = "" +
 	"\fdisplay_name\x18\x01 \x01(\tH\x00R\vdisplayName\x88\x01\x01\x12-\n" +
 	"\x10external_user_id\x18\x02 \x01(\tH\x01R\x0eexternalUserId\x88\x01\x01B\x0f\n" +
 	"\r_display_nameB\x13\n" +
-	"\x11_external_user_id\"\xcf\x02\n" +
+	"\x11_external_user_id\"\xf6\x02\n" +
 	"\vSendRequest\x12#\n" +
 	"\x02to\x18\x01 \x01(\v2\x13.alonabot.v1.TargetR\x02to\x12/\n" +
 	"\x05chain\x18\x02 \x01(\v2\x19.alonabot.v1.MessageChainR\x05chain\x120\n" +
@@ -4386,7 +4395,8 @@ const file_alonabot_v1_message_proto_rawDesc = "" +
 	"\amention\x18\x05 \x01(\bR\amention\x12\x14\n" +
 	"\x05quote\x18\x06 \x01(\bR\x05quote\x12\x16\n" +
 	"\x06prefix\x18\a \x01(\tR\x06prefix\x12+\n" +
-	"\x11forward_threshold\x18\b \x01(\x03R\x10forwardThresholdR require_original_segment_indexes\"\xee\x03\n" +
+	"\x11forward_threshold\x18\b \x01(\x03R\x10forwardThreshold\x12%\n" +
+	"\x0eforward_config\x18\t \x01(\bR\rforwardConfigR require_original_segment_indexes\"\xee\x03\n" +
 	"\n" +
 	"SendResult\x12/\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x17.alonabot.v1.SendStatusR\x06status\x12+\n" +

@@ -242,6 +242,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 	event := request.GetEvent()
 	scope, _ := ctx.Value(pluginContextKey{}).(pluginScope)
 	c := &invocation{plugin: scope.plugin, subID: scope.subID, ctx: ctx, inbound: in, event: event, autoReply: autoReply, match: groups, continuations: functions, continuation: request.ContinuationOf != nil, commandConsumed: request.GetContext().GetCommandConsumed(), chatType: request.GetContext().GetChatType()}
+	c.commandRoute = request.GetCommand() != nil
 	c.freezeProfile(request.GetContext())
 	bindServiceContext(c)
 	outcome := &pb.HandlerOutcome{Propagation: pb.Propagation_PROPAGATION_CONTINUE}
@@ -319,7 +320,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 
 	// 3. Send a continuation reply before its parent call expires. Core sends automatic replies from original handlers.
 	if err == nil && c.continuation && autoReply && len(convert.ContentChain(chain)) != 0 {
-		_, err = c.send(chain, registry.SendOptions{ReplyConfig: true})
+		err = c.reply(chain)
 		chain = nil // the continuation has already sent this reply
 	}
 	finish()

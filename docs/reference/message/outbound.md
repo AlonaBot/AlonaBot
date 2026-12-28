@@ -107,7 +107,9 @@ Store 只读补齐授权 MIME 并保留来源类别和 token，预检状态与�
 
 ### 回复配置
 
-`SendRequest.reply_config` 缺省关闭。回复、流式发送、自动回复、命令用法提示和命令拒绝提示显式设置该字段。Core 只在可信原消息的会话应用配置。显式修饰使用 `mention`、`quote`、`prefix` 和 `forward_threshold`；目标离开当前会话时，提及、引用和回复配置请求返回 INVALID_ARGUMENT。
+`ReplyConfig` 请求平台长消息转发阈值。Core 只给命令路由的首条配置反馈自动添加提及、引用和前缀，包括命令用法和拒绝提示。普通事件、Raw 订阅和派生服务调用保留显式消息段及发送选项。
+
+生成正文（包括 `/ask` 的回答）用 `send.Options{ForwardConfig: true}` 只请求转发阈值。`Stream` 的每段首次发送也采用此选项，后续命令反馈仍有首条修饰资格。两种选项缺省关闭，均要求可信原会话。显式正数 `ForwardThreshold` 优先，正文超过阈值且平台支持时才合并转发。旧 Core 忽略 `forward_config`，应先升级 Core。
 
 ## 文本格式与出站渲染
 
@@ -137,7 +139,7 @@ Core 与 Adapter SDK 须配套构建。
 
 ### 保留原始片段下标
 
-需要将物理回执关联回原始 parts 时，交互发送用 `c.Send(content, send.Options{KeepSegmentIndexes: true, ReplyConfig: true})` 保留回复配置，定时发送用 `send.To(ctx, sid, content, send.Options{KeepSegmentIndexes: true})`。
+需要将物理回执关联回原始 parts 时，交互发送用 `c.Send(content, send.Options{KeepSegmentIndexes: true, ForwardConfig: true})` 保留平台转发阈值，定时发送用 `send.To(ctx, sid, content, send.Options{KeepSegmentIndexes: true})`。
 
 启用 `KeepSegmentIndexes` 后，Core 为交互与无父调用的包级发送都跟踪原始片段下标。Core 自动添加的引用、提及和独立前缀没有调用方来源；修改已有文本保留其来源，按阈值封装的 forward 关联全部被封装的原始片段。每项物理结果、状态和错误完整保留。AfterSend、调试观察与回复修饰记账继续接收实际发送链及其内部平台下标。
 

@@ -35,7 +35,7 @@ func CallSend(ctx context.Context, to *pb.Target, m message.Content, parent *wir
 		return nil, err
 	}
 	request := &pb.SendRequest{
-		To: to, Chain: chain, KeepSegmentIndexes: options.KeepSegmentIndexes, ReplyConfig: options.ReplyConfig,
+		To: to, Chain: chain, KeepSegmentIndexes: options.KeepSegmentIndexes, ReplyConfig: options.ReplyConfig, ForwardConfig: options.ForwardConfig,
 		Mention: options.Mention, Quote: options.Quote, Prefix: options.Prefix, ForwardThreshold: int64(options.ForwardThreshold),
 	}
 	return callMessage(ctx, wire.ServiceSend, request, parent, sendDeadline(ctx, chain))

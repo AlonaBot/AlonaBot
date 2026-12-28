@@ -714,7 +714,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		command, err = bind(prepared)
 		if err != nil {
 			// 参数错误的 usage 同样回复可信原消息，并保留到本条分发结束。
-			event.invocation = &Invocation{Definitions: event.definitions, ProfileID: profileID, Depth: 1, PluginID: c.pluginID, RouteID: c.route.GetRouteId(), Event: proto.CloneOf(event.retained), DefaultTarget: proto.CloneOf(event.retained.GetTarget())}
+			event.invocation = &Invocation{Definitions: event.definitions, ProfileID: profileID, Depth: 1, PluginID: c.pluginID, RouteID: c.route.GetRouteId(), candidate: *c, Event: proto.CloneOf(event.retained), DefaultTarget: proto.CloneOf(event.retained.GetTarget())}
 			event.finished = append(event.finished, event.invocation.Begin())
 			phase = debugapi.PhaseArguments
 			return wire.Response{}, fmt.Errorf("%w: %w", errCommandArguments, err)

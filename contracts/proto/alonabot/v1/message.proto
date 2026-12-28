@@ -435,7 +435,7 @@ message SendRequest {
   // 要求回执关联调用方原始片段；BeforeSend 非等值改链时在平台副作用前拒绝。
   bool keep_segment_indexes = 3;
   reserved "require_original_segment_indexes";
-  // 在可信原消息的会话套用回复配置；缺省时直接发送。
+  // 使用平台转发阈值，并为命令的首条反馈应用平台提及、引用与前缀。
   bool reply_config = 4;
   // 提及可信调用中的消息发送者。
   bool mention = 5;
@@ -445,6 +445,8 @@ message SendRequest {
   string prefix = 7;
   // 文本超过此 Unicode 码点数时使用合并转发；零值不设置阈值。
   int64 forward_threshold = 8;
+  // 仅使用可信原会话的平台转发阈值；显式阈值优先。
+  bool forward_config = 9;
 }
 
 // SendStatus 列出一次逻辑发送的整体状态。
