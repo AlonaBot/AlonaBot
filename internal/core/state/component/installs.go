@@ -132,6 +132,13 @@ type installation struct {
 // TableName 返回已安装组件使用的表名。
 func (installation) TableName() string { return "install" }
 
+// AgentID 只读取当前唯一的 Agent 身份，没有安装时返回空串。
+func (s *Store) AgentID(ctx context.Context) (string, error) {
+	var row installation
+	err := s.db.WithContext(ctx).Select(database.ColumnPluginID).Where(&installation{Install: Install{Role: RoleAgent}}, "Role", "Uninstalled").Find(&row).Error
+	return row.PluginID, err
+}
+
 // Installs 按安装顺序读取全部记录，供启动装配与身份冲突检查使用。
 func (s *Store) Installs(ctx context.Context) ([]Install, error) {
 	var rows []installation

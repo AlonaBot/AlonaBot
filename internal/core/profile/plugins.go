@@ -94,6 +94,22 @@ func (s *Service) validateCopiedOverrides(rows []profile.Override) error {
 	return nil
 }
 
+// IsAgent 判断已安装组件是否是 Agent。
+func (s *Service) IsAgent(pluginID string) bool {
+	in, err := s.plugin(pluginID)
+	return err == nil && in.Role == component.RoleAgent
+}
+
+// PluginEnabled 读取已选配置文件的独立开关，缺省启用。
+func (s *Service) PluginEnabled(id, pluginID string) bool {
+	for _, row := range s.snapshot.Plugins {
+		if row.ProfileID == id && row.PluginID == pluginID {
+			return row.Enabled
+		}
+	}
+	return true
+}
+
 // Plugins 列出已安装插件与 Agent，另列失效覆盖；秘密及 schema 不可用时的原值不公开。
 func (s *Service) Plugins(id string) ([]Plugin, error) {
 	if _, err := s.find(id); err != nil {
@@ -105,15 +121,9 @@ func (s *Service) Plugins(id string) ([]Plugin, error) {
 		if in.Uninstalled || in.Role != component.RolePlugin && in.Role != component.RoleAgent {
 			continue
 		}
-		plugin := Plugin{PluginID: in.PluginID, Enabled: true, Fields: []string{}, Overrides: map[string]json.RawMessage{}, Invalid: []Invalid{}}
+		plugin := Plugin{PluginID: in.PluginID, Enabled: s.PluginEnabled(id, in.PluginID), Fields: []string{}, Overrides: map[string]json.RawMessage{}, Invalid: []Invalid{}}
 		if schema := s.schemas[in.PluginID]; schema != nil {
 			plugin.Fields = schema.ProfilePaths()
-		}
-
-		for _, row := range s.snapshot.Plugins {
-			if row.ProfileID == id && row.PluginID == in.PluginID {
-				plugin.Enabled = row.Enabled
-			}
 		}
 
 		if id != Default {

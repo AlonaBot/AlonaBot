@@ -144,6 +144,17 @@ func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbo
 	return response(&pb.ContinuationStartResponse{TimeoutMs: uint64(timeout.Milliseconds())})
 }
 
+// CancelProfile 取消已登记与正在执行的会话延续，任务结束时仍由原路径释放引用。
+func (m *Manager) CancelProfile(pluginID, profileID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for inv, call := range m.calls {
+		if inv.PluginID == pluginID && inv.DefaultTarget != nil && inv.ProfileID == profileID {
+			call.cancel()
+		}
+	}
+}
+
 // Finished 在原调用成功结束后交接登记，失败则立即释放名额。
 func (m *Manager) Finished(inv *router.Invocation, ok bool) {
 	m.mu.Lock()
