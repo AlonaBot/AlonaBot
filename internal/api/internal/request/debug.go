@@ -1,4 +1,4 @@
-// Package request 解析跨管理入口共用的请求标识。
+// Package request 解析后端共用的请求标识，并为固定 RPC 创建独立的请求消息。
 package request
 
 import (

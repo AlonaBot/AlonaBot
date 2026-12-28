@@ -4,11 +4,17 @@ package session
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
+
+// AdapterServices 列出仅在所属 Adapter 连接上分流的私有服务，注册与请求分流共用此清单。
+func AdapterServices() [3]string {
+	return [...]string{wire.ServiceCoreAdapterDeliver, wire.ServiceCoreAdapterCursor, wire.ServiceCoreAdapterStatus}
+}
 
 // Attachment 对一个代次发布一次装配结果，清理与正常启动共享同一个完成信号。
 type Attachment struct {
@@ -65,12 +71,11 @@ func (a *Attachment) Bind(activity bool, bound, private wire.Handler, observeRej
 	if private == nil {
 		return shared
 	}
+	names := AdapterServices()
 	return func(ctx context.Context, in *wire.Inbound) wire.Response {
-		switch in.Target {
-		case wire.ServiceCoreAdapterDeliver, wire.ServiceCoreAdapterCursor, wire.ServiceCoreAdapterStatus:
+		if slices.Contains(names[:], in.Target) {
 			return private(ctx, in)
-		default:
-			return shared(ctx, in)
 		}
+		return shared(ctx, in)
 	}
 }

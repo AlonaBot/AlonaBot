@@ -7,7 +7,8 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/debugevent"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -68,11 +69,11 @@ func (c *Client) Inject(ctx context.Context, event *message.Event) (EventResult,
 	if err != nil {
 		return EventResult{}, err
 	}
-	raw, err = c.request(ctx, http.MethodPost, adminapi.Prefix+"/debug/events", debugapi.EventRequest{Event: raw})
+	raw, err = c.request(ctx, http.MethodPost, httpapi.Prefix+"/debug/events", debugapi.EventRequest{Event: raw})
 	if err != nil {
 		return EventResult{}, err
 	}
-	var response adminapi.EventResult
+	var response debugevent.Result
 	if err := json.Unmarshal(raw, &response); err != nil {
 		return EventResult{}, err
 	}

@@ -18,7 +18,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/build/generate"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -55,8 +55,8 @@ func Init(ctx context.Context, dir, id string, role manifest.Role, adapterID, mo
 	}
 	if role == manifest.RoleWebUI {
 		fields["assets"] = "assets"
-		fields["admin_api_min_major"] = adminapi.Major
-		fields["admin_api_max_major"] = adminapi.Major
+		fields["admin_api_min_major"] = packages.AdminAPIMajor
+		fields["admin_api_max_major"] = packages.AdminAPIMajor
 	}
 	raw, err := yaml.Marshal(fields)
 	if err != nil {

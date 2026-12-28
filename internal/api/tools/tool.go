@@ -13,7 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool/policies"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 // toolPolicy 描述管理界面的一行策略。它说明怎样保存配置，不表示动作现在可以执行。
@@ -31,7 +31,7 @@ type toolPolicy struct {
 
 // Register 注册工具策略查询和写入，批量修改先完整校验再事务提交。
 func (s *Handler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/tools/policies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/tools/policies", func(w http.ResponseWriter, r *http.Request) {
 		entries, err := s.Tools.Policies(r.Context())
 		result := make([]toolPolicy, 0, len(entries))
 		for _, entry := range entries {
@@ -56,7 +56,7 @@ func (s *Handler) Register(mux *http.ServeMux) {
 			Policies []toolPolicy `json:"policies"`
 		}{result}, err)
 	})
-	mux.HandleFunc("PUT "+adminapi.Prefix+"/tools/policies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+httpapi.Prefix+"/tools/policies", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			policies.Update
 			Items *[]json.RawMessage `json:"items"` // 非 nil 即批量，空数组也是批量。

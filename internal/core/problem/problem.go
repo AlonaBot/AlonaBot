@@ -24,8 +24,8 @@ func (e *ErrNeedsConfirm) Error() string {
 	return "confirmation required: " + strings.Join(e.Affected, ", ")
 }
 
-// ManagementSafeMessage 省略单条类型化错误的重复错误码，保留包装与聚合中的完整原因。
-func ManagementSafeMessage(err error, detail *validate.Error) string {
+// SafeMessage 省略单条类型化错误的重复错误码，保留包装与聚合中的完整原因。
+func SafeMessage(err error, detail *validate.Error) string {
 	if message := err.Error(); message != detail.Error() {
 		return message
 	}

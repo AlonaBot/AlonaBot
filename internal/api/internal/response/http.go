@@ -29,8 +29,8 @@ type ErrorBody struct {
 	Result    any    `json:"result,omitempty"`
 }
 
-// managementHTTPStatus 将管理错误码映射到 HTTP 状态。需要确认或冲突的错误另由 errorResponse 判定。
-var managementHTTPStatus = map[pb.ErrorCode]int{
+// httpStatusByCode 将管理错误码映射到 HTTP 状态。需要确认或冲突的错误另由 errorResponse 判定。
+var httpStatusByCode = map[pb.ErrorCode]int{
 	pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT:       http.StatusBadRequest,
 	pb.ErrorCode_ERROR_CODE_NOT_FOUND:              http.StatusNotFound,
 	pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS:         http.StatusConflict,
@@ -63,7 +63,7 @@ func ErrorResponse(err error) (status int, result any) {
 	if errors.As(err, &tokenInvalid) {
 		return http.StatusPreconditionFailed, ErrorBody{Code: "GITHUB_TOKEN_INVALID", Message: detail.Message}
 	}
-	status = managementHTTPStatus[detail.Code]
+	status = httpStatusByCode[detail.Code]
 	if status == 0 {
 		status = http.StatusInternalServerError
 	}
@@ -78,7 +78,7 @@ func ErrorResponse(err error) (status int, result any) {
 	}
 	return status, ErrorBody{
 		Code:    strings.TrimPrefix(detail.Code.String(), "ERROR_CODE_"),
-		Message: problem.ManagementSafeMessage(err, detail),
+		Message: problem.SafeMessage(err, detail),
 	}
 }
 

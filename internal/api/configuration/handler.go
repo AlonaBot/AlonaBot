@@ -17,8 +17,8 @@ type projection interface {
 	CodeConfig(id string) json.RawMessage
 }
 
-// Handler 处理配置草稿、发布结果、秘密查看与动态选项。
-type Handler struct {
+// HTTPHandler 处理配置草稿、发布结果、秘密查看与动态选项。
+type HTTPHandler struct {
 	Catalog        *catalog.Reader
 	Config         *apply.Editor
 	InstanceEditor *adapterconfig.Editor

@@ -19,7 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -28,7 +28,7 @@ import (
 
 // Register 注册管理调试的事件注入、操作发现与执行入口。
 func (s *Handler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("POST "+adminapi.Prefix+"/debug/events", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+httpapi.Prefix+"/debug/events", func(w http.ResponseWriter, r *http.Request) {
 		var request debugapi.EventRequest
 		if err := response.Decode(r, &request); err != nil {
 			response.Respond(w, nil, err)
@@ -47,12 +47,12 @@ func (s *Handler) Register(mux *http.ServeMux) {
 		response.Respond(w, result, err)
 	})
 
-	mux.HandleFunc("GET "+adminapi.Prefix+"/debug/adapters/{instance}/operations", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/debug/adapters/{instance}/operations", func(w http.ResponseWriter, r *http.Request) {
 		_, ops, err := s.debugOperations(r.Context(), r.PathValue("instance"))
 		response.Respond(w, ops, err)
 	})
 
-	mux.HandleFunc("POST "+adminapi.Prefix+"/debug/adapters/call", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+httpapi.Prefix+"/debug/adapters/call", func(w http.ResponseWriter, r *http.Request) {
 		request, err := decodeDebugCall(r)
 		if err != nil {
 			response.Respond(w, nil, err)

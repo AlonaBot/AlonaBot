@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/component/launch"
@@ -48,7 +49,46 @@ func (c *Controller) SleepPolicy(ctx context.Context, in component.Install, slee
 	if err != nil {
 		return idle.Policy{}, component.RouteSnapshot{}, err
 	}
-	if err := packages.CheckProtocol(parsed.Manifest); err != nil {
+	return c.resolveSleep(ctx, in, sleep, parsed.Manifest)
+}
+
+// InspectSleep 返回组件的自动休眠准入与手动休眠资格。
+func (c *Controller) InspectSleep(ctx context.Context, in component.Install) (idle.Policy, error) {
+	var m *manifest.Manifest
+	if entry, ok := c.Registry.Development(in.PluginID); ok {
+		m = entry.Manifest
+	}
+	if m == nil {
+		directory, err := launch.InstalledDirectory(c.Registry.dir, in)
+		if err != nil {
+			return idle.Policy{}, err
+		}
+		parsed, err := launch.InstalledManifest(in, directory)
+		if err != nil {
+			return idle.Policy{}, err
+		}
+		m = parsed.Manifest
+	}
+	sleep := c.settings.Settings().Sleep
+	// 先按声明和设置判定，仅在允许手动休眠时读取路由。
+	policy := idle.Resolve(sleep, m, c.IdleMode(in), nil)
+	if policy.Suspension.Eligible {
+		resolved, _, err := c.resolveSleep(ctx, in, sleep, m)
+		switch {
+		case err == nil:
+			policy = resolved
+		case policy.Reason == idle.ReasonAlwaysOn && resolved.Suspension.Reason == idle.ReasonRouteSnapshotUnavailable:
+			policy.Suspension = resolved.Suspension
+		default:
+			return idle.Policy{}, err
+		}
+	}
+	return policy, nil
+}
+
+// resolveSleep 使用已读取的清单与已提交路由计算资格，保留路由缺失的拒绝原因。
+func (c *Controller) resolveSleep(ctx context.Context, in component.Install, sleep settings.Sleep, m *manifest.Manifest) (idle.Policy, component.RouteSnapshot, error) {
+	if err := packages.CheckProtocol(m); err != nil {
 		return idle.Policy{}, component.RouteSnapshot{}, err
 	}
 
@@ -60,7 +100,7 @@ func (c *Controller) SleepPolicy(ctx context.Context, in component.Install, slee
 		}
 		return idle.Policy{}, component.RouteSnapshot{}, err
 	}
-	return idle.Resolve(sleep, parsed.Manifest, c.IdleMode(in), snapshot.Routes), snapshot, nil
+	return idle.Resolve(sleep, m, c.IdleMode(in), snapshot.Routes), snapshot, nil
 }
 
 // checkIdle 与管理操作共用运行循环；StopIdle 再在逐插件锁和活动门禁内复核。

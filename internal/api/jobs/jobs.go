@@ -9,7 +9,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 type jobSummary struct {
@@ -22,7 +22,7 @@ type jobSummary struct {
 
 // Register 注册已安装组件的任务列表查询。
 func (s *Handler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/jobs", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/plugins/{id}/jobs", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if _, err := s.Catalog.Installed(r.Context(), id); err != nil {
 			response.Respond(w, nil, err)

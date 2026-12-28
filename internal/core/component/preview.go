@@ -5,15 +5,15 @@ import (
 	"fmt"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 // previewPackage 比较本机记录，只为命中同一来源的声明判断版本。
-func (s *Installer) previewPackage(ctx context.Context, m *manifest.Manifest, commit, recommended string) (adminapi.Package, error) {
-	result := adminapi.Package{
+func (s *Installer) previewPackage(ctx context.Context, m *manifest.Manifest, commit, recommended string) (Package, error) {
+	result := Package{
 		ID: m.ID, Name: m.Name, Role: m.Role, Source: m.Source, Version: m.Version, AdapterID: m.AdapterID,
-		Target: &adminapi.InstallTarget{ID: m.ID, Source: m.Source, Version: m.Version, Role: m.Role, AdapterID: m.AdapterID,
+		Target: &packages.InstallTarget{ID: m.ID, Source: m.Source, Version: m.Version, Role: m.Role, AdapterID: m.AdapterID,
 			Commit: commit, Platforms: m.Platforms, Adapters: m.Adapters},
 	}
 	if recommended != "" && m.Role == manifest.RoleAdapter {

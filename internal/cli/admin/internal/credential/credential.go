@@ -8,7 +8,7 @@ import (
 	"io"
 	"path/filepath"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
@@ -36,14 +36,14 @@ func Write(ctx context.Context, dataDir string, reset, ifMissing bool, diagnosti
 
 	// 2. 凭据持久化成功后只输出文件位置。
 	if reset {
-		_, err = adminauth.ResetToken(ctx, store.Admin, dataDir)
+		_, err = auth.ResetToken(ctx, store.Admin, dataDir)
 	} else {
-		_, err = adminauth.InitToken(ctx, store.Admin, dataDir)
+		_, err = auth.InitToken(ctx, store.Admin, dataDir)
 	}
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintln(diagnostic, "Admin token saved:", filepath.Join(dataDir, adminauth.FirstTokenFile)); err != nil {
+	if _, err := fmt.Fprintln(diagnostic, "Admin token saved:", filepath.Join(dataDir, auth.FirstTokenFile)); err != nil {
 		return fmt.Errorf("write admin token: %w", err)
 	}
 	return nil

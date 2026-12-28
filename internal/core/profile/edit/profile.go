@@ -33,6 +33,11 @@ func (s *Editor) Profiles(ctx context.Context, lockedID string) (*profile.Servic
 	}})
 }
 
+// ScopedProfiles 只使用调用方已在组件锁内读取的声明，避免插件请求再次等待组件锁。
+func (s *Editor) ScopedProfiles(ctx context.Context, lockedID string, schema *configschema.Schema) (*profile.Service, error) {
+	return profile.NewScoped(ctx, s.Store, s.Settings, lockedID, schema)
+}
+
 // ProfileSchema 读取允许 Profile 覆盖的 Active Schema；代码配置与无声明时返回 nil。
 func (s *Editor) ProfileSchema(ctx context.Context, id string) (*configschema.Schema, error) {
 	if s.Projection.CodeConfig(id) != nil {

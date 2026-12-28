@@ -8,12 +8,11 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
 	"github.com/AlonaBot/AlonaBot/internal/core/github"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 // githubReleasePreview 读取可安装的 GitHub 发布信息，并返回管理页面需要的预览。
 func (s *Handler) githubReleasePreview(w http.ResponseWriter, r *http.Request) {
-	base, _, err := s.GitHub.Endpoints(adminapi.InstallRequest{})
+	base, _, err := s.GitHub.Endpoints(nil, nil)
 	var call *github.ReleaseCall
 	source := r.URL.Query().Get("source")
 	if err == nil {
@@ -65,7 +64,7 @@ func (s *Handler) githubReleases(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. 每个查询独占一个条目，全部完成后由 JSON 编码器按键排序。
-	base, _, endpointErr := s.GitHub.Endpoints(adminapi.InstallRequest{})
+	base, _, endpointErr := s.GitHub.Endpoints(nil, nil)
 	refresh := r.URL.Query().Get("refresh") == "true"
 	var queries sync.WaitGroup
 	for repo, entry := range releases {

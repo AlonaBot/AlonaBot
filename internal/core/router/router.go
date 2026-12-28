@@ -117,7 +117,7 @@ type Router struct {
 	profiles       profile.Reader
 	ensureActive   func(context.Context, string, int64) (func(), error)
 	requestTimeout time.Duration
-	adapters       *adapter.Registry
+	adapters       Accounts
 	send           ReplySender
 	prepare        func(*pb.Event, Caller, *adapter.Definitions) (*pb.Event, error)
 	buttons        func(context.Context, *pb.Event) (string, string, error)

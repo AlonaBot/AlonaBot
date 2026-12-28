@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"sync"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/config/apply"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
@@ -24,7 +24,7 @@ type notifications interface {
 
 // Editor 负责配置文件的覆盖写入和发布。
 type Editor struct {
-	AdminGrants         *adminauth.PageGrants
+	AdminGrants         *auth.PageGrants
 	CancelAgentProfile  func(pluginID, profileID string)
 	Config              *apply.Editor
 	Locks               *concurrent.KeyedLock[string]

@@ -43,7 +43,7 @@ adapters:
 
 ## 安装端点
 
-`POST /api/v1/packages/install`，使用导出 `InstallRequest` 字段 `Archive`、`Source`、`ID`、`Confirm`、`Replace`、`Build`、`Ref`、`Expected`，见[管理类型](../../../../internal/shared/adminapi/contracts.go)。`Build` 返回 202 与任务 ID，见[源码构建](source-build.md)。
+`POST /api/v1/packages/install`，使用导出 `InstallRequest` 字段 `Archive`、`Source`、`ID`、`Confirm`、`Replace`、`Build`、`Ref`、`Expected`，见[安装请求与预览目标](../../../../internal/core/packages/install.go)。`Build` 返回 202 与任务 ID，见[源码构建](source-build.md)。
 
 ### JSON 安装请求
 

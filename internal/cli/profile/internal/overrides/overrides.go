@@ -12,18 +12,18 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/internal/cli/internal/adminclient"
 	"github.com/AlonaBot/AlonaBot/internal/cli/internal/exit"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 	"github.com/spf13/cobra"
 )
 
 // Assign 通过实例 ID 或会话字符串写入指派，nil 表示撤销。
 func Assign(cmd *cobra.Command, options *adminclient.Options, target string, id *string) error {
 	if !strings.Contains(target, ":") {
-		return options.Call(cmd, http.MethodPut, adminapi.Prefix+"/profiles/assignments/instances/"+url.PathEscape(target), struct {
+		return options.Call(cmd, http.MethodPut, httpapi.Prefix+"/profiles/assignments/instances/"+url.PathEscape(target), struct {
 			Profile *string `json:"profile"`
 		}{id})
 	}
-	return options.Call(cmd, http.MethodPut, adminapi.Prefix+"/profiles/assignments/sessions", struct {
+	return options.Call(cmd, http.MethodPut, httpapi.Prefix+"/profiles/assignments/sessions", struct {
 		Session string  `json:"session"`
 		Profile *string `json:"profile"`
 	}{target, id})
@@ -35,7 +35,7 @@ func Edit(cmd *cobra.Command, options *adminclient.Options, profileID, pluginID,
 	if profileID == defaultProfileID {
 		return pending(cmd, options, pluginID, path, value)
 	}
-	return options.Call(cmd, http.MethodPatch, adminapi.Prefix+"/profiles/"+url.PathEscape(profileID)+"/plugins/"+url.PathEscape(pluginID), struct {
+	return options.Call(cmd, http.MethodPatch, httpapi.Prefix+"/profiles/"+url.PathEscape(profileID)+"/plugins/"+url.PathEscape(pluginID), struct {
 		Overrides map[string]json.RawMessage `json:"overrides"`
 	}{map[string]json.RawMessage{path: value}})
 }
@@ -47,7 +47,7 @@ func pending(cmd *cobra.Command, options *adminclient.Options, pluginID, path st
 	if err != nil {
 		return err
 	}
-	endpoint := adminapi.Prefix + "/plugins/" + url.PathEscape(pluginID) + "/config"
+	endpoint := httpapi.Prefix + "/plugins/" + url.PathEscape(pluginID) + "/config"
 	raw, err := client.Request(cmd.Context(), http.MethodGet, endpoint, nil)
 	if err != nil {
 		return exit.Fail(err)

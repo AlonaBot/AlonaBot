@@ -50,7 +50,7 @@
 | 诊断包 | [诊断包](observability/diagnostics.md) |
 | WebUI 后台路由 | [WebUI 后台](#webui-后台) |
 
-[管理入口](../../../internal/api/routes.go)注册 HTTP 路由，[管理载荷](../../../internal/shared/adminapi/contracts.go)供 CLI 与服务端共用，[管理集成测试](../../../tests/e2e/manage_e2e_test.go)通过真实 Core 验证。
+[HTTP 入口](../../../internal/api/routes.go)按业务注册路由。CLI 与服务端共用 [HTTP 路径和实例请求](../../../internal/shared/httpapi)及[安装请求](../../../internal/core/packages/install.go)。[管理集成测试](../../../tests/e2e/manage_e2e_test.go)通过真实 Core 验证。
 
 ## Core 身份与组件
 

@@ -8,15 +8,17 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
+
+// AdminAPIMajor 用于核对 WebUI 清单声明的兼容范围。
+const AdminAPIMajor uint32 = 3
 
 // CheckWebUIVersion 要求 WebUI 清单声明的范围覆盖当前 Admin API 主版本。
 func CheckWebUIVersion(m *manifest.Manifest) error {
-	if m.Role == manifest.RoleWebUI && (adminapi.Major < m.AdminAPIMinMajor || adminapi.Major > m.AdminAPIMaxMajor) {
+	if m.Role == manifest.RoleWebUI && (AdminAPIMajor < m.AdminAPIMinMajor || AdminAPIMajor > m.AdminAPIMaxMajor) {
 		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, fmt.Sprintf(
 			"WebUI %s supports Admin API major versions %d–%d (Core uses %d); update the WebUI to a version compatible with this Core",
-			m.ID, m.AdminAPIMinMajor, m.AdminAPIMaxMajor, adminapi.Major))
+			m.ID, m.AdminAPIMinMajor, m.AdminAPIMaxMajor, AdminAPIMajor))
 	}
 	return nil
 }

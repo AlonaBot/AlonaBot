@@ -6,19 +6,19 @@ import (
 	"net/http"
 
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 // SecretRoutes 登记秘密原值的读取入口，以及是否每次读取都要提交管理令牌的开关。
-func (s *Handler) SecretRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/secret-reveal", func(w http.ResponseWriter, _ *http.Request) {
+func (s *HTTPHandler) SecretRoutes(mux *http.ServeMux, authentication *auth.Auth) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/secret-reveal", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		response.Respond(w, map[string]bool{"direct": s.Settings.Settings().DirectSecretReveal}, nil)
 	})
-	mux.HandleFunc("PUT "+adminapi.Prefix+"/core/secret-reveal", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+httpapi.Prefix+"/core/secret-reveal", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Direct *bool  `json:"direct"`
 			Token  string `json:"token"`
@@ -32,7 +32,7 @@ func (s *Handler) SecretRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 			return
 		}
 		// 开启后仅凭已登录的会话即可读取全部秘密，因此开启本身需要管理令牌；关闭只会收紧权限。
-		if *request.Direct && !auth.Reauthenticate(r, request.Token) {
+		if *request.Direct && !authentication.Reauthenticate(r, request.Token) {
 			response.Respond(w, nil, problem.Denied("secret reauthentication failed"))
 			return
 		}
@@ -49,7 +49,7 @@ func (s *Handler) SecretRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 
 	// 先完成二次认证，再查询实例归属与密钥。
 	register := func(path string, reveal http.HandlerFunc) {
-		mux.HandleFunc("POST "+adminapi.Prefix+path, func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("POST "+httpapi.Prefix+path, func(w http.ResponseWriter, r *http.Request) {
 			var request struct {
 				Token string `json:"token"`
 			}
@@ -57,7 +57,7 @@ func (s *Handler) SecretRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 				response.Respond(w, nil, err)
 				return
 			}
-			if !s.Settings.Settings().DirectSecretReveal && !auth.Reauthenticate(r, request.Token) {
+			if !s.Settings.Settings().DirectSecretReveal && !authentication.Reauthenticate(r, request.Token) {
 				response.Respond(w, nil, problem.Denied("secret reauthentication failed"))
 				return
 			}

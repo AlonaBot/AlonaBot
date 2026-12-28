@@ -6,15 +6,16 @@ import (
 	"net/http"
 
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	components "github.com/AlonaBot/AlonaBot/internal/core/component"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 // Register 注册程序包列表、安装与生命周期操作；源码构建通过后台任务返回结果。
-func (s *Handler) Register(mux *http.ServeMux, auth *adminauth.Auth) {
-	const previewPath = adminapi.Prefix + "/packages/install/preview"
+func (s *HTTPHandler) Register(mux *http.ServeMux, authentication *auth.Auth) {
+	const previewPath = httpapi.Prefix + "/packages/install/preview"
 	install := func(w http.ResponseWriter, r *http.Request) {
 		preview := r.URL.Path == previewPath
 		if multipartUpload(r) {
@@ -23,13 +24,13 @@ func (s *Handler) Register(mux *http.ServeMux, auth *adminauth.Auth) {
 			return
 		}
 
-		var request components.Installation
-		if err := response.Decode(r, &request); err != nil {
+		var input packages.InstallRequest
+		if err := response.Decode(r, &input); err != nil {
 			response.Respond(w, nil, err)
 			return
 		}
 
-		request.Preview = preview
+		request := components.Installation{InstallRequest: input, Preview: preview}
 		// 源码构建作为后台任务运行，返回 202 与任务 ID，经 /api/v1/tasks/{id} 查询。
 		if request.Build {
 			taskID, err := s.Tasks.Start("install", func(ctx context.Context, log io.Writer) (any, error) {
@@ -47,10 +48,10 @@ func (s *Handler) Register(mux *http.ServeMux, auth *adminauth.Auth) {
 		result, err := s.Installer.Install(r.Context(), request)
 		response.Respond(w, result, err)
 	}
-	mux.HandleFunc("POST "+adminapi.Prefix+"/packages/install", install)
+	mux.HandleFunc("POST "+httpapi.Prefix+"/packages/install", install)
 	mux.HandleFunc("POST "+previewPath, install)
 
-	const actionPath = "POST " + adminapi.Prefix + "/packages/"
+	const actionPath = "POST " + httpapi.Prefix + "/packages/"
 	mux.HandleFunc(actionPath+"enable", lifecycleAction(func(ctx context.Context, action packageAction) error {
 		return s.Lifecycle.Enable(ctx, action.ID)
 	}))
@@ -74,8 +75,8 @@ func (s *Handler) Register(mux *http.ServeMux, auth *adminauth.Auth) {
 	}))
 	mux.HandleFunc(actionPath+"update", s.update)
 
-	mux.HandleFunc("GET "+adminapi.Prefix+"/packages", func(w http.ResponseWriter, r *http.Request) {
-		result, err := s.Inventory.ListWithPages(r.Context(), s.pages(s.pageRequest(r, auth)))
+	mux.HandleFunc("GET "+httpapi.Prefix+"/packages", func(w http.ResponseWriter, r *http.Request) {
+		result, err := s.Inventory.ListWithPages(r.Context(), s.pages(s.pageRequest(r, authentication)))
 		response.Respond(w, result, err)
 	})
 }
@@ -84,10 +85,10 @@ type packageAction struct {
 	ID                      string                  `json:"id"`
 	ManualMigrationApproved bool                    `json:"manual_migration_approved"`
 	Confirm                 bool                    `json:"confirm"`
-	Purge                   adminapi.PurgeScope     `json:"purge"`
+	Purge                   components.PurgeScope   `json:"purge"`
 	Constraint              string                  `json:"constraint"`
 	Generation              string                  `json:"generation"`
-	Install                 components.Installation `json:"install"`
+	Install                 packages.InstallRequest `json:"install"`
 }
 
 // lifecycleAction 拒绝与迁移无关的授权，避免调用方误以为授权已生效。
@@ -113,7 +114,7 @@ func migrationAction(run func(context.Context, packageAction) error) http.Handle
 }
 
 // update 直接处理上传和已构建的包，源码构建返回可查询的任务 ID。
-func (s *Handler) update(w http.ResponseWriter, r *http.Request) {
+func (s *HTTPHandler) update(w http.ResponseWriter, r *http.Request) {
 	if multipartUpload(r) {
 		result, err := s.uploadPackage(r, true, false)
 		response.Respond(w, result, err)
@@ -125,10 +126,11 @@ func (s *Handler) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.Install.Confirm = request.Confirm
+	installation := components.Installation{InstallRequest: request.Install}
 	if request.Install.Build {
 		taskID, err := s.Tasks.Start("update", func(ctx context.Context, log io.Writer) (any, error) {
-			request.Install.Output = log
-			return s.Installer.Update(ctx, request.ID, request.Install, request.ManualMigrationApproved)
+			installation.Output = log
+			return s.Installer.Update(ctx, request.ID, installation, request.ManualMigrationApproved)
 		})
 		if err != nil {
 			response.Respond(w, nil, err)
@@ -138,7 +140,6 @@ func (s *Handler) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := s.Installer.Update(r.Context(), request.ID, request.Install, request.ManualMigrationApproved)
+	result, err := s.Installer.Update(r.Context(), request.ID, installation, request.ManualMigrationApproved)
 	response.Respond(w, result, err)
-
 }

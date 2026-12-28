@@ -5,13 +5,13 @@ import (
 	"errors"
 	"path/filepath"
 
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/spf13/cobra"
 )
 
 // Request 将本地包路径及来源转换为管理安装请求。
-func Request(archive, source string) (adminapi.InstallRequest, error) {
-	req := adminapi.InstallRequest{Source: source}
+func Request(archive, source string) (packages.InstallRequest, error) {
+	req := packages.InstallRequest{Source: source}
 	if source != "" && archive != "" {
 		return req, errors.New("--source and --archive are mutually exclusive")
 	}
@@ -30,7 +30,7 @@ func Bind(command *cobra.Command) {
 }
 
 // Apply 将显式传入的镜像参数写入安装请求。
-func Apply(command *cobra.Command, request *adminapi.InstallRequest) {
+func Apply(command *cobra.Command, request *packages.InstallRequest) {
 	if command.Flags().Changed("github-api-base") {
 		value, _ := command.Flags().GetString("github-api-base")
 		request.GitHubAPIBase = &value

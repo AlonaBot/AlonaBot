@@ -13,8 +13,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/policy/operators"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/shared/configenv"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 type globalDenies struct {
@@ -29,7 +29,7 @@ func (s *Handler) Register(mux *http.ServeMux) {
 	s.githubRoutes(mux)
 	s.renderRoutes(mux)
 
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/settings/corrections", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/settings/corrections", func(w http.ResponseWriter, r *http.Request) {
 		current := s.Settings.Settings()
 		w.Header().Set("Cache-Control", "no-store")
 		response.Respond(w, struct {
@@ -38,7 +38,7 @@ func (s *Handler) Register(mux *http.ServeMux) {
 		}{current.Corrections, current.Unknown}, nil)
 	})
 
-	mux.HandleFunc("POST "+adminapi.Prefix+"/core/settings/prune", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+httpapi.Prefix+"/core/settings/prune", func(w http.ResponseWriter, r *http.Request) {
 		s.AdminLock.Lock() // Update 会重读磁盘，策略跟随同一次发布的管理员快照。
 		defer s.AdminLock.Unlock()
 		err := s.Settings.Update(func(doc *settings.Document) error { return doc.Prune() })
@@ -51,12 +51,12 @@ func (s *Handler) Register(mux *http.ServeMux) {
 		response.Respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
 		response.Respond(w, struct {
 			Locale string `json:"default_locale"`
 		}{s.Settings.Settings().DefaultLocale}, nil)
 	})
-	mux.HandleFunc("PUT "+adminapi.Prefix+"/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+httpapi.Prefix+"/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Locale *string `json:"default_locale"`
 		}
@@ -83,11 +83,11 @@ func (s *Handler) Register(mux *http.ServeMux) {
 		response.Respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/downloads", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/downloads", func(w http.ResponseWriter, r *http.Request) {
 		current := s.Settings.Settings()
 		response.Respond(w, downloadSettings{&current.GoDownloadBase, &current.GoProxy, &current.Proxy}, nil)
 	})
-	mux.HandleFunc("PUT "+adminapi.Prefix+"/core/downloads", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+httpapi.Prefix+"/core/downloads", func(w http.ResponseWriter, r *http.Request) {
 		var request downloadSettings
 		if err := response.Decode(r, &request); err != nil {
 			response.Respond(w, nil, err)
@@ -96,12 +96,12 @@ func (s *Handler) Register(mux *http.ServeMux) {
 		response.Respond(w, struct{}{}, s.updateDownloads(request))
 	})
 
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/denies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/denies", func(w http.ResponseWriter, r *http.Request) {
 		denies, err := s.readDenies(r.Context())
 		response.Respond(w, denies, err)
 	})
 	for _, method := range []string{"PUT", "DELETE"} {
-		mux.HandleFunc(method+" "+adminapi.Prefix+"/core/denies", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(method+" "+httpapi.Prefix+"/core/denies", func(w http.ResponseWriter, r *http.Request) {
 			var request globalDenies
 			if err := response.Decode(r, &request); err != nil {
 				response.Respond(w, nil, err)

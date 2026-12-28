@@ -19,8 +19,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/build/generate"
 	"github.com/AlonaBot/AlonaBot/internal/core/build/pluginkit"
 	"github.com/AlonaBot/AlonaBot/internal/core/github"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -46,7 +46,7 @@ func (b *Artifact) Remove() error { return os.RemoveAll(b.dir) }
 // Build 下载 GitHub 源码 tarball，并用按需下载的 Go 工具链为本机平台打包。
 // 直接以 SemVer 标签名指定 Ref 时，版本取标签，并由预检核对 plugin.yaml；其他提交的版本为 plugin.yaml 的版本加
 // 「+<12 位提交>」的 build metadata。构建之间串行执行。
-func (s *Builder) Build(ctx context.Context, req adminapi.InstallRequest, preview bool, log io.Writer) (_ *Artifact, err error) {
+func (s *Builder) Build(ctx context.Context, req packages.InstallRequest, preview bool, log io.Writer) (_ *Artifact, err error) {
 	// 1. 校验请求，取得下载前缀，并等待其他构建结束。
 	if req.Archive != "" || req.Source == "" {
 		return nil, problem.Invalid("source builds require source and no local archive")
@@ -61,7 +61,7 @@ func (s *Builder) Build(ctx context.Context, req adminapi.InstallRequest, previe
 	if !refName.MatchString(ref) || strings.Contains(ref, "..") {
 		return nil, problem.Invalid("invalid ref")
 	}
-	_, prefix, err := s.GitHub.Endpoints(req)
+	_, prefix, err := s.GitHub.Endpoints(req.GitHubAPIBase, req.GitHubDownloadPrefix)
 	if err != nil {
 		return nil, err
 	}

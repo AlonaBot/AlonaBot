@@ -19,8 +19,15 @@ func (p *Process) startCommandSync(entry *instance) {
 	running := entry.running
 	p.mu.Unlock()
 	if running {
-		p.opt.Sink.StartCommandSync(entry.registered)
+		p.opt.Menus.StartCommandSync(entry.registered)
 	}
+}
+
+// stopCommandSync 必须在 Process.mu 外调用，菜单取消可能回查实例状态。
+func (p *Process) stopCommandSync(entry *instance) {
+	entry.syncMu.Lock()
+	defer entry.syncMu.Unlock()
+	p.opt.Menus.StopCommandSync(entry.registered)
 }
 
 // SyncCommands 经运行实例绑定的 Session 替换菜单，不自动重试。

@@ -22,7 +22,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -48,9 +48,9 @@ type cancelTaskResult struct {
 
 // Register 注册实时任务查询、取消和确认管理接口。
 func (s *Handler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/execution/tasks", s.listLiveTasks)
-	mux.HandleFunc("POST "+adminapi.Prefix+"/execution/tasks/{run_id}/cancel", s.cancelLiveTask)
-	mux.HandleFunc("POST "+adminapi.Prefix+"/execution/confirmations/{id}", s.decideLiveConfirmation)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/execution/tasks", s.listLiveTasks)
+	mux.HandleFunc("POST "+httpapi.Prefix+"/execution/tasks/{run_id}/cancel", s.cancelLiveTask)
+	mux.HandleFunc("POST "+httpapi.Prefix+"/execution/confirmations/{id}", s.decideLiveConfirmation)
 }
 
 // activeAgent 定位当前已安装且在线的任意 RoleAgent 组件及其活跃 Session。

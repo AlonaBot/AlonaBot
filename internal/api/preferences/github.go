@@ -9,8 +9,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/config/apply"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/shared/configenv"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 // githubSettings 是 GitHub 镜像设置的管理 API 表示。
@@ -22,16 +22,16 @@ type githubSettings struct {
 
 // githubRoutes 注册 GitHub 发布预览与下载设置入口。
 func (s *Handler) githubRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/github/release", s.githubReleasePreview)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/github/releases", s.githubReleases)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/github/release", s.githubReleasePreview)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/github/releases", s.githubReleases)
 
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/github", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/github", func(w http.ResponseWriter, r *http.Request) {
 		current := s.Settings.Settings()
 		w.Header().Set("Cache-Control", "no-store")
 		response.Respond(w, githubSettings{current.GitHubAPIBase, current.GitHubDownloadPrefix, apply.SecretState(current.GitHubToken())}, nil)
 	})
 
-	mux.HandleFunc("PUT "+adminapi.Prefix+"/core/github", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+httpapi.Prefix+"/core/github", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			APIBase        *string         `json:"github_api_base"`
 			DownloadPrefix *string         `json:"github_download_prefix"`

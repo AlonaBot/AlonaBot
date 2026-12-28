@@ -5,14 +5,14 @@ import (
 	"net/http"
 
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 // RegisterAdmins 注册 Core Admin 列表与增删操作。
 func (s *Handler) RegisterAdmins(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/admins", func(w http.ResponseWriter, r *http.Request) { response.Respond(w, s.Admins.Admins(r.Context()), nil) })
+	mux.HandleFunc("GET "+httpapi.Prefix+"/admins", func(w http.ResponseWriter, r *http.Request) { response.Respond(w, s.Admins.Admins(r.Context()), nil) })
 	for _, action := range []string{"add", "remove"} {
-		mux.HandleFunc("POST "+adminapi.Prefix+"/admins/"+action, func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("POST "+httpapi.Prefix+"/admins/"+action, func(w http.ResponseWriter, r *http.Request) {
 			var request struct {
 				User string `json:"user"`
 			}

@@ -17,7 +17,18 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+)
+
+// PurgeScope 选择卸载后保留的数据与配置。
+type PurgeScope int
+
+const (
+	// PurgeNone 保留数据、配置与来源绑定。
+	PurgeNone PurgeScope = iota
+	// PurgeData 删除代次、数据库与运行数据，保留配置和来源绑定。
+	PurgeData
+	// PurgeAll 同时删除配置与安装绑定。
+	PurgeAll
 )
 
 // Enable 检查必需依赖并启动组件；静态 WebUI 只改变记录。
@@ -142,14 +153,14 @@ func (s *Lifecycle) Restart(ctx context.Context, id string) (err error) {
 }
 
 // Uninstall 停止组件，确认依赖与清理对象后删除选定范围的受管内容。
-func (s *Lifecycle) Uninstall(ctx context.Context, id string, purge adminapi.PurgeScope, confirm bool) (err error) {
+func (s *Lifecycle) Uninstall(ctx context.Context, id string, purge PurgeScope, confirm bool) (err error) {
 	defer problem.Finish(&err)
 	doneWork, err := s.Gate.TryBeginWork()
 	if err != nil {
 		return err
 	}
 	defer doneWork()
-	if purge < adminapi.PurgeNone || purge > adminapi.PurgeAll {
+	if purge < PurgeNone || purge > PurgeAll {
 		return problem.Invalid("invalid purge scope")
 	}
 	s.CatalogLock.Lock()
@@ -163,7 +174,7 @@ func (s *Lifecycle) Uninstall(ctx context.Context, id string, purge adminapi.Pur
 }
 
 // uninstall 检查依赖和确认条件，卸载组件并按请求清理持久数据。
-func (s *Lifecycle) uninstall(ctx context.Context, id string, purge adminapi.PurgeScope, confirm bool) (err error) {
+func (s *Lifecycle) uninstall(ctx context.Context, id string, purge PurgeScope, confirm bool) (err error) {
 	// 1. 核对组件身份并计算卸载影响。未结束的 Journal 引用安装包时保留程序文件供恢复。
 	in, err := s.Store.Component.GetInstall(ctx, id)
 	if err != nil {
@@ -195,12 +206,12 @@ func (s *Lifecycle) uninstall(ctx context.Context, id string, purge adminapi.Pur
 
 	// 2. 按请求的清理范围列出受管理的状态和路径，在修改前向调用方确认实际影响。
 	var paths []string
-	if purge != adminapi.PurgeNone {
-		objects, err := s.Store.PurgeObjects(ctx, id, purge == adminapi.PurgeAll)
+	if purge != PurgeNone {
+		objects, err := s.Store.PurgeObjects(ctx, id, purge == PurgeAll)
 		if err != nil {
 			return err
 		}
-		if purge == adminapi.PurgeAll {
+		if purge == PurgeAll {
 			profileObjects, err := s.Store.Profile.PurgeObjects(ctx, id)
 			if err != nil {
 				return err
@@ -213,7 +224,7 @@ func (s *Lifecycle) uninstall(ctx context.Context, id string, purge adminapi.Pur
 
 		// 预览与删除共用受管路径清单，插件工作目录中的其余文件归作者管理。
 		paths = append(paths, filepath.Join(pluginDir, candidate.GenerationsDirectory), filepath.Join(filepath.Dir(s.Catalog.PackageDir), "plugin_data", id))
-		if purge == adminapi.PurgeAll {
+		if purge == PurgeAll {
 			paths = append(paths, filepath.Join(pluginDir, config.SnapshotFile))
 			affected = append(affected, id+":installation binding")
 			if ownsInstances {
@@ -240,7 +251,7 @@ func (s *Lifecycle) uninstall(ctx context.Context, id string, purge adminapi.Pur
 	}
 
 	// 3. 保留迁移所需的旧清单，再固定 Adapter 实例归属并停止组件。
-	if purge == adminapi.PurgeNone && in.UsesRouteSnapshot() && len(packagePaths) != 0 {
+	if purge == PurgeNone && in.UsesRouteSnapshot() && len(packagePaths) != 0 {
 		if err := s.retainActiveManifest(ctx, in, pluginDir, packageDir, journals); err != nil {
 			return err
 		}
@@ -257,7 +268,7 @@ func (s *Lifecycle) uninstall(ctx context.Context, id string, purge adminapi.Pur
 		}
 	}
 
-	if purge == adminapi.PurgeAll && ownsInstances {
+	if purge == PurgeAll && ownsInstances {
 		saveErr := s.Settings.Update(func(doc *settings.Document) error { return doc.Delete([]string{"adapters", in.AdapterID}) })
 		s.Adapters.SetDefaults(s.Settings.Settings().DefaultInstances())
 		if _, retained := s.Settings.Settings().Adapters[in.AdapterID]; saveErr != nil && retained {
@@ -281,7 +292,7 @@ func (s *Lifecycle) uninstall(ctx context.Context, id string, purge adminapi.Pur
 			return err
 		}
 	}
-	if err := s.Store.Uninstall(ctx, id, purge != adminapi.PurgeNone, purge == adminapi.PurgeAll); err != nil {
+	if err := s.Store.Uninstall(ctx, id, purge != PurgeNone, purge == PurgeAll); err != nil {
 		return err
 	}
 	if s.RemoveRoutes != nil {

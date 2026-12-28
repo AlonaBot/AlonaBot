@@ -28,7 +28,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/shared/concurrent"
 	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 )
@@ -132,7 +131,7 @@ func TestReleaseAssetsInstallation(t *testing.T) {
 		Archives: archives, Inventory: inventory, Lifecycle: lifecycleOps,
 	}
 	publish("1.0.0")
-	request := components.Installation{InstallRequest: adminapi.InstallRequest{Source: repo}}
+	request := components.Installation{InstallRequest: packages.InstallRequest{Source: repo}}
 	if _, err := service.Install(t.Context(), request); err == nil {
 		t.Fatal("first source needs confirmation")
 	} else {
@@ -158,7 +157,7 @@ func TestReleaseAssetsInstallation(t *testing.T) {
 	mu.Unlock()
 	var denied *validate.Error
 	prefix := "https://mirror.example/?url="
-	if _, err := service.Update(t.Context(), id, components.Installation{InstallRequest: adminapi.InstallRequest{GitHubDownloadPrefix: &prefix}}, false); !errors.As(err, &denied) || denied.Code != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if _, err := service.Update(t.Context(), id, components.Installation{InstallRequest: packages.InstallRequest{GitHubDownloadPrefix: &prefix}}, false); !errors.As(err, &denied) || denied.Code != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("equal-size archive with changed bytes: %v", err)
 	}
 	mu.Lock()
@@ -174,7 +173,7 @@ func TestReleaseAssetsInstallation(t *testing.T) {
 	if err := store.Component.SetPublisherKeyID(t.Context(), id, "historical-publisher"); err != nil {
 		t.Fatal(err)
 	}
-	if err := lifecycleOps.Uninstall(t.Context(), id, adminapi.PurgeNone, true); err != nil {
+	if err := lifecycleOps.Uninstall(t.Context(), id, components.PurgeNone, true); err != nil {
 		t.Fatal(err)
 	}
 	publish("1.2.0")

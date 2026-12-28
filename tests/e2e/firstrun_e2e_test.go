@@ -19,10 +19,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
+	components "github.com/AlonaBot/AlonaBot/internal/core/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 )
 
@@ -46,7 +46,7 @@ func TestFirstRunDistribution(t *testing.T) {
 	data := filepath.Join(dir, "data")
 	c := startRecoveryCore(t, binary, data, "")
 	c.waitFor(`"msg":"Core started"`)
-	tokenFile := filepath.Join(data, adminauth.FirstTokenFile)
+	tokenFile := filepath.Join(data, auth.FirstTokenFile)
 	info, err := os.Stat(tokenFile)
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("first token permissions: %v %v", info, err)
@@ -106,7 +106,7 @@ func TestFirstRunDistribution(t *testing.T) {
 		}
 		return output
 	}
-	var api, listed []adminapi.Package
+	var api, listed []components.Package
 	if err := json.Unmarshal(call(http.MethodGet, "/api/v1/packages", ""), &api); err != nil {
 		t.Fatal(err)
 	}

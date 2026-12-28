@@ -15,13 +15,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/api"
 	packageapi "github.com/AlonaBot/AlonaBot/internal/api/packages"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	components "github.com/AlonaBot/AlonaBot/internal/core/component"
 	records "github.com/AlonaBot/AlonaBot/internal/core/component/catalog"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/shared/concurrent"
 )
 
@@ -95,11 +94,11 @@ pages: {dir: ui, items: [{id: home, title: Home, icon: icons/a.svg}]}
 	check(store.Component.AddInstall(ctx, component.Install{PluginID: "demo", Role: component.RolePlugin, Version: "1.0.0", Source: "github.com/example/demo", Entrypoint: "demo", BuildDigest: digest}))
 	check(store.Component.SetEnabled(ctx, "demo", true))
 	check(store.Component.SetRuntimeStatus(ctx, "demo", component.RuntimeStatus{State: component.RuntimeSuspended}))
-	credential, err := adminauth.InitToken(ctx, store.Admin, dir)
+	credential, err := auth.InitToken(ctx, store.Admin, dir)
 	check(err)
-	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	mux := http.NewServeMux()
-	auth.Routes(mux)
+	authentication.Routes(mux)
 	loginSession := func() *http.Cookie {
 		login := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(fmt.Sprintf(`{"token":%q}`, credential)))
 		login.Header.Set("Content-Type", "application/json")
@@ -115,8 +114,8 @@ pages: {dir: ui, items: [{id: home, title: Home, icon: icons/a.svg}]}
 	reader := &records.Reader{Records: store.Component, PackageDir: root}
 	locks := &concurrent.KeyedLock[string]{}
 	inventory := &components.Inventory{State: func(string) string { return "" }, Catalog: reader, Locks: locks}
-	endpoints := &packageapi.Handler{Store: store, PackageDir: root, Inventory: inventory, Catalog: reader, Locks: locks}
-	handler := (&api.Routes{Packages: endpoints}).Handler(auth)
+	endpoints := &packageapi.HTTPHandler{Store: store, PackageDir: root, Inventory: inventory, Catalog: reader, Locks: locks}
+	handler := (&api.Routes{Packages: endpoints}).Handler(authentication)
 	get := func(target string, session bool, dest string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, target, nil)
@@ -134,7 +133,7 @@ pages: {dir: ui, items: [{id: home, title: Home, icon: icons/a.svg}]}
 	}
 
 	// 2. 直接打开与沙箱加载共用发布地址。目录、越界和链接均拒绝。
-	var list []adminapi.Package
+	var list []components.Package
 	check(json.Unmarshal(get("/api/v1/packages", true, "", 200).Body.Bytes(), &list))
 	if len(list) != 1 || len(list[0].Pages) != 1 {
 		t.Fatalf("packages: %+v", list)

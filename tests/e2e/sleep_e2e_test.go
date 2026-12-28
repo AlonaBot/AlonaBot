@@ -20,7 +20,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 type sleepPlugin struct {
@@ -108,7 +107,13 @@ func TestSleepPolicyManagement(t *testing.T) {
 		}
 	}
 	suspendedAt := runtime.LastSuspend.At
-	var policy adminapi.SleepPolicy
+	var policy struct {
+		Policy          *string `json:"policy"`
+		EffectivePolicy string  `json:"effective_policy"`
+		SleepCapable    bool    `json:"sleep_capable"`
+		Eligible        bool    `json:"eligible"`
+		Reason          string  `json:"reason"`
+	}
 	if raw := api("GET", path+"/sleep-policy", ""); json.Unmarshal(raw, &policy) != nil || policy.Policy != nil || !policy.SleepCapable || !policy.Eligible || policy.EffectivePolicy != "300ms" || policy.Reason != "" {
 		t.Fatalf("sleep policy: %s", raw)
 	}

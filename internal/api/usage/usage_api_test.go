@@ -11,7 +11,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	"github.com/AlonaBot/AlonaBot/internal/api/usage"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
@@ -27,14 +27,14 @@ func TestUsageMonthlyBuckets(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	token, err := adminauth.InitToken(t.Context(), store.Admin, dir)
+	token, err := auth.InitToken(t.Context(), store.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	endpoints := http.NewServeMux()
 	endpoints.HandleFunc("GET /api/v1/usage", (&usage.Handler{Store: store}).Summary)
-	handler := auth.Require(endpoints)
+	handler := authentication.Require(endpoints)
 
 	zone, err := time.LoadLocation("America/New_York")
 	if err != nil {

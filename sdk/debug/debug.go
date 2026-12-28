@@ -22,7 +22,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 // Operation describes an operation and its schemas on a running instance.
@@ -52,7 +52,7 @@ type Client struct {
 //
 // The result contains the Admin API's JSON instance list.
 func (c *Client) Instances(ctx context.Context) (json.RawMessage, error) {
-	return c.request(ctx, http.MethodGet, adminapi.Prefix+"/instances", nil)
+	return c.request(ctx, http.MethodGet, httpapi.Prefix+"/instances", nil)
 }
 
 // Operations lists operations on a running instance.
@@ -61,7 +61,7 @@ func (c *Client) Instances(ctx context.Context) (json.RawMessage, error) {
 //
 // An empty name returns all operations. A name matches every advertised version.
 func (c *Client) Operations(ctx context.Context, instance, name string) ([]Operation, error) {
-	raw, err := c.request(ctx, http.MethodGet, adminapi.Prefix+"/debug/adapters/"+url.PathEscape(instance)+"/operations", nil)
+	raw, err := c.request(ctx, http.MethodGet, httpapi.Prefix+"/debug/adapters/"+url.PathEscape(instance)+"/operations", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (c *Client) Operations(ctx context.Context, instance, name string) ([]Opera
 // their ProtoJSON parameters and payloads. Partial success returns both a
 // [Result] and an [Error].
 func (c *Client) Invoke(ctx context.Context, call Call) (Result, error) {
-	raw, err := c.request(ctx, http.MethodPost, adminapi.Prefix+"/debug/adapters/call", call)
+	raw, err := c.request(ctx, http.MethodPost, httpapi.Prefix+"/debug/adapters/call", call)
 	if err != nil {
 		return Result{}, err
 	}

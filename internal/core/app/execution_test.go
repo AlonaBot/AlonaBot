@@ -70,7 +70,7 @@ func TestComponentExecutionAndUsageOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	routes := router.New(router.Options{})
-	a := &assembly{store: store, router: routes, settings: file}
+	a := &executionRPC{store: store, current: routes.Caller, capture: file.ExecutionCapture}
 
 	// 安装一个第三方普通插件与一个第三方 Agent（均非官方组件 ID）。
 	callers := make(map[string]router.Caller, 2)

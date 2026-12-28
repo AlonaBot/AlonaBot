@@ -1,12 +1,59 @@
 package app
 
 import (
+	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
+	"runtime/debug"
 	"strings"
 )
+
+// applyStartupEnvironment 更新进程代理变量，捕获组件继承值并应用 Core 内存调优。
+func (s *startup) applyStartupEnvironment() error {
+	// 1. 先写入代理覆盖，再读取组件将继承的值。
+	if s.configuration.Proxy != "" && !s.options.Embedded {
+		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY"} {
+			if err := os.Setenv(name, s.configuration.Proxy); err != nil {
+				return fmt.Errorf("set %s: %w", name, err)
+			}
+		}
+	}
+	s.environment = make(map[string]string)
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"} {
+		value, exists := os.LookupEnv(name)
+		if s.options.Embedded && value == "" {
+			if lower := os.Getenv(strings.ToLower(name)); lower != "" {
+				value, exists = lower, true
+			}
+		}
+		if exists {
+			s.environment[name] = value
+		}
+	}
+	if s.options.Embedded && s.configuration.Proxy != "" {
+		s.environment["HTTP_PROXY"], s.environment["HTTPS_PROXY"] = s.configuration.Proxy, s.configuration.Proxy
+		s.core.httpClient = outboundClient(s.configuration.Proxy, s.environment["NO_PROXY"])
+	}
+
+	// 2. 记录调优覆盖来源并应用 Core 内存软限额。
+	if len(s.overrides) > 0 {
+		attrs := make([]any, 0, len(s.overrides))
+		descriptions := make([]string, 0, len(s.overrides))
+		for _, override := range s.overrides {
+			attrs = append(attrs, slog.Group(override.Name, "value", override.Value, "origin", override.Origin))
+			descriptions = append(descriptions, fmt.Sprintf("%s is %s (from %s)", override.Name, override.Value, override.Origin))
+		}
+		slog.Warn("Tuning parameters overridden: "+strings.Join(descriptions, "; "), attrs...)
+	}
+	if !s.options.Embedded && s.values.CoreMemorySoftLimit > 0 {
+		debug.SetMemoryLimit(s.values.CoreMemorySoftLimit)
+	}
+	return nil
+}
 
 // outboundClient 给嵌入 Core 单独配置出站 transport，保留宿主的 NO_PROXY。
 func outboundClient(raw, noProxy string) *http.Client {

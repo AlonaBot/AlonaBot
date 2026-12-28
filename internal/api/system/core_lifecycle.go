@@ -15,7 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/selfupdate"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 const (
@@ -55,11 +55,11 @@ type CoreLifecycle interface {
 
 // RegisterLifecycle 注册 Core 重启、停机和升级的管理入口与状态查询。
 func (s *Handler) RegisterLifecycle(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/lifecycle", s.handleCoreLifecycle)
-	mux.HandleFunc("POST "+adminapi.Prefix+"/core/lifecycle/restart", s.handleCoreRestart)
-	mux.HandleFunc("POST "+adminapi.Prefix+"/core/lifecycle/shutdown", s.handleCoreShutdown)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/update/status", s.handleCoreUpdateStatus)
-	mux.HandleFunc("POST "+adminapi.Prefix+"/core/update/apply", s.handleCoreUpdateApply)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/lifecycle", s.handleCoreLifecycle)
+	mux.HandleFunc("POST "+httpapi.Prefix+"/core/lifecycle/restart", s.handleCoreRestart)
+	mux.HandleFunc("POST "+httpapi.Prefix+"/core/lifecycle/shutdown", s.handleCoreShutdown)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/update/status", s.handleCoreUpdateStatus)
+	mux.HandleFunc("POST "+httpapi.Prefix+"/core/update/apply", s.handleCoreUpdateApply)
 }
 
 // handleCoreLifecycle 返回 Core 当前环境与可用的生命周期操作。

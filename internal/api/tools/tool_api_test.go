@@ -1,6 +1,7 @@
 package tools_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/api/access"
 	"github.com/AlonaBot/AlonaBot/internal/api/profiles"
 	"github.com/AlonaBot/AlonaBot/internal/api/tools"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	records "github.com/AlonaBot/AlonaBot/internal/core/component/catalog"
 	"github.com/AlonaBot/AlonaBot/internal/core/component/slots"
@@ -53,14 +54,14 @@ func TestToolPolicyIdentities(t *testing.T) {
 	if err := store.Component.AddInstall(t.Context(), component.Install{PluginID: "demo", Role: component.RolePlugin, BuildDigest: []byte{}}); err != nil {
 		t.Fatal(err)
 	}
-	token, err := adminauth.InitToken(t.Context(), store.Admin, dir)
+	token, err := auth.InitToken(t.Context(), store.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	routes := router.New(router.Options{})
 	catalog := tool.New(store, routes, coreprofile.Reader{Store: store}, nil)
-	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
-	handler := toolHandler(store, routes, catalog, auth)
+	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	handler := toolHandler(store, routes, catalog, authentication)
 	request := func(method, path, body string) []byte {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -194,7 +195,7 @@ func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 	}
 
 	// 1. 由冻结的 Adapter 声明生成目录，会改动内容的动作默认禁用。
-	token, err := adminauth.InitToken(ctx, store.Admin, dir)
+	token, err := auth.InitToken(ctx, store.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,8 +207,8 @@ func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 			{Name: "loop.mute", Version: 2, Effect: pb.ToolEffect_TOOL_EFFECT_UNSPECIFIED},
 		}}
 	})
-	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
-	handler := toolHandler(store, routes, catalog, auth)
+	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	handler := toolHandler(store, routes, catalog, authentication)
 	request := func(method, path string, body any, status int) string {
 		t.Helper()
 		raw, err := json.Marshal(body)
@@ -270,7 +271,7 @@ func TestToolPolicyUserPermissions(t *testing.T) {
 	if err := store.Component.AddInstall(ctx, component.Install{PluginID: "demo", Role: component.RolePlugin, BuildDigest: []byte{}}); err != nil {
 		t.Fatal(err)
 	}
-	token, err := adminauth.InitToken(ctx, store.Admin, dir)
+	token, err := auth.InitToken(ctx, store.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,8 +296,8 @@ func TestToolPolicyUserPermissions(t *testing.T) {
 		},
 	}}), router.Caller{PluginID: "demo"})
 	catalog := tool.New(store, routes, coreprofile.Reader{Store: store}, nil)
-	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
-	handler := toolHandler(store, routes, catalog, auth)
+	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	handler := toolHandler(store, routes, catalog, authentication)
 	call := func(method, path, body string, status int) []byte {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -382,7 +383,7 @@ func TestBatchCommandPolicies(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	token, err := adminauth.InitToken(ctx, store.Admin, dir)
+	token, err := auth.InitToken(ctx, store.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,10 +391,13 @@ func TestBatchCommandPolicies(t *testing.T) {
 	policies := corepolicy.New(store)
 	changes := 0
 	policies.SetCommandsChanged(func() { changes++ })
-	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	endpoints := http.NewServeMux()
-	(&access.Handler{Store: store, Policy: policies, Router: routes, Catalog: &records.Reader{Records: store.Component}, Locks: &concurrent.KeyedLock[string]{}, CatalogLock: new(sync.Mutex)}).RegisterPolicies(endpoints)
-	handler := auth.Require(endpoints)
+	reader := &records.Reader{Records: store.Component}
+	locks := &concurrent.KeyedLock[string]{}
+	batch := &corepolicy.CommandBatch{Catalog: reader, Locks: locks, CatalogLock: new(sync.Mutex), Policy: policies}
+	(&access.Handler{Store: store, Policy: policies, Router: routes, Catalog: reader, Locks: locks, Commands: batch}).RegisterPolicies(endpoints)
+	handler := authentication.Require(endpoints)
 	call := func(method, path, body string, status int) []byte {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -413,6 +417,12 @@ func TestBatchCommandPolicies(t *testing.T) {
 		t.Fatalf("expected single commandsChanged notification, got %d", changes)
 	}
 
+	// 锁按 ID 排序去重，错误仍按原顺序报告。缺失组件先于同项中的无效作用域。
+	failed := call(http.MethodPut, batchPath, `{"items":[{"plugin_id":"beta","scope":{"kind":"plugin"}},{"plugin_id":"absent","scope":{"kind":"invalid"}},{"plugin_id":"beta","scope":{"kind":"plugin"}}]}`, http.StatusBadRequest)
+	if !bytes.Contains(failed, []byte("items[1]")) || bytes.Contains(failed, []byte("unknown command scope")) || changes != 1 {
+		t.Fatalf("unexpected batch error or notification: %s, changes=%d", failed, changes)
+	}
+
 	// 任一项不合法时整批拒绝，已有覆盖保持不变。
 	call(http.MethodPut, batchPath, `{"items":[{"plugin_id":"alpha","scope":{"kind":"route","route_id":"cmd.ping"},"permissions":[],"enabled":true},{"plugin_id":"beta","scope":{"kind":"route","route_id":"cmd.help"},"permissions":["Invalid!"],"enabled":true}]}`, http.StatusBadRequest)
 	overrides, err := policies.CommandOverrides(ctx, "alpha")
@@ -425,7 +435,7 @@ func TestBatchCommandPolicies(t *testing.T) {
 	}
 }
 
-func toolHandler(store *state.Store, routes *router.Router, catalog *tool.Catalog, auth *adminauth.Auth) http.Handler {
+func toolHandler(store *state.Store, routes *router.Router, catalog *tool.Catalog, authentication *auth.Auth) http.Handler {
 	mux := http.NewServeMux()
 	locks := &concurrent.KeyedLock[string]{}
 	var catalogLock sync.Mutex
@@ -433,6 +443,6 @@ func toolHandler(store *state.Store, routes *router.Router, catalog *tool.Catalo
 	(&tools.Handler{Tools: catalog, Policies: editor}).Register(mux)
 	registry := slots.NewRegistry(store, "", nil)
 	config := &apply.Editor{Store: store, Catalog: editor.Catalog, Projection: registry, CodeConfig: registry.CodeConfig}
-	(&profiles.Handler{Store: store, Router: routes, Locks: locks, CatalogLock: &catalogLock, InstanceLock: new(sync.Mutex), ToolPolicies: editor, Projection: registry, ProfilesEditor: &edit.Editor{Projection: registry, Config: config, Store: store, Tools: catalog, Router: routes, Locks: locks}}).Register(mux)
-	return auth.Require(mux)
+	(&profiles.HTTPHandler{CommandsChanged: routes.CommandsChanged, Locks: locks, CatalogLock: &catalogLock, InstanceLock: new(sync.Mutex), ToolPolicies: editor, Projection: registry, ProfilesEditor: &edit.Editor{Projection: registry, Config: config, Store: store, Tools: catalog, Router: routes, Locks: locks}}).Register(mux)
+	return authentication.Require(mux)
 }

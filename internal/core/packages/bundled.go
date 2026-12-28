@@ -8,12 +8,11 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/release"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 // BundledPackage 定位发行物中指定组件的唯一平台归档。
-func BundledPackage(dir, id string) (adminapi.InstallRequest, error) {
-	req := adminapi.InstallRequest{ID: id}
+func BundledPackage(dir, id string) (InstallRequest, error) {
+	req := InstallRequest{ID: id}
 	if _, err := validate.PluginID(id); err != nil {
 		return req, err
 	}

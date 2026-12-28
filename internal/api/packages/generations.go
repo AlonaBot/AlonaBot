@@ -20,7 +20,7 @@ type generationSummary struct {
 }
 
 // Generations 返回组件的有效与保留代次，以及各代次可用的数据库状态。
-func (s *Handler) Generations(w http.ResponseWriter, r *http.Request) {
+func (s *HTTPHandler) Generations(w http.ResponseWriter, r *http.Request) {
 	// 1. 在组件锁内读取保留代次、Active 和已提交的程序版本，为响应建立索引。
 	id := r.PathValue("id")
 	unlock := s.Locks.Lock(id)

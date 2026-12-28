@@ -9,12 +9,12 @@ import (
 	adapterconfig "github.com/AlonaBot/AlonaBot/internal/core/component/instances"
 	"github.com/AlonaBot/AlonaBot/internal/core/config/apply"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 // Register 注册 Adapter Schema 查询与实例配置管理入口。
 func (s *Handler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/adapters/{adapter_id}/instance-schema", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/adapters/{adapter_id}/instance-schema", func(w http.ResponseWriter, r *http.Request) {
 		adapterID := r.PathValue("adapter_id")
 		owner, err := s.InstanceEditor.AdapterPackage(r.Context(), adapterID, s.Settings.Settings().Adapters[adapterID].Package)
 		if err != nil {
@@ -29,7 +29,7 @@ func (s *Handler) Register(mux *http.ServeMux) {
 		response.Respond(w, json.RawMessage(schema.Canonical()), nil)
 	})
 
-	mux.HandleFunc("GET "+adminapi.Prefix+"/instances/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/instances/{id}", func(w http.ResponseWriter, r *http.Request) {
 		s.InstanceLock.Lock()
 		defer s.InstanceLock.Unlock()
 		instanceID := r.PathValue("id")
@@ -70,7 +70,7 @@ func (s *Handler) Register(mux *http.ServeMux) {
 		}{value, group.Corrections[instanceID], group.Unknown[instanceID]}, nil)
 	})
 
-	mux.HandleFunc("POST "+adminapi.Prefix+"/instances/{id}/prune", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+httpapi.Prefix+"/instances/{id}/prune", func(w http.ResponseWriter, r *http.Request) {
 		s.InstanceLock.Lock()
 		defer s.InstanceLock.Unlock()
 		instanceID := r.PathValue("id")
@@ -95,7 +95,7 @@ func (s *Handler) Register(mux *http.ServeMux) {
 		response.Respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("PUT "+adminapi.Prefix+"/instances/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+httpapi.Prefix+"/instances/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Config json.RawMessage `json:"config"`
 		}

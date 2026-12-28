@@ -11,13 +11,13 @@
 
 | 允许的边 | 理由 |
 | --- | --- |
-| `internal/core/{router,broker,policy,tool,httpproxy} -> internal/core/permission -> contracts/pb`；`internal/core/adminauth -> internal/shared/wire` | 共用条件求值与 HTTP 身份头约定 |
+| `internal/core/{router,broker,policy,tool,httpproxy} -> internal/core/permission -> contracts/pb`；`internal/core/auth -> internal/shared/wire` | 共用条件求值与 HTTP 身份头约定 |
 | `sdk -> sdk/permission/caller`；`sdk`、`sdk/web`、`sdk/internal/registry -> sdk/permission/request`；`sdk`、`sdk/web`、`sdk/internal/registry -> sdk/internal/expr -> contracts/pb` | SDK 组装声明并在组件内执行请求回调 |
-| `internal/core/app -> internal/api/...` | 装配管理 HTTP 与固定 RPC，其他 Core 包通过消费方定义的接口或函数交互 |
-| `internal/api -> internal/api/<业务包>`、`internal/api/... -> internal/api/internal/{request,response}` | 根入口负责注册，业务入口共用解码和错误映射，各业务入口之间无直接依赖 |
-| `internal/api/... -> internal/core/...`（除 `app`）、`-> internal/shared/{adminapi,concurrent,componentresources,configenv,tune,wire}`、`-> contracts/...` | 调用组件、配置、任务等业务操作并转换管理载荷。追踪依赖受下表和 depguard 限制 |
-| `internal/core/{component,config/apply,message,profile/edit,router,tasks,tool/policies} -> internal/shared/concurrent` | 锁与状态由所属业务对象持有，按键互斥的调用方共享同一实例 |
-| `internal/core/httpproxy`、`internal/api`、`internal/api/{configuration,packages,profiles}`、`internal/core/profile/edit -> internal/core/adminauth` | 签发并核对管理页会话授权 |
+| `internal/core/app -> internal/api/...` | 分别装配 HTTP 路由与插件固定 RPC，其他 Core 包通过消费方定义的接口或函数交互 |
+| `internal/api -> internal/api/<业务包>`、`internal/api/... -> internal/api/internal/{request,response}` | 根入口注册 HTTP 路由，业务包独立注册插件 RPC，共用请求类型绑定与错误映射，各业务入口之间无直接依赖 |
+| `internal/api/... -> internal/core/...`（除 `app`）、`-> internal/shared/{componentresources,concurrent,configenv,httpapi,tune,wire}`、`-> contracts/...` | 调用组件、配置、任务等业务操作并转换管理载荷。追踪依赖受下表和 depguard 限制 |
+| `internal/core/{component,config/apply,message,policy,profile/edit,router,tasks,tool/policies} -> internal/shared/concurrent` | 锁与状态由所属业务对象持有，按键互斥的调用方共享同一实例 |
+| `internal/core/{app,httpproxy,profile/edit}`、`internal/api`、`internal/api/{configuration,packages}`、`internal/cli/admin/... -> internal/core/auth` | 共用管理员凭据与会话，页面代理和 Profile 编辑器共享请求期授权表 |
 | `internal/core/scheduler`、`internal/core/continuation`、`internal/core/app`、`plugintest -> internal/shared/clock` | 同一时钟拥有调度与等待的 Now 和定时器；生产装配真实时钟，测试装配手动时钟 |
 | `internal/core/state/component`、`internal/core/logging`、`internal/core/telemetry`、`internal/core/diagnostics`、`internal/core/build/pluginkit`、`scripts/release-check -> contracts/manifest` | 角色类型及常量共用单一定义，日志标签按角色拼写推导 |
 | `internal/core/state/chat`、`internal/core/router`、`sdk/command/menu`、`sdk/internal/convert -> contracts/command`；`internal/core/router`、`contracts/validate`、`sdk/message -> contracts/message` | 命令菜单模式、位置类别、命令执行结果与原生消息资源在契约层定义，数据库和协议边界保留字符串值 |
@@ -27,13 +27,13 @@
 | `sdk/... -> contracts`、`sdk/... -> internal/shared/wire`、`sdk/... -> internal/shared/oslock` | SDK 复用协议实现和独占文件锁，分别锁定组件的 `runtime.lock` 和独立 Bot 的游标。 |
 | `internal/core/... -> contracts`、`internal/core/... -> internal/shared/wire`、`internal/core/... -> internal/shared/oslock` | Core 侧协议、core.lock 与停机复制时临时持有 runtime.lock |
 | `internal/core/app`、`internal/core/{profile/edit,router,component/slots,tool,tool/policies} -> internal/core/profile`；`internal/core/profile -> internal/core/state`、`-> internal/core/settings`、`-> contracts/configschema`、`-> internal/shared/wire` | app 将 `profile.Reader` 传给 router、component/slots 和 tool。管理 API 与固定服务建立配置文件快照，Router 复用准入和过滤的操作视图，运行槽读取覆盖并通知在线 Session，工具目录、调用与操作确认读取同次策略操作的覆盖及插件开关。Profile 通过回调读取 Schema，依赖状态库、Core 设置与协议契约 |
-| `internal/core/{message,scheduler,adapter/remote,component/slots,config/apply,profile/edit} -> internal/core/router` | 消息发送与编辑只消费目标准入和回复观察，调度与配置更新核对原 Session，Adapter 按实例启停菜单同步 |
-| `internal/core/idle -> internal/core/settings`、`-> internal/core/supervisor`、`-> internal/core/state/component`、`-> contracts/manifest`、`-> contracts/pb/alonabotv1`、`-> internal/shared/tune`；`internal/core/app`、`internal/core/component/slots -> internal/core/idle` | 装配和管理策略读取、活动与运行状态快照、调优值 |
+| `internal/core/{message,scheduler,component/slots,config/apply,profile/edit} -> internal/core/router` | 消息发送与编辑只消费目标准入和回复观察，调度与配置更新核对原 Session |
+| `internal/core/idle -> internal/core/settings`、`-> internal/core/supervisor`、`-> internal/core/state/component`、`-> contracts/manifest`、`-> contracts/pb/alonabotv1`、`-> internal/shared/tune`；`internal/api/packages`、`internal/core/component/slots -> internal/core/idle` | 装配和管理策略读取、活动与运行状态快照、调优值 |
 | `internal/core/buttons -> internal/core/router` | 复用可信 Caller；message 与 router 通过函数注入接入 buttons |
 | `internal/core/{broker,policy,tool} -> internal/core/router` | Service、命令策略、工具与 Router 派发共用权限匹配，访问顺序和拒绝结果由各调用方保留 |
 | `internal/core/state -> internal/core/state/{database,migration}`；`internal/core/state/migration -> internal/core/state/database` | 状态库入口按顺序取得目录锁、打开连接、执行迁移并核对文件权限。迁移复用数据库事务，持有独立的历史表模型 |
 | `internal/core/state -> internal/core/state/{admin,button,chat,component,conversation,policy,profile,schedule}`；各业务子包 `-> internal/core/state/database` | 在状态库内部，各业务子包只依赖 database，彼此不导入。database 与 migration 均不导入业务子包 |
-| `internal/core/adminauth -> internal/core/state/admin`；`internal/core/buttons -> internal/core/state/button`；`internal/core/conversation -> internal/core/state/conversation`；`internal/core/{adapter/remote,options} -> internal/core/state/chat` | 装配时传入对应的业务 Store，选项来源复用聊天查询的类型和读取函数 |
+| `internal/core/auth -> internal/core/state/admin`；`internal/core/buttons -> internal/core/state/button`；`internal/core/conversation -> internal/core/state/conversation`；`internal/core/{adapter/remote,options} -> internal/core/state/chat` | 装配时传入对应的业务 Store，选项来源复用聊天查询的类型和读取函数 |
 | `internal/core/{profile,router} -> internal/core/state/chat`、`internal/core/profile -> internal/core/state/profile`、`internal/core/{policy,tool,tool/policies} -> internal/core/state/policy`、`internal/core/scheduler -> internal/core/state/schedule`、`internal/core/policy -> internal/core/profile` | 跨域读取经状态库对应子包进行 |
 | Core、CLI、端到端测试与场景模板 `-> internal/core/state/component` | 仅使用组件表的模块直接接收 `*component.Store`，装配传入 `store.Component`。跨子包调用方接收根 Store |
 | `internal/core/state/component` 的外部集成测试 `-> internal/core/state` | 测试通过正式入口打开真实状态库，再访问组件 Store |
@@ -41,8 +41,13 @@
 | `tests/e2e -> internal/core/state/policy` | 卸载测试写入并回读命令策略，验证仅清理数据时保留策略，完全清理时将其纳入清理预览 |
 | `internal/core/state/database`、`internal/core/settings`、`internal/core/journal -> internal/core/logging` | 共用 Core 的 CRITICAL 级别记录状态库、设置与提交后故障；SDK 独立定义 `sdk.LevelCritical`，两侧共用协议的 `LogLevel` |
 | `internal/core/gc`、`internal/core/{component,component/catalog}`、`internal/core/supervisor -> internal/core/candidate`；`internal/core/candidate`、`internal/core/gc -> internal/core/config` | 数据库路径由候选资源包定义，配置快照文件名由配置包定义 |
-| `internal/core/journal`、`internal/core/gc`、`internal/core/{component,component/catalog,component/launch,component/slots,build,config/apply,selfupdate} -> internal/core/packages` | 共用不可变程序包目录的命名规则；安装包预检与已登记组件的启动和回退共用协议检查 |
-| `internal/core/app`、`internal/cli`、`internal/core/packages`、`internal/core/{component,build,github,lifecycle,selfupdate}`、`internal/core/router`、`internal/core/build/pluginkit`、`sdk/debug -> internal/shared/adminapi`；`internal/shared/adminapi -> contracts/{debugapi,manifest}` | Core、CLI 与调试客户端共用管理路径前缀，WebUI 工程模板沿用 Core 的 Admin API 主版本，调试事件的 HTTP 编解码在公开回复上附加平台与账号元数据 |
+| `internal/core/journal`、`internal/core/gc`、`internal/core/{component,component/catalog,component/launch,component/slots,build,build/pluginkit,config/apply,selfupdate,app} -> internal/core/packages` | 共用不可变程序包目录的命名规则；安装包预检与已登记组件的启动和回退共用协议检查 |
+| `internal/core/app`、`internal/cli/...`、`sdk/debug -> internal/shared/httpapi` | 共享 HTTP 路径和实例创建请求。路径版本与 `core/packages.AdminAPIMajor` 分别演进 |
+| `internal/core/router`、`sdk/debug -> internal/shared/debugevent -> contracts/debugapi` | 调试回复保留平台与账号身份，供 SDK 还原消息链 |
+| `internal/cli/... -> internal/core/{component,packages,lifecycle}`、`internal/core/selfupdate -> internal/core/lifecycle` | CLI 复用安装输入、卸载范围和更新进度，自更新器向生命周期门禁发布状态 |
+| `internal/core/policy -> internal/core/component/catalog` | 批量提交命令策略前，在目录锁和逐组件锁内核对安装记录 |
+| `internal/core/{router,adapter/remote,app,component/slots} -> internal/core/component/session` | 连接身份由 Session 持有，宿主注册与分流共用 Adapter 私有服务清单 |
+| `internal/core/router -> internal/core/adapter`、`internal/core/app -> internal/core/adapter/remote` | Router 按账号查询接口取用实例，宿主将事件接纳与菜单同步分别注入远程进程。Adapter 各实现不依赖 Router |
 | `internal/core/packages`、`internal/core/build/pluginkit -> internal/shared/releasenotes`；`internal/shared/releasenotes -> contracts/manifest` | 打包和安装预检共用变更日志文件校验，包结构和 SemVer 排序归 manifest |
 | `internal/core/{router,adapter/remote} -> internal/core/message/summary` | 远程实例记录账号身份和连接状态。Router 从本 Core 的设置快照读取文字显示开关并生成单行摘要。摘要只依赖协议与标准库 |
 | `internal/core/{router,adapter/remote} -> internal/core/logging` | 远程实例记录账号身份和连接状态。Core 入站及出站摘要使用 Adapter 来源标签，保留默认 slog 出口 |

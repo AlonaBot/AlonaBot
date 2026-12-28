@@ -26,7 +26,7 @@ import (
 func (s *Archives) prepare(ctx context.Context, req Installation) (_ *packages.Staged, err error) {
 	var apiBase, downloadPrefix string
 	if req.built == nil {
-		apiBase, downloadPrefix, err = s.GitHub.Endpoints(req.InstallRequest)
+		apiBase, downloadPrefix, err = s.GitHub.Endpoints(req.GitHubAPIBase, req.GitHubDownloadPrefix)
 	}
 	defer func() {
 		if req.Source != "" && err != nil {

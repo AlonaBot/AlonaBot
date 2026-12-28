@@ -13,7 +13,7 @@ import (
 )
 
 // pluginResources 汇总未卸载组件的表单与全部语言，单个组件失败时保留其他组件的结果。
-func (s *Handler) pluginResources(w http.ResponseWriter, r *http.Request) {
+func (s *HTTPHandler) pluginResources(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	installs, err := s.Store.Component.Installs(ctx)
 	if err != nil {

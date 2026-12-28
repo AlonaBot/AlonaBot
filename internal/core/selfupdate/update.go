@@ -36,7 +36,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 const (
@@ -61,25 +60,25 @@ type Updater struct {
 }
 
 // Start 校验目标版本并登记更新，返回时后台任务已由宿主接管。
-func (s *Updater) Start(rawCurrentVersion, targetVersion, executablePath string) (adminapi.CoreUpdateStatus, error) {
+func (s *Updater) Start(rawCurrentVersion, targetVersion, executablePath string) (lifecycle.UpdateStatus, error) {
 	// 1. 允许省略目标版本，明确指定时要求高于当前版本。
 	currentVersion := strings.TrimPrefix(strings.TrimSpace(rawCurrentVersion), "v")
 	requestedVersion := strings.TrimPrefix(strings.TrimSpace(targetVersion), "v")
 	if requestedVersion != "" {
 		if !manifest.ValidVersion(requestedVersion) {
-			return adminapi.CoreUpdateStatus{}, problem.Invalid("target_version must be a valid SemVer version")
+			return lifecycle.UpdateStatus{}, problem.Invalid("target_version must be a valid SemVer version")
 		}
 		if manifest.ValidVersion(currentVersion) && components.CompareBundledVersions(requestedVersion, currentVersion) <= 0 {
-			return adminapi.CoreUpdateStatus{}, problem.Invalid(fmt.Sprintf("target_version %s must be newer than current version %s", requestedVersion, currentVersion))
+			return lifecycle.UpdateStatus{}, problem.Invalid(fmt.Sprintf("target_version %s must be newer than current version %s", requestedVersion, currentVersion))
 		}
 	}
 
 	// 2. 独占生命周期操作并发布升级初始状态。
 	if err := s.Gate.TryAcquireLifecycle("update"); err != nil {
-		return adminapi.CoreUpdateStatus{}, err
+		return lifecycle.UpdateStatus{}, err
 	}
-	initial := adminapi.CoreUpdateStatus{
-		State:          adminapi.CoreUpdateChecking,
+	initial := lifecycle.UpdateStatus{
+		State:          lifecycle.UpdateChecking,
 		CurrentVersion: currentVersion,
 		TargetVersion:  requestedVersion,
 		StartedAt:      time.Now().UTC().Format(time.RFC3339),
@@ -92,7 +91,7 @@ func (s *Updater) Start(rawCurrentVersion, targetVersion, executablePath string)
 }
 
 // runCoreUpdate 下载并校验 Core 发布包，准备替换后交给重启流程，失败时保留升级状态。
-func (s *Updater) runCoreUpdate(status adminapi.CoreUpdateStatus, executablePath string) {
+func (s *Updater) runCoreUpdate(status lifecycle.UpdateStatus, executablePath string) {
 	ctx, cancel := s.GitHub.CoreBackgroundContext()
 	defer cancel()
 
@@ -109,14 +108,14 @@ func (s *Updater) runCoreUpdate(status adminapi.CoreUpdateStatus, executablePath
 		} else {
 			err = github.DownloadError{Cause: err}
 		}
-		status.State = adminapi.CoreUpdateFailed
+		status.State = lifecycle.UpdateFailed
 		status.Error = err.Error()
 		s.Gate.SetUpdateStatus(status)
 		slog.Error(fmt.Sprintf("Core self-update failed: %v", err), "target_version", status.TargetVersion, "error", err)
 	}
 
 	// 1. 拉取发行元数据并核对平台归档资产及 SHA256 信任根。
-	apiBase, downloadPrefix, err := s.GitHub.Endpoints(adminapi.InstallRequest{})
+	apiBase, downloadPrefix, err := s.GitHub.Endpoints(nil, nil)
 	if err != nil {
 		fail(err, "")
 		return
@@ -155,7 +154,7 @@ func (s *Updater) runCoreUpdate(status adminapi.CoreUpdateStatus, executablePath
 		return
 	}
 	status.TotalBytes = asset.Size
-	status.State = adminapi.CoreUpdateDownloading
+	status.State = lifecycle.UpdateDownloading
 	s.Gate.SetUpdateStatus(status)
 
 	// 2. 流式下载归档至可执行文件同目录临时文件，并校验大小与 SHA256 摘要。
@@ -174,7 +173,7 @@ func (s *Updater) runCoreUpdate(status adminapi.CoreUpdateStatus, executablePath
 	if status.TotalBytes == 0 {
 		status.TotalBytes = downloadedBytes
 	}
-	status.State = adminapi.CoreUpdateVerifying
+	status.State = lifecycle.UpdateVerifying
 	s.Gate.SetUpdateStatus(status)
 
 	// 3. 安全解压二进制并在空临时工作目录运行 --version 预检。
@@ -202,7 +201,7 @@ func (s *Updater) runCoreUpdate(status adminapi.CoreUpdateStatus, executablePath
 		fail(err, "")
 		return
 	}
-	status.State = adminapi.CoreUpdateApplying
+	status.State = lifecycle.UpdateApplying
 	s.Gate.SetUpdateStatus(status)
 	if err := replaceCoreExecutable(executablePath, stagedBinary); err != nil {
 		fail(err, "")
@@ -211,7 +210,7 @@ func (s *Updater) runCoreUpdate(status adminapi.CoreUpdateStatus, executablePath
 	stagedRemoved = true
 
 	// 5. 通过独立生命周期通道通知主循环优雅停机并重启至新二进制。
-	status.State = adminapi.CoreUpdateRestarting
+	status.State = lifecycle.UpdateRestarting
 	s.Gate.SetUpdateStatus(status)
 	restarting = true
 	if err := s.Restart(); err != nil {

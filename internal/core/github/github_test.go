@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 type githubTransport func(*http.Request) (*http.Response, error)
@@ -41,7 +40,7 @@ func TestGitHubTokenRequestBoundary(t *testing.T) {
 		return res, nil
 	})}
 	service := New(configuration, client, "", nil, nil, new(sync.WaitGroup))
-	api, _, err := service.Endpoints(adminapi.InstallRequest{})
+	api, _, err := service.Endpoints(nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +53,7 @@ func TestGitHubTokenRequestBoundary(t *testing.T) {
 		t.Fatal("insecure API request accepted")
 	}
 	custom := "https://mirror.example"
-	mirror, _, err := service.Endpoints(adminapi.InstallRequest{GitHubAPIBase: &custom})
+	mirror, _, err := service.Endpoints(&custom, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +65,7 @@ func TestGitHubTokenRequestBoundary(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	configured, _, err := service.Endpoints(adminapi.InstallRequest{})
+	configured, _, err := service.Endpoints(nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

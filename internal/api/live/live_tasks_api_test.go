@@ -13,7 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/api/live"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	coreprofile "github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
@@ -76,7 +76,7 @@ func TestLiveTasksAnyRoleAgent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	token, err := adminauth.InitToken(t.Context(), store.Admin, dir)
+	token, err := auth.InitToken(t.Context(), store.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,10 +84,10 @@ func TestLiveTasksAnyRoleAgent(t *testing.T) {
 	routes.Attach(customAgentFixture{id: customAgentID}, router.NewCaller(customAgentID, "v1"))
 	catalog := tool.New(store, routes, coreprofile.Reader{Store: store}, nil)
 	catalog.RegisterInvoke(router.NewMux(), tool.InvokeOptions{Buttons: buttons.New(store.Button, time.Now, time.Minute, nil)})
-	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	endpoints := http.NewServeMux()
 	(&live.Handler{Store: store, Router: routes, Tools: catalog}).Register(endpoints)
-	handler := auth.Require(endpoints)
+	handler := authentication.Require(endpoints)
 
 	// 1. GET /api/v1/execution/tasks 发现并读取第三方 Agent 任务列表。
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/execution/tasks", nil)

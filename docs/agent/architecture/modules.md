@@ -19,8 +19,9 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/core/build/pluginkit/` | 只读资源检查、构建、组件归档打包；通过临时模块视图选择 SDK 并链接内部资源 | 开发运行编排（归 `internal/cli/development`）、安装与预检（归 `internal/core/packages`） |
 | `sdk/internal/registry/` | SDK 运行时登记与状态：按上下文选择组件或独立进程默认 Session，持有激活信息、父调用、日志绑定、翻译目录和 Profile 快照读取入口，执行协议调用与能力检查；准备配置并提供配置视图；共享注册状态、HTTP 路由、Adapter 分派、RPC 流关联和固定服务客户端 | 连接与回调的生命周期、Session 的发布与撤销时机（归根 SDK）；公开 API（归各分类包） |
 | `sdk/`（含 `sdk/message`、`sdk/sqlitedb`、`sdk/gormdb`、`sdk/ai`、`sdk/agent` 等子包） | 组件侧 API：根包只放插件对象、按回调分类的 Context/Send、注册 builder、生命周期 Hook 与运行入口，动态任务、类型化 RPC、Event Bus、按钮、媒体、会话历史、工具、平台动作、选项来源、命令目录、包管理与 HTTP 路由按类别放在 `sdk/task`、`sdk/rpc`、`sdk/pubsub`、`sdk/button`、`sdk/media`、`sdk/conversation`、`sdk/tool`、`sdk/action`、`sdk/options`、`sdk/command`、`sdk/packages`、`sdk/web`，Rule、工具可见性判断、权限、事件声明、独立消息操作、翻译、组件目录与 Profile 覆盖分别归 `sdk/rule`、`sdk/visible`、`sdk/permission`、`sdk/event`、`sdk/send`、`sdk/i18n`、`sdk/component`、`sdk/config`；根包负责 Session 生命周期和 runtime.lock；公开消息与事件 API 使用 `sdk/message` 的消息、事件、`SendResult` 与媒体类型，会话字符串、消息句柄与用户字符串是 string，由 `sdk/message` 的 `SID`/`ParseSID`、`Ref`/`ParseRef`、`UID`/`ParseUID` 拼接与拆分，错误使用 `sdk/errcode`；受管 SQLite 的 `database/sql` 与 GORM 两个按需入口；`sdk/ai` 的子包提供文本生成、向量、语音、重排与决策服务，`sdk/agent` 提供 Run/RunStream，`sdk/agent/turn` 管理主动对话，`sdk/command/menu` 管理平台菜单，`sdk/platform` 负责实例发现与调用，`sdk/adapter/format` 声明和编解码扩展格式 | Core 状态库、管理凭证、其他插件 |
-| `internal/api/` | `Routes` 装配管理 HTTP 路由，各业务入口负责认证后的解码、RPC 适配与响应 | 组件启停、配置提交和进程所有权 |
-| `internal/shared/adminapi/`、`internal/shared/concurrent/` | 管理端共用载荷与路径、受锁保护的状态和按键互斥 | 业务决策、进程与会话状态 |
+| `internal/api/` | `Routes` 组合 HTTP 路由。配置、包和 Profile 各自提供独立的 `HTTPHandler` 与 `RPCHandler`，按入口校验权限并转换请求和响应 | 组件启停、配置提交和进程所有权 |
+| `internal/shared/httpapi/`、`internal/shared/debugevent/` | HTTP 路径、实例创建请求与带平台身份的调试回复 | 安装、休眠与更新策略 |
+| `internal/shared/concurrent/` | 受锁保护的状态和按键互斥 | 业务决策、进程与会话状态 |
 | `internal/core/` | 状态库与 core.lock、进程、RPC 编排、路由、权限、媒体、调度与配置 | 平台协议细节、插件进程内逻辑 |
 | `internal/core/component/` | `Installer` 处理安装、更新与回滚，`Lifecycle` 负责启停和卸载，`Inventory` 查询清单，`Sleep` 协调休眠与唤醒 | HTTP 解析、进程树监督 |
 | `internal/core/config/apply/` | `Editor` 维护 Pending 与发布操作，按阶段和事件决定转移，按原 Session 或已提交修订恢复 | HTTP 响应、路由注册 |
@@ -32,7 +33,9 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/core/state/` | 打开与关闭状态库，装配业务 Store 并协调跨包事务，详见[状态归属](state-ownership.md) | 调用方的业务准入和运行时编排 |
 | `internal/core/component/slots/` | 组件运行槽、操作队列及退出裁决；编排候选、启停、唤醒及 Adapter 实例，向在线 Session 下发配置文件覆盖与日志级别，提供管理和遥测投影 | 进程树监督（归 `supervisor`）、Session 停止协议（归 `host`）、各业务分发表 |
 | `internal/core/profile/` | 配置文件快照、指派、覆盖校验和管理写入；读取派发准入、消息过滤、工具策略和平台设置，生成 Bootstrap 覆盖 | Session 通信（归 `component/slots`）、派发与唤醒 |
-| `internal/core/app/` | 装配 Core、管理 HTTP 和静态 WebUI，验证运行依赖并将开发描述交给 `component/launch`；维护 Core 的停机结果和进程级重启交接 | 开发构建、SDK 对象绑定、组件运行槽 |
+| `internal/core/auth/` | 管理员凭据、首次领取、登录会话与页面请求授权 | 业务路由和组件配置 |
+| `internal/core/adapter/` | 账号能力、实例登记与事件接纳契约。`remote` 绑定远程 Session，`memory` 提供内存实现 | 事件派发与菜单任务调度（归 `router`） |
+| `internal/core/app/` | 装配 Core、插件 RPC、HTTP 和静态 WebUI，验证运行依赖并向运行槽登记开发组件。负责启动失败清理、停机和进程重启交接 | 开发构建、SDK 对象绑定、组件运行槽 |
 | `internal/cli/development/` | 从工程目录或 SDK 对象准备开发描述及 WebUI 文件系统，复用 pluginkit 检查和构建，编排离线 Session 与热重载 | Core 装配、进程级重启及组件运行槽 |
 | `internal/core/build/generate/` | 构建期与测试期的扫描器：扫描入口包、检查资源与注册入口，返回结构化绑定，按入口生成经 overlay 链接的只读资源查找代码；CLI 构建与 plugintest 的现场扫描共用 | 运行时资源读取（归 SDK）、写作者目录 |
 | `internal/shared/componentresources/` | 按入口选择 CLI 注入资源，或把代码中的 Metadata 与缺省身份装配为启动资源；从文件系统读取工程清单与资源，私有字段保留启动时报告的读取错误；每个 Session 显式绑定 | 工程扫描（归 `internal/core/build/generate`）、Assets 释放（归组件运行槽）、公开 Metadata 类型（归 `sdk/component`） |

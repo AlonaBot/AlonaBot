@@ -15,7 +15,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/trust"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 const (
@@ -33,7 +32,7 @@ func bundledDirectory() (string, error) {
 }
 
 // officialBundledPackage 读取内置包安装请求，确认仅对已知官方组件生效。
-func officialBundledPackage(dir, id string) (adminapi.InstallRequest, error) {
+func officialBundledPackage(dir, id string) (packages.InstallRequest, error) {
 	req, err := packages.BundledPackage(dir, id)
 	if err != nil {
 		return req, err
@@ -46,7 +45,7 @@ func officialBundledPackage(dir, id string) (adminapi.InstallRequest, error) {
 }
 
 // preinstall 在启动循环之前登记安装和默认启用意图，由运行时恢复流程准备与提交进程。
-func (c *Core) preinstall(ctx context.Context, management *componentops.Installer, dir string) error {
+func (c *Core) preinstall(ctx context.Context, installer *componentops.Installer, dir string) error {
 	// 1. 读取持久化完成标记，已完成时跳过整次预装。
 	done, err := c.store.Component.Preinstalled(ctx)
 	if err != nil {
@@ -85,7 +84,7 @@ func (c *Core) preinstall(ctx context.Context, management *componentops.Installe
 			slog.Error(fmt.Sprintf("Failed to preinstall bundled component %s: %v", id, err), "plugin_id", id, "error", err)
 			continue
 		}
-		if _, err := management.Install(ctx, componentops.Installation{InstallRequest: req}); err != nil {
+		if _, err := installer.Install(ctx, componentops.Installation{InstallRequest: req}); err != nil {
 			slog.Error(fmt.Sprintf("Failed to preinstall bundled component %s: %v", id, err), "plugin_id", id, "error", err)
 			continue
 		}
@@ -103,7 +102,7 @@ func (c *Core) preinstall(ctx context.Context, management *componentops.Installe
 }
 
 // configuredAdapters 在运行循环开始前登记启用意图，配置或补装错误只影响所属组件。
-func (c *Core) configuredAdapters(ctx context.Context, management *componentops.Installer, bundles string) (map[string]bool, error) {
+func (c *Core) configuredAdapters(ctx context.Context, installer *componentops.Installer, bundles string) (map[string]bool, error) {
 	// 1. 固定安装清单和待处理的 Adapter 顺序，供缺省绑定查找。
 	installs, err := c.store.Component.Installs(ctx)
 	if err != nil {
@@ -146,7 +145,7 @@ func (c *Core) configuredAdapters(ctx context.Context, management *componentops.
 		}
 
 		configured[id] = true
-		if err := c.configureAdapter(ctx, management, bundles, id, adapterID); err != nil {
+		if err := c.configureAdapter(ctx, installer, bundles, id, adapterID); err != nil {
 			slog.Error(fmt.Sprintf("Failed to prepare adapter %s from component %s: %v", adapterID, id, err), "plugin_id", id, "adapter_id", adapterID, "error", err)
 		}
 	}
@@ -154,25 +153,16 @@ func (c *Core) configuredAdapters(ctx context.Context, management *componentops.
 }
 
 // configureAdapter 根据实例配置和安装记录确定 Adapter 归属，必要时登记内置安装包。
-func (c *Core) configureAdapter(ctx context.Context, management *componentops.Installer, bundles, id, adapterID string) error {
+func (c *Core) configureAdapter(ctx context.Context, installer *componentops.Installer, bundles, id, adapterID string) error {
 	// 1. 以配置选定的组件 ID 查安装记录，缺失时安装并重新读取身份。
 	in, err := c.store.Component.GetInstall(ctx, id)
 	if errors.Is(err, database.ErrNotFound) && !c.embedded {
-		if _, err := os.Stat(filepath.Join(bundles, id)); errors.Is(err, os.ErrNotExist) {
-			err = c.installOfficialAdapter(ctx, management, id)
-			if err != nil {
-				return err
-			}
-		} else if err != nil {
+		req, sourceErr := adapterSource(bundles, id)
+		if sourceErr != nil {
+			return sourceErr
+		}
+		if _, err := installer.Install(ctx, componentops.Installation{InstallRequest: req}); err != nil {
 			return err
-		} else {
-			req, err := officialBundledPackage(bundles, id)
-			if err != nil {
-				return err
-			}
-			if _, err := management.Install(ctx, componentops.Installation{InstallRequest: req}); err != nil {
-				return err
-			}
 		}
 		in, err = c.store.Component.GetInstall(ctx, id)
 	}
@@ -196,12 +186,16 @@ func (c *Core) configureAdapter(ctx context.Context, management *componentops.In
 	return nil
 }
 
-// installOfficialAdapter 经普通在线安装流程准备指定官方 Adapter。
-func (c *Core) installOfficialAdapter(ctx context.Context, management *componentops.Installer, id string) error {
+// adapterSource 优先核对随附包。仅目录缺失时使用官方源，损坏的本地包直接报告错误。
+func adapterSource(bundles, id string) (packages.InstallRequest, error) {
+	if _, err := os.Stat(filepath.Join(bundles, id)); err == nil {
+		return officialBundledPackage(bundles, id)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return packages.InstallRequest{}, err
+	}
 	source := trust.Source(id)
 	if source == "" || !strings.HasPrefix(id, officialAdapterPrefix) {
-		return fmt.Errorf("unknown official adapter %q", id)
+		return packages.InstallRequest{}, fmt.Errorf("unknown official adapter %q", id)
 	}
-	_, err := management.Install(ctx, componentops.Installation{InstallRequest: adminapi.InstallRequest{Source: strings.TrimPrefix(source, "github.com/"), ID: id, Confirm: true}})
-	return err
+	return packages.InstallRequest{Source: strings.TrimPrefix(source, "github.com/"), ID: id, Confirm: true}, nil
 }

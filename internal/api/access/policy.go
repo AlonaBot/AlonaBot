@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -16,7 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 type instanceAccess struct {
@@ -26,7 +25,7 @@ type instanceAccess struct {
 
 // RegisterAccess 注册组件的 Adapter 实例访问权限读取与更新入口。
 func (s *Handler) RegisterAccess(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if _, err := s.Catalog.Installed(r.Context(), id); err != nil {
 			response.Respond(w, nil, err)
@@ -40,7 +39,7 @@ func (s *Handler) RegisterAccess(mux *http.ServeMux) {
 		response.Respond(w, instanceAccess{all, instances}, err)
 	})
 
-	mux.HandleFunc("PUT "+adminapi.Prefix+"/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+httpapi.Prefix+"/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
 		request := instanceAccess{All: true}
 		if err := response.Decode(r, &request); err != nil {
 			response.Respond(w, nil, err)
@@ -130,19 +129,19 @@ type pluginPolicies struct {
 
 // RegisterPolicies 注册组件命令策略与命名空间的管理入口。
 func (s *Handler) RegisterPolicies(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.readPolicies(r.Context(), r.PathValue("id"))
 		response.RespondCached(w, r, result, err)
 	})
 
-	mux.HandleFunc("GET "+adminapi.Prefix+"/commands/policies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/commands/policies", func(w http.ResponseWriter, r *http.Request) {
 		plugins, err := s.readAllPolicies(r.Context())
 		response.RespondCached(w, r, struct {
 			Plugins map[string]pluginPolicies `json:"plugins"`
 		}{plugins}, err)
 	})
 
-	mux.HandleFunc("PUT "+adminapi.Prefix+"/commands/policies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+httpapi.Prefix+"/commands/policies", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Items *[]json.RawMessage `json:"items"`
 		}
@@ -155,21 +154,28 @@ func (s *Handler) RegisterPolicies(mux *http.ServeMux) {
 			return
 		}
 
-		items := make([]commandBatchOverride, 0, len(*request.Items))
+		items := make([]commandBatchOverride, len(*request.Items))
+		ids := make([]string, len(items))
 		for index, raw := range *request.Items {
-			var item commandBatchOverride
+			item := &items[index]
 			decoder := json.NewDecoder(bytes.NewReader(raw))
 			decoder.DisallowUnknownFields()
-			if err := decoder.Decode(&item); err != nil {
+			if err := decoder.Decode(item); err != nil {
 				response.Respond(w, nil, problem.Invalid(fmt.Sprintf("items[%d]: invalid request JSON: %v", index, err)))
 				return
 			}
-			items = append(items, item)
+			ids[index] = item.PluginID
 		}
-		response.Respond(w, struct{}{}, s.putCommandPolicies(r.Context(), items))
+		// 逐项核对安装记录后再转换作用域，保留请求中最先失败的下标。
+		err := s.Commands.Apply(r.Context(), ids, func(index int) (policy.ScopedOverride, error) {
+			item := items[index]
+			scope, err := parseCommandScope(item.Scope)
+			return policy.ScopedOverride{Scope: scope, Override: policy.Override{Permissions: item.Permissions, Enabled: item.Enabled}}, err
+		})
+		response.Respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("PUT "+adminapi.Prefix+"/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+httpapi.Prefix+"/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
 		var request commandOverride
 		if err := response.Decode(r, &request); err != nil {
 			response.Respond(w, nil, err)
@@ -193,7 +199,7 @@ func (s *Handler) RegisterPolicies(mux *http.ServeMux) {
 	})
 
 	for _, method := range []string{"PUT", "DELETE"} {
-		mux.HandleFunc(method+" "+adminapi.Prefix+"/plugins/{id}/commands/{route_id}/names", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(method+" "+httpapi.Prefix+"/plugins/{id}/commands/{route_id}/names", func(w http.ResponseWriter, r *http.Request) {
 			var request struct {
 				Names [][]string `json:"names"`
 			}
@@ -239,45 +245,6 @@ func parseCommandScope(input commandScope) (policy.Scope, error) {
 		return policy.Scope{}, problem.Invalid("unknown command scope kind")
 	}
 	return scope, nil
-}
-
-// putCommandPolicies 按目录锁在前、组件锁按 ID 排序的顺序原子提交多条命令策略覆盖。
-func (s *Handler) putCommandPolicies(ctx context.Context, items []commandBatchOverride) error {
-	s.CatalogLock.Lock()
-	defer s.CatalogLock.Unlock()
-
-	ids := make([]string, 0, len(items))
-	for _, item := range items {
-		ids = append(ids, item.PluginID)
-	}
-	slices.Sort(ids)
-	for _, id := range slices.Compact(ids) {
-		unlock := s.Locks.Lock(id)
-		defer unlock()
-	}
-
-	updates := make([]policy.PluginOverride, 0, len(items))
-	for index, item := range items {
-		if _, err := s.Catalog.Installed(ctx, item.PluginID); err != nil {
-			var detail *validate.Error
-			errors.As(problem.Failure(err), &detail)
-			code := detail.Code
-			if code == pb.ErrorCode_ERROR_CODE_NOT_FOUND || code == pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
-				code = pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT
-			}
-			return &validate.Error{Code: code, Message: fmt.Sprintf("items[%d]: %s", index, detail.Message)}
-		}
-		scope, err := parseCommandScope(item.Scope)
-		if err != nil {
-			return problem.Invalid(fmt.Sprintf("items[%d]: %s", index, err.Error()))
-		}
-		updates = append(updates, policy.PluginOverride{
-			PluginID: item.PluginID,
-			Scope:    scope,
-			Override: policy.Override{Permissions: item.Permissions, Enabled: item.Enabled},
-		})
-	}
-	return s.Policy.SetOverrides(ctx, updates)
 }
 
 // commandRoutes 从已安装组件的当前路由中筛选命令声明。

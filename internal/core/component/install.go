@@ -15,12 +15,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/trust"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 // Installation 包含经入口授权的执行参数，用户提交的 JSON 仅解析公开请求。
 type Installation struct {
-	adminapi.InstallRequest
+	packages.InstallRequest
 	Preview    bool            `json:"-"` // 只由安装预览端点设置。
 	built      *build.Artifact // Install 与 Update 在取得目录锁之前完成的构建产物。
 	Output     io.Writer       `json:"-"` // 源码构建日志；nil 时丢弃。
@@ -32,7 +31,7 @@ type Installation struct {
 var ErrUpToDate = problem.Precondition("component is up to date")
 
 // Install 先完成下载与预检，再确认信任及同类替换，最后登记不可变安装包。
-func (s *Installer) Install(ctx context.Context, req Installation) (result adminapi.Package, err error) {
+func (s *Installer) Install(ctx context.Context, req Installation) (result Package, err error) {
 	defer problem.Finish(&err)
 	doneWork, err := s.Gate.TryBeginWork()
 	if err != nil {
@@ -132,7 +131,7 @@ func (s *Installer) Install(ctx context.Context, req Installation) (result admin
 		}
 		enabled, readErr := s.Store.Enabled(ctx, id)
 		if readErr == nil {
-			readErr = s.Lifecycle.uninstall(ctx, id, adminapi.PurgeNone, true)
+			readErr = s.Lifecycle.uninstall(ctx, id, PurgeNone, true)
 		}
 		unlockOld()
 		if readErr != nil {

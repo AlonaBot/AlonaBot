@@ -20,8 +20,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/build/generate"
 	"github.com/AlonaBot/AlonaBot/internal/core/build/pluginkit"
+	components "github.com/AlonaBot/AlonaBot/internal/core/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 )
 
@@ -187,7 +187,7 @@ func TestHello(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(out)
-	var installed adminapi.Package
+	var installed components.Package
 	if err := json.Unmarshal([]byte(c.management(t, coreDir, "", "plugin", "install", "--yes")), &installed); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestHello(t *testing.T) {
 	if installed.ID != id || installed.Source != "github.com/CHANGE-ME/CHANGE-ME" {
 		t.Fatalf("installed: %+v", installed)
 	}
-	var registered []adminapi.Package
+	var registered []components.Package
 	if err := json.Unmarshal([]byte(c.management(t, coreDir, "", "plugin", "list")), &registered); err != nil {
 		t.Fatal(err)
 	}

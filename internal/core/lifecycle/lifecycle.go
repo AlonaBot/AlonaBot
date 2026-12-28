@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 // Conflict 将并发生命周期冲突映射为不含 affected 数组的 409 Conflict 响应。
@@ -18,19 +17,19 @@ func (e *Conflict) Unwrap() error { return e.error }
 // Gate 用单一互斥锁统一管理 Core 生命周期动作与组件管理操作的双向准入。
 // 任一组件管理任务或目录变更执行期间禁止启动 Core 重启/停机/自更新，反之亦然。
 type Gate struct {
-	mu           sync.Mutex                // 保护动作、组件操作计数与更新快照；网络和文件操作在锁外执行。
-	activeAction string                    // 空串表示空闲；重启交接成功后保持占用直到进程退出。
-	activeWork   int                       // 可嵌套的组件管理操作计数，每个释放函数只归还一次。
-	status       adminapi.CoreUpdateStatus // 最近一次更新的快照，查询方只取得副本。
+	mu           sync.Mutex   // 保护动作、组件操作计数与更新快照；网络和文件操作在锁外执行。
+	activeAction string       // 空串表示空闲；重启交接成功后保持占用直到进程退出。
+	activeWork   int          // 可嵌套的组件管理操作计数，每个释放函数只归还一次。
+	status       UpdateStatus // 最近一次更新的快照，查询方只取得副本。
 }
 
 // UpdateStatus 在锁内复制升级状态，并补齐缺省状态与当前版本。
-func (c *Gate) UpdateStatus(currentVersion string) adminapi.CoreUpdateStatus {
+func (c *Gate) UpdateStatus(currentVersion string) UpdateStatus {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	status := c.status
 	if status.State == "" {
-		status.State = adminapi.CoreUpdateIdle
+		status.State = UpdateIdle
 	}
 	if status.CurrentVersion == "" {
 		status.CurrentVersion = currentVersion
@@ -81,7 +80,7 @@ func (c *Gate) Release(action string) {
 }
 
 // SetUpdateStatus 在锁内替换整个 Core 升级状态。
-func (c *Gate) SetUpdateStatus(status adminapi.CoreUpdateStatus) {
+func (c *Gate) SetUpdateStatus(status UpdateStatus) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.status = status

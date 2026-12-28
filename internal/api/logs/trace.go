@@ -13,7 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 var (
@@ -44,11 +44,11 @@ type traceErrorBody struct {
 
 // RegisterTrace 注册调用追踪的只读管理端点。
 func (s *Handler) RegisterTrace(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/logs/query", s.queryTraceLogs)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/traces/{id}", s.traceDetail)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/traces/{id}/executions", s.traceExecutions)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/traces/{id}/spans", s.traceSpans)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/traces/{id}/logs", s.traceLogs)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/logs/query", s.queryTraceLogs)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/traces/{id}", s.traceDetail)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/traces/{id}/executions", s.traceExecutions)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/traces/{id}/spans", s.traceSpans)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/traces/{id}/logs", s.traceLogs)
 }
 
 // traceAvailable 区分本次启动关闭持久化与追踪库失败。

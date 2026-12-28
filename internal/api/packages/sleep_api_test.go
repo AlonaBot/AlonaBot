@@ -9,7 +9,7 @@ import (
 	"time"
 
 	packageapi "github.com/AlonaBot/AlonaBot/internal/api/packages"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	components "github.com/AlonaBot/AlonaBot/internal/core/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/lifecycle"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -52,15 +52,15 @@ func TestWakeEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	token, err := adminauth.InitToken(ctx, store.Admin, dir)
+	token, err := auth.InitToken(ctx, store.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	waker := &wakeComponents{}
-	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	routes := http.NewServeMux()
-	(&packageapi.Handler{Store: store, Sleep: &components.Sleep{Store: store.Component, EnsureActive: waker.EnsureActive, Gate: &lifecycle.Gate{}, Locks: &concurrent.KeyedLock[string]{}}}).SleepRoutes(routes)
-	handler := auth.Require(routes)
+	(&packageapi.HTTPHandler{Store: store, Sleep: &components.Sleep{Store: store.Component, EnsureActive: waker.EnsureActive, Gate: &lifecycle.Gate{}, Locks: &concurrent.KeyedLock[string]{}}}).SleepRoutes(routes)
+	handler := authentication.Require(routes)
 	post := func(path string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, nil)
 		r.Header.Set("Authorization", "Bearer "+token)

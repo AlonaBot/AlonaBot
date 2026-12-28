@@ -25,7 +25,7 @@ func multipartUpload(r *http.Request) bool {
 }
 
 // uploadPackage 将上传归档暂存后交给安装或更新入口，并清理上传文件。
-func (s *Handler) uploadPackage(r *http.Request, update, preview bool) (result any, err error) {
+func (s *HTTPHandler) uploadPackage(r *http.Request, update, preview bool) (result any, err error) {
 	doneWork, err := s.Gate.TryBeginWork()
 	if err != nil {
 		return nil, err
@@ -62,7 +62,7 @@ func (s *Handler) uploadPackage(r *http.Request, update, preview bool) (result a
 }
 
 // readUpload 解析上传归档与安装参数，保留截断的 multipart 错误。
-func (s *Handler) readUpload(r *http.Request, directory string, update bool) (request components.Installation, id string, err error) {
+func (s *HTTPHandler) readUpload(r *http.Request, directory string, update bool) (request components.Installation, id string, err error) {
 	// 1. multipart 会把新 part 头部读到的裸 EOF 也当作正常结束。用独立错误区分它；
 	// 补一行结尾仍允许合法的、末尾没有 CRLF 的最终边界，文件 part 的字节保持原样。
 	framed := *r

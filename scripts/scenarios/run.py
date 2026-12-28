@@ -69,7 +69,7 @@ def management_source(source):
     source = replace_once(
         source,
         '\t"github.com/AlonaBot/AlonaBot/internal/core/buttons"',
-        '\t"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"\n'
+        '\tcomponents "github.com/AlonaBot/AlonaBot/internal/core/component"\n'
         '\t"github.com/AlonaBot/AlonaBot/internal/core/buttons"',
     )
     source = source.replace("startEmptyCore(t, ", "scenarioStartCore(t, ")
@@ -163,7 +163,7 @@ func scenarioFailure(t *testing.T, c *core, dir string, args ...string) string {
     return output
 }
 
-func scenarioPackage(t *testing.T, c *core, dir, id string) adminapi.Package {
+func scenarioPackage(t *testing.T, c *core, dir, id string) components.Package {
     t.Helper()
     item := findPackage(t, c, dir, id)
     scenarioRecord(t, "package", item)

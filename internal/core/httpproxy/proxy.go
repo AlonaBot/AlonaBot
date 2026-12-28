@@ -20,7 +20,7 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/permission"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
@@ -37,10 +37,10 @@ type Authorizer interface {
 // Server 保存当前已激活 Session 的代理映射；Bind、Drain、Unbind 与 ServeHTTP 可并发调用。
 // Drain 冻结新派发并按停止截止等待在途请求；Unbind 撤销匹配 Session 的映射。
 type Server struct {
-	AdminGrants    *adminauth.PageGrants // 与管理服务共用的请求期凭证登记表。
-	RequestTimeout time.Duration         // 既有 REQUEST_TIMEOUT，Core 在开放入口前注入；零值沿用父请求期限。
-	auth           Authorizer            // nil 时按匿名请求求值
-	mu             sync.RWMutex          // 保护 mappings 及 binding 的排空状态；调用授权方与网络转发前释放
+	AdminGrants    *auth.PageGrants // 与管理服务共用的请求期凭证登记表。
+	RequestTimeout time.Duration    // 既有 REQUEST_TIMEOUT，Core 在开放入口前注入；零值沿用父请求期限。
+	auth           Authorizer       // nil 时按匿名请求求值
+	mu             sync.RWMutex     // 保护 mappings 及 binding 的排空状态；调用授权方与网络转发前释放
 	mappings       map[string]*binding
 	snapshot       func(string) (string, []*pb.RouteDescriptor, bool)
 	ensure         func(context.Context, string, int64) (func(), error)

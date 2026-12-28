@@ -8,26 +8,39 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/api/internal/request"
 	reply "github.com/AlonaBot/AlonaBot/internal/api/internal/response"
 	components "github.com/AlonaBot/AlonaBot/internal/core/component"
+	"github.com/AlonaBot/AlonaBot/internal/core/component/catalog"
 	"github.com/AlonaBot/AlonaBot/internal/core/github"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
+	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/concurrent"
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 )
 
-// RegisterPackages 将管理员包查询、安装与更新服务接入固定服务分流器。
-func (s *Handler) RegisterPackages(mux *router.Mux) {
-	mux.Handle(wire.ServicePackageList, s.callPackage)
-	mux.Handle(wire.ServicePackageInstall, s.callPackage)
-	mux.Handle(wire.ServicePackageUpdate, s.callPackage)
+// RPCHandler 使用父事件的管理员身份查询、安装或更新组件。
+type RPCHandler struct {
+	Catalog   *catalog.Reader
+	Installer *components.Installer
+	Locks     *concurrent.KeyedLock[string]
+	Policy    *policy.Policy
+	Store     *component.Store
+}
+
+// Register 将管理员包查询、安装与更新服务接入固定服务分流器。
+func (s *RPCHandler) Register(mux *router.Mux) {
+	mux.Handle(wire.ServicePackageList, request.Protobuf(&pb.PackageListRequest{}, s.callPackage))
+	mux.Handle(wire.ServicePackageInstall, request.Protobuf(&pb.PackageInstallRequest{}, s.callPackage))
+	mux.Handle(wire.ServicePackageUpdate, request.Protobuf(&pb.PackageUpdateRequest{}, s.callPackage))
 }
 
 // callPackage 使用父调用中可信的 Core Admin 身份执行固定程序包服务。
-func (s *Handler) callPackage(ctx context.Context, _ router.Caller, in *wire.Inbound) wire.Response {
+func (s *RPCHandler) callPackage(ctx context.Context, _ router.Caller, in *wire.Inbound, request proto.Message) wire.Response {
 	// 1. Session 校验父调用仍在途，管理员身份只取自 Core 保存的父事件。
 	parent, ok := router.ParentInvocation(in)
 	if in.ParentCallID == 0 || !ok || parent == nil {
@@ -40,15 +53,6 @@ func (s *Handler) callPackage(ctx context.Context, _ router.Caller, in *wire.Inb
 	if !admin {
 		return reply.ServiceFailure(problem.Denied("package service requires Core Admin"))
 	}
-	var request proto.Message
-	switch in.Target {
-	case wire.ServicePackageList:
-		request = &pb.PackageListRequest{}
-	case wire.ServicePackageInstall:
-		request = &pb.PackageInstallRequest{}
-	case wire.ServicePackageUpdate:
-		request = &pb.PackageUpdateRequest{}
-	}
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != 1 {
 		return reply.ServiceFailure(problem.Invalid("invalid package service payload metadata"))
 	}
@@ -59,7 +63,7 @@ func (s *Handler) callPackage(ctx context.Context, _ router.Caller, in *wire.Inb
 	// 2. 查询保留安装记录与 manifest 原值；安装与更新复用管理流程及其完整错误。
 	switch request := request.(type) {
 	case *pb.PackageListRequest:
-		installs, err := s.Store.Component.Installs(ctx)
+		installs, err := s.Store.Installs(ctx)
 		if err != nil {
 			return reply.ServiceFailure(err)
 		}
@@ -85,7 +89,7 @@ func (s *Handler) callPackage(ctx context.Context, _ router.Caller, in *wire.Inb
 		if err := github.CheckRepository(request.GetSource()); err != nil {
 			return reply.ServiceFailure(err)
 		}
-		installed, err := s.Installer.Install(ctx, components.Installation{InstallRequest: adminapi.InstallRequest{Source: request.GetSource(), Confirm: true, Replace: true}, FromPlugin: true})
+		installed, err := s.Installer.Install(ctx, components.Installation{InstallRequest: packages.InstallRequest{Source: request.GetSource(), Confirm: true, Replace: true}, FromPlugin: true})
 		result := &pb.PackageInstallResponse{Affected: installed.Affected}
 		if installed.ID != "" {
 			result.Package = &pb.PackageInfo{Id: installed.ID, Name: installed.Name, Version: installed.Version, Role: string(installed.Role), Enabled: installed.Enabled, Source: installed.Source}
@@ -107,7 +111,7 @@ func (s *Handler) callPackage(ctx context.Context, _ router.Caller, in *wire.Inb
 
 // updatePackage 将 id 更新到来源的最新发布，并返回更新后的安装记录；已是最新版本时不重启组件。
 // 更新须先等目标处理完已接纳的事件，因此拒绝更新当前调用链中的组件，否则两边会互相等待。
-func (s *Handler) updatePackage(ctx context.Context, parent *router.Invocation, id string) wire.Response {
+func (s *RPCHandler) updatePackage(ctx context.Context, parent *router.Invocation, id string) wire.Response {
 	if id == parent.PluginID || slices.Contains(parent.Chain, id) {
 		return reply.ServiceFailure(problem.Precondition("component is handling this call and cannot be updated from it: " + id))
 	}
@@ -137,12 +141,12 @@ func (s *Handler) updatePackage(ctx context.Context, parent *router.Invocation, 
 }
 
 // packageInfo 合并安装记录、manifest 名称与启用状态。
-func (s *Handler) packageInfo(ctx context.Context, in component.Install) (*pb.PackageInfo, error) {
+func (s *RPCHandler) packageInfo(ctx context.Context, in component.Install) (*pb.PackageInfo, error) {
 	m, err := s.Catalog.Manifest(ctx, in.PluginID)
 	if err != nil {
 		return nil, err
 	}
-	enabled, err := s.Store.Component.Enabled(ctx, in.PluginID)
+	enabled, err := s.Store.Enabled(ctx, in.PluginID)
 	if err != nil {
 		return nil, err
 	}

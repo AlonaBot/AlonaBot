@@ -11,6 +11,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
@@ -22,8 +23,16 @@ const (
 	executionVersion = 1
 )
 
+// executionRPC 只读取当前调用身份和采集设置。用量与追踪分别写入，关闭追踪仍记录用量。
+type executionRPC struct {
+	store   *state.Store
+	current func(string) (router.Caller, bool)
+	capture func() settings.ExecutionCapture
+	trace   *tracing.Store
+}
+
 // recordExecution 允许任意在任已安装组件在活跃父调用中按契约上报执行记录和模型用量，关联身份取自 Core 持有的父调用。
-func (a *assembly) recordExecution(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+func (a *executionRPC) recordExecution(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 核对当前活跃会话与安装状态，再解码外部载荷。
 	parent, denied := a.componentParent(ctx, caller, in)
 	if denied != nil {
@@ -36,7 +45,7 @@ func (a *assembly) recordExecution(ctx context.Context, caller router.Caller, in
 	}
 
 	// 2. 先持久化用量，即使文件日志关闭或追踪写入失败也保留请求。
-	diagnostics.FilterExecution(&report, a.settings.ExecutionCapture())
+	diagnostics.FilterExecution(&report, a.capture())
 	if report.Attempt != nil {
 		usage := state.ModelUsage{
 			ID: report.ID, TraceID: wire.TraceID(ctx), RunID: report.RunID, TurnID: report.TurnID,
@@ -63,8 +72,8 @@ func (a *assembly) recordExecution(ctx context.Context, caller router.Caller, in
 	}
 
 	// 3. 追踪可用时单独提交详情，重发沿用事件 ID。
-	if a.trace.Store != nil {
-		if err := a.trace.Store.RecordExecution(ctx, wire.TraceID(ctx), report); err != nil {
+	if a.trace != nil {
+		if err := a.trace.RecordExecution(ctx, wire.TraceID(ctx), report); err != nil {
 			return executionFailure(err)
 		}
 	}
@@ -72,12 +81,12 @@ func (a *assembly) recordExecution(ctx context.Context, caller router.Caller, in
 }
 
 // componentParent 核对任意在任已安装组件的活跃 Session，返回 Core 持有的父调用。
-func (a *assembly) componentParent(ctx context.Context, caller router.Caller, in *wire.Inbound) (*router.Invocation, *pb.ErrorInfo) {
+func (a *executionRPC) componentParent(ctx context.Context, caller router.Caller, in *wire.Inbound) (*router.Invocation, *pb.ErrorInfo) {
 	denied := &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "active component session required"}
 	if caller.PluginID == "" {
 		return nil, denied
 	}
-	current, ok := a.router.Caller(caller.PluginID)
+	current, ok := a.current(caller.PluginID)
 	if !ok || current != caller {
 		return nil, denied
 	}
@@ -109,7 +118,7 @@ func executionFailure(err error) wire.Response {
 }
 
 // queryUsage 返回父调用所属用户在该平台实例上的用量。
-func (a *assembly) queryUsage(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+func (a *executionRPC) queryUsage(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 授权沿用执行记录；缺少请求者时拒绝，避免空身份匹配到全部用户。
 	parent, denied := a.componentParent(ctx, caller, in)
 	if denied != nil {

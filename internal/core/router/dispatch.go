@@ -18,6 +18,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// Accounts 只读取账号登记。Pin 绑定当前实例，Resolve 沿用该绑定，避免同 ID 重连后切换目标。
+type Accounts interface {
+	Get(instanceID string) (adapter.Instance, bool)
+	Pin(ctx context.Context, id string) (context.Context, adapter.Instance, bool)
+	Resolve(ctx context.Context, id string) (adapter.Instance, bool)
+}
+
 // Options 提供事件分发限额与现有的路由依赖；限额使用 tune.Values 对应值。
 type Options struct {
 	MessageContent func() bool // nil 时显示摘要中的文字。
@@ -37,7 +44,7 @@ type Options struct {
 	QueueEvents    int                                                                              // DISPATCH_QUEUE_EVENTS
 	QueueBytes     int64                                                                            // DISPATCH_QUEUE_BYTES
 	Global         *wire.Budget                                                                     // 排队事件占用的 Core 全局预算；nil 时不限额
-	Adapters       *adapter.Registry                                                                // 账号用户名查询
+	Adapters       Accounts                                                                         // 账号查询与调试目标绑定
 	SendReply      ReplySender                                                                      // usage 与自动回复发送
 	Prepare        func(*pb.Event, Caller, *adapter.Definitions) (*pb.Event, error)                 // 按接收 Session 准备媒体；nil 时原样派发
 	Buttons        func(ctx context.Context, ev *pb.Event) (pluginID, routeID string, err error)    // nil 时丢弃按钮点击

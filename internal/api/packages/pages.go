@@ -17,21 +17,20 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	components "github.com/AlonaBot/AlonaBot/internal/core/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/component/catalog"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/webhost"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"golang.org/x/text/language"
 )
 
 // pages 为当前认证会话复用或签发页面资源地址。
-func (s *Handler) pages(request pageRequest) components.PageLinks {
-	return func(in component.Install, p *manifest.Pages, files map[string][]byte, revision string) []adminapi.Page {
+func (s *HTTPHandler) pages(request pageRequest) components.PageLinks {
+	return func(in component.Install, p *manifest.Pages, files map[string][]byte, revision string) []components.Page {
 		if in.Source != component.DevelopmentSource && len(request.locales) > 0 {
 			var err error
 			if files, err = catalog.InstalledTranslations(s.Catalog.Directory(in)); err != nil {
@@ -64,9 +63,9 @@ type pageSession struct {
 }
 
 // pageRequest 复用当前管理会话已签发的资源地址，清理到期会话。
-func (s *Handler) pageRequest(r *http.Request, auth *adminauth.Auth) pageRequest {
+func (s *HTTPHandler) pageRequest(r *http.Request, authentication *auth.Auth) pageRequest {
 	request := pageRequest{locales: pageLanguages(r.Header.Get("Accept-Language"))}
-	session, expires, ok := auth.Lookup(r)
+	session, expires, ok := authentication.Lookup(r)
 	if !ok {
 		return request
 	}
@@ -86,7 +85,7 @@ func (s *Handler) pageRequest(r *http.Request, auth *adminauth.Auth) pageRequest
 }
 
 // ServePage 对直接请求验证管理身份，沙箱子资源沿用签发地址时的有效会话。
-func (s *Handler) ServePage(w http.ResponseWriter, r *http.Request, auth *adminauth.Auth) {
+func (s *HTTPHandler) ServePage(w http.ResponseWriter, r *http.Request, authentication *auth.Auth) {
 	// 1. 保留原始文件路径，拒绝目录请求和越界路径。
 	id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, components.PagePrefix), "/")
 	revision, name, _ := strings.Cut(rest, "/")
@@ -104,7 +103,7 @@ func (s *Handler) ServePage(w http.ResponseWriter, r *http.Request, auth *admina
 	authorized := false
 	if value, ok := s.pageSessions.Load(revision); ok {
 		grant := value.(pageSession)
-		if grant.component != id || !auth.Valid(grant.session) {
+		if grant.component != id || !authentication.Valid(grant.session) {
 			http.NotFound(w, r)
 			return
 		}
@@ -116,7 +115,7 @@ func (s *Handler) ServePage(w http.ResponseWriter, r *http.Request, auth *admina
 	}
 	if !authorized {
 		var err error
-		if authorized, err = auth.Authorize(r, r.Header.Clone()); err != nil {
+		if authorized, err = authentication.Authorize(r, r.Header.Clone()); err != nil {
 			staticError(w, err)
 			return
 		}
@@ -152,7 +151,7 @@ func (s *Handler) ServePage(w http.ResponseWriter, r *http.Request, auth *admina
 }
 
 // pageFile 只读安装状态和资源，不进入组件调用或唤醒路径。
-func (s *Handler) pageFile(ctx context.Context, id, revision, name string) (*staticFile, error) {
+func (s *HTTPHandler) pageFile(ctx context.Context, id, revision, name string) (*staticFile, error) {
 	unlock := s.Locks.Lock(id)
 	defer unlock()
 	in, err := s.Store.Component.GetInstall(ctx, id)

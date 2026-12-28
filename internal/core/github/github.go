@@ -19,7 +19,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 // DownloadError 保存原始下载错误与镜像前缀，供入口生成可操作的诊断。
@@ -253,18 +252,18 @@ func redactDownloadQuery(text, prefix string) string {
 	return strings.NewReplacer(replacements...).Replace(text)
 }
 
-// Endpoints 冻结本次下载所用设置，逐字段应用显式覆盖。
-func (s *Client) Endpoints(req adminapi.InstallRequest) (string, string, error) {
+// Endpoints 冻结本次下载所用设置，nil 沿用设置，显式空串选用官方 API 或直连资产。
+func (s *Client) Endpoints(apiBase, downloadPrefix *string) (string, string, error) {
 	current := s.Settings.Settings()
 	base, prefix := current.GitHubAPIBase, current.GitHubDownloadPrefix
-	if req.GitHubAPIBase != nil {
-		base = *req.GitHubAPIBase
+	if apiBase != nil {
+		base = *apiBase
 		if err := settings.ValidateGitHubEndpoint(base, false); err != nil {
 			return "", "", problem.Invalid("github_api_base: " + err.Error())
 		}
 	}
-	if req.GitHubDownloadPrefix != nil {
-		prefix = *req.GitHubDownloadPrefix
+	if downloadPrefix != nil {
+		prefix = *downloadPrefix
 		if err := settings.ValidateGitHubEndpoint(prefix, true); err != nil {
 			return "", "", problem.Invalid("github_download_prefix: " + err.Error())
 		}

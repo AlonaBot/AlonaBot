@@ -9,7 +9,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
 	"github.com/AlonaBot/AlonaBot/internal/core/conversation"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 type conversationSummary struct {
@@ -20,7 +20,7 @@ type conversationSummary struct {
 
 // RegisterConversations 注册已安装插件的会话目录与条目查询。
 func (s *Handler) RegisterConversations(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/conversations", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/plugins/{id}/conversations", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if _, err := s.Catalog.Installed(r.Context(), id); err != nil {
 			response.Respond(w, nil, err)

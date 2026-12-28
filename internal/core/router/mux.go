@@ -18,6 +18,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
+	"github.com/AlonaBot/AlonaBot/internal/core/component/session"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/shared/logscope"
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
@@ -26,12 +27,8 @@ import (
 
 const sessionKeyBytes = 16
 
-// Caller 保存 Core 认证的插件身份与本次 Session 标识。
-type Caller struct {
-	PluginID     string
-	GenerationID string
-	SessionKey   string // 每次启动唯一，资源所有权按本次 Session 绑定
-}
+// Caller 是分流器从已认证连接取得的身份，私有服务也使用同一份身份。
+type Caller = session.Identity
 
 // DebugCallerID 标识经管理认证创建的调试调用者。
 const DebugCallerID = "@debug"

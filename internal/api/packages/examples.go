@@ -1,4 +1,4 @@
-// Package packages 提供组件操作和扩展页面入口。
+// Package packages 通过 [HTTPHandler] 提供组件与页面操作，通过 [RPCHandler] 处理插件发起的包请求。
 package packages
 
 import (
@@ -21,7 +21,7 @@ import (
 )
 
 // Example 解析组件示例路径并返回文件内容，非法路径或缺少文件时返回未找到。
-func (s *Handler) Example(w http.ResponseWriter, r *http.Request) {
+func (s *HTTPHandler) Example(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	name := "examples/" + r.PathValue("path")
 	if _, err := validate.PluginID(id); err != nil || !ValidStaticPath(name) {
@@ -58,7 +58,7 @@ func (s *Handler) Example(w http.ResponseWriter, r *http.Request) {
 }
 
 // exampleContent 在组件锁内打开已安装程序包声明的示例文件。
-func (s *Handler) exampleContent(ctx context.Context, id, name string) (*staticFile, error) {
+func (s *HTTPHandler) exampleContent(ctx context.Context, id, name string) (*staticFile, error) {
 	unlock := s.Locks.Lock(id)
 	defer unlock()
 	in, err := s.Store.Component.GetInstall(ctx, id)

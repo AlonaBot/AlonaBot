@@ -20,8 +20,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/shared/configenv"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 const (
@@ -105,7 +105,7 @@ type renderTestResult struct {
 
 // renderRoutes 登记渲染设置、服务状态与真实试渲染的管理入口，凭据只返回设置状态。
 func (s *Handler) renderRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/render", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/render", func(w http.ResponseWriter, r *http.Request) {
 		enabled, endpoint, token := s.Settings.RenderSettings()
 		w.Header().Set("Cache-Control", "no-store")
 		response.Respond(w, struct {
@@ -114,7 +114,7 @@ func (s *Handler) renderRoutes(mux *http.ServeMux) {
 			Token    map[string]bool `json:"token"`
 		}{enabled, endpoint, apply.SecretState(token)}, nil)
 	})
-	mux.HandleFunc("PUT "+adminapi.Prefix+"/core/render", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+httpapi.Prefix+"/core/render", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Enabled  *bool           `json:"enabled"`
 			Endpoint *string         `json:"endpoint"`
@@ -126,11 +126,11 @@ func (s *Handler) renderRoutes(mux *http.ServeMux) {
 		}
 		response.Respond(w, struct{}{}, s.updateRender(request.Enabled, request.Endpoint, request.Token))
 	})
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/render/status", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/render/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		response.Respond(w, s.renderServiceState(r.Context()), nil)
 	})
-	mux.HandleFunc("POST "+adminapi.Prefix+"/core/render/test", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+httpapi.Prefix+"/core/render/test", func(w http.ResponseWriter, r *http.Request) {
 		var request struct{}
 		if err := response.DecodeOptional(r, &request); err != nil {
 			response.Respond(w, nil, err)

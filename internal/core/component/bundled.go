@@ -14,11 +14,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/trust"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 // bundledUpdate 只选择仍绑定官方来源的更高版本，和正式更新共用完整预检。
-func (s *Inventory) bundledUpdate(ctx context.Context, id string) (req adminapi.InstallRequest, version string, err error) {
+func (s *Inventory) bundledUpdate(ctx context.Context, id string) (req packages.InstallRequest, version string, err error) {
 	// 1. 核对组件的官方来源绑定，并确认发行目录中有该组件。
 	if s.BundledPackages == "" {
 		return req, "", nil
@@ -63,7 +62,7 @@ type bundledArchive struct {
 }
 
 // bundledManifest 返回通过正式预检的归档清单。预检要解压整个归档，归档未变时沿用上次结果。
-func (s *Inventory) bundledManifest(ctx context.Context, req adminapi.InstallRequest) (_ *manifest.Manifest, err error) {
+func (s *Inventory) bundledManifest(ctx context.Context, req packages.InstallRequest) (_ *manifest.Manifest, err error) {
 	info, err := os.Stat(req.Archive)
 	if err != nil {
 		return nil, err

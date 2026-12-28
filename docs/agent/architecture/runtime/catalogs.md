@@ -9,7 +9,7 @@
 
 ### 刷新触发
 
-`adapter/remote` 通过 `remote.Sink` 在实例启动和离线时通知 Router 启停菜单同步。Router 在 `Attach`、`Detach` 时安排菜单刷新，命令策略变化通过 `CommandsChanged` 触发刷新。管理服务直接调用 Router 注入调试事件和执行菜单请求；消息服务通过同一个 Router 记录发送与编辑回执，调度服务通过它核对调用方 Session。
+`app` 分别为远程 Adapter 绑定事件入口 `adapter.Sink` 和菜单入口 `remote.CommandMenus`。实例上线和离线时，Adapter 在状态锁外按登记身份通知 Router 启停菜单同步。旧实例迟到的停止通知只取消原任务。Router 在 `Attach`、`Detach` 时安排菜单刷新，命令策略变化通过 `CommandsChanged` 触发刷新。调试入口通过 Router 选定实例并注入事件或执行菜单请求；消息服务通过同一个 Router 记录发送与编辑回执，调度服务通过它核对调用方 Session。
 
 ### 实例 worker 与状态
 

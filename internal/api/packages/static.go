@@ -57,8 +57,8 @@ func (f *staticFile) close() {
 }
 
 // WebUI 提供本次运行的开发静态根目录，或每次请求时选中的已启用 WebUI 包。
-// 静态资源允许登录前读取，管理 API 与图标使用 Handler 的认证入口。
-func (s *Handler) WebUI() http.Handler {
+// 静态资源允许登录前读取，管理 API 与图标使用 HTTPHandler 的认证入口。
+func (s *HTTPHandler) WebUI() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 1. 拒绝保留路径和非法路径，仅接受 GET 请求访问静态资源。
 		name := strings.TrimPrefix(r.URL.Path, "/")
@@ -187,7 +187,7 @@ func ValidStaticPath(name string) bool {
 }
 
 // webUIContent 从开发资源或启用的安装包中打开 WebUI 内容，响应读取已选中的同一句柄。
-func (s *Handler) webUIContent(ctx context.Context, name string) (*staticFile, error) {
+func (s *HTTPHandler) webUIContent(ctx context.Context, name string) (*staticFile, error) {
 	if s.DevelopmentWebUI != nil {
 		return staticContent(s.DevelopmentWebUI, "", name)
 	}
@@ -304,7 +304,7 @@ func openStaticFile(fsys fs.FS, name string) (*staticFile, error) {
 }
 
 // Icon 验证组件标识并返回已安装包的图标。
-func (s *Handler) Icon(w http.ResponseWriter, r *http.Request) {
+func (s *HTTPHandler) Icon(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := validate.PluginID(id); err != nil {
 		http.NotFound(w, r)
@@ -327,7 +327,7 @@ func (s *Handler) Icon(w http.ResponseWriter, r *http.Request) {
 }
 
 // iconContent 在组件锁内按声明打开图标，并确定 HTTP 内容类型。
-func (s *Handler) iconContent(ctx context.Context, id string) (*staticFile, string, error) {
+func (s *HTTPHandler) iconContent(ctx context.Context, id string) (*staticFile, string, error) {
 	// 1. 在组件锁内核对安装记录和图标声明，根据声明的扩展名确定内容类型。
 	unlock := s.Locks.Lock(id)
 	defer unlock()

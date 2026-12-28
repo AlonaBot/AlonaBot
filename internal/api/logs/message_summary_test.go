@@ -18,7 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/api/logs"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter/memory"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/message"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
@@ -68,14 +68,14 @@ func TestMessageSummarySettings(t *testing.T) {
 	}
 	routes := router.New(router.Options{Profiles: profile.Reader{Store: store, Settings: file}, MessageContent: file.LogMessageContent, MenuStore: store, Concurrency: 1, QueueEvents: 1, QueueBytes: 1 << 20})
 	sender := message.New(registry, routes, policy.New(store), nil, nil, time.Minute, nil)
-	token, err := adminauth.InitToken(t.Context(), store.Admin, dir)
+	token, err := auth.InitToken(t.Context(), store.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	endpoints := http.NewServeMux()
 	(&logs.Handler{Store: store, Settings: file, Records: output, Levels: output.Levels()}).Register(endpoints)
-	handler := auth.Require(endpoints)
+	handler := authentication.Require(endpoints)
 	request := func(method, body string) string {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api/v1/logs/message-content", strings.NewReader(body))

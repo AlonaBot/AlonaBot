@@ -39,10 +39,10 @@ func startDeleteHarness(t *testing.T, stdio bool) *deleteHarness {
 	spec.Stdio = stdio
 	spec.ExtraEnv[helperEnv] = "delete-adapter"
 	registry := adapter.NewRegistry()
-	p := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: &eventSink{}, RegisterIncoming: openMediaStore(t).RegisterIncoming})
+	p := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: &eventSink{}, Menus: &eventSink{}, RegisterIncoming: openMediaStore(t).RegisterIncoming})
 	service := coremessage.New(registry, router.New(router.Options{}), policy.New(store), nil, nil, time.Second, nil)
 	mux := router.NewMux()
-	p.Services(mux)
+	bindAdapterServices(mux, p)
 	mux.HandleResult(wire.ServiceDelete, service.Delete)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(caller)

@@ -1,4 +1,4 @@
-// Package api 提供管理接口的认证和路由注册。
+// Package api 组合各业务的 HTTP 入口。插件 RPC 由宿主独立注册。
 package api
 
 import (
@@ -27,17 +27,17 @@ import (
 	taskapi "github.com/AlonaBot/AlonaBot/internal/api/tasks"
 	toolapi "github.com/AlonaBot/AlonaBot/internal/api/tools"
 	usageapi "github.com/AlonaBot/AlonaBot/internal/api/usage"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	components "github.com/AlonaBot/AlonaBot/internal/core/component"
-	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
 // Handler 认证管理请求，并为沙箱静态资源核对签发地址的管理会话。
-func (s *Routes) Handler(auth *adminauth.Auth) http.Handler {
+func (s *Routes) Handler(authentication *auth.Auth) http.Handler {
 	// 1. 在同一 ServeMux 中注册管理路由和未匹配时的响应。
 	mux := http.NewServeMux()
 	s.Configuration.Register(mux)
-	s.Configuration.SecretRoutes(mux, auth)
+	s.Configuration.SecretRoutes(mux, authentication)
 	s.Debug.Register(mux)
 	s.Access.RegisterAccess(mux)
 	s.Access.RegisterPolicies(mux)
@@ -49,26 +49,26 @@ func (s *Routes) Handler(auth *adminauth.Auth) http.Handler {
 	s.Chats.RegisterConversations(mux)
 	s.Logs.Register(mux)
 	s.Logs.RegisterTrace(mux)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/usage", s.Usage.Summary)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/usage", s.Usage.Summary)
 	s.Jobs.Register(mux)
 	s.Data.Register(mux)
 	s.Tasks.Register(mux)
 	s.Live.Register(mux)
 	s.Build.Register(mux)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/generations", s.Packages.Generations)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/instances", s.Instances.ListInstances)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/chats", s.Chats.List)
-	mux.HandleFunc("DELETE "+adminapi.Prefix+"/chats", s.Chats.DeleteChat)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/plugins/{id}/generations", s.Packages.Generations)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/instances", s.Instances.ListInstances)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/chats", s.Chats.List)
+	mux.HandleFunc("DELETE "+httpapi.Prefix+"/chats", s.Chats.DeleteChat)
 	s.Profiles.Register(mux)
-	mux.HandleFunc("POST "+adminapi.Prefix+"/diagnostics", s.Diagnostics.Download)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core", s.System.Info)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/telemetry", s.System.TelemetryReport)
+	mux.HandleFunc("POST "+httpapi.Prefix+"/diagnostics", s.Diagnostics.Download)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core", s.System.Info)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/telemetry", s.System.TelemetryReport)
 	s.System.RegisterLifecycle(mux)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/core/changelog", s.Changelog.Core)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/packages/{id}/changelog", s.Changelog.Package)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/packages/{id}/icon", s.Packages.Icon)
-	mux.HandleFunc("GET "+adminapi.Prefix+"/packages/{id}/examples/{path...}", s.Packages.Example)
-	s.Packages.Register(mux, auth)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/changelog", s.Changelog.Core)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/packages/{id}/changelog", s.Changelog.Package)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/packages/{id}/icon", s.Packages.Icon)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/packages/{id}/examples/{path...}", s.Packages.Example)
+	s.Packages.Register(mux, authentication)
 	s.Access.RegisterAdmins(mux)
 	s.Instances.RegisterLifecycle(mux)
 
@@ -77,8 +77,8 @@ func (s *Routes) Handler(auth *adminauth.Auth) http.Handler {
 	})
 
 	// 2. 统一认证后派发请求。依赖原始路径的入口先接管，其余请求通过路径校验后再交给 ServeMux。
-	management := auth.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if path, ok := strings.CutPrefix(r.URL.EscapedPath(), adminapi.Prefix+"/plugins/"); ok {
+	adminHandler := authentication.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if path, ok := strings.CutPrefix(r.URL.EscapedPath(), httpapi.Prefix+"/plugins/"); ok {
 			if s.Data.DataKVRequest(w, r, path) || s.Chats.DeleteConversation(w, r, path) || s.Jobs.SetJobPaused(w, r, path) {
 				return
 			}
@@ -93,20 +93,20 @@ func (s *Routes) Handler(auth *adminauth.Auth) http.Handler {
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, components.PagePrefix) {
-			s.Packages.ServePage(w, r, auth)
+			s.Packages.ServePage(w, r, authentication)
 			return
 		}
-		management.ServeHTTP(w, r)
+		adminHandler.ServeHTTP(w, r)
 	})
 }
 
-// Routes 负责管理接口的认证和路由注册。
+// Routes 汇集 HTTP 处理器，页面签发与管理员认证各自校验请求。
 type Routes struct {
 	Access        *accessapi.Handler
 	Build         *buildapi.Handler
 	Changelog     *changelog.Handler
 	Chats         *chatapi.Handler
-	Configuration *configuration.Handler
+	Configuration *configuration.HTTPHandler
 	Data          *dataapi.Handler
 	Debug         *debugapihttp.Handler
 	Diagnostics   *diagnosticapi.Handler
@@ -114,9 +114,9 @@ type Routes struct {
 	Jobs          *jobapi.Handler
 	Live          *liveapi.Handler
 	Logs          *logapi.Handler
-	Packages      *packageapi.Handler
+	Packages      *packageapi.HTTPHandler
 	Preferences   *preferences.Handler
-	Profiles      *profileapi.Handler
+	Profiles      *profileapi.HTTPHandler
 	System        *systemapi.Handler
 	Tasks         *taskapi.Handler
 	ToolPolicies  *toolapi.Handler

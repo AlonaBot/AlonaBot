@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -11,24 +10,28 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/api/configuration"
+	packageapi "github.com/AlonaBot/AlonaBot/internal/api/packages"
+	profileapi "github.com/AlonaBot/AlonaBot/internal/api/profiles"
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter/remote"
 	"github.com/AlonaBot/AlonaBot/internal/core/broker"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
+	componentops "github.com/AlonaBot/AlonaBot/internal/core/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/component/launch"
+	"github.com/AlonaBot/AlonaBot/internal/core/component/session"
 	"github.com/AlonaBot/AlonaBot/internal/core/component/slots"
+	"github.com/AlonaBot/AlonaBot/internal/core/config/apply"
 	"github.com/AlonaBot/AlonaBot/internal/core/continuation"
 	"github.com/AlonaBot/AlonaBot/internal/core/conversation"
 	"github.com/AlonaBot/AlonaBot/internal/core/hook"
-	"github.com/AlonaBot/AlonaBot/internal/core/httpproxy"
-	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/media"
 	"github.com/AlonaBot/AlonaBot/internal/core/message"
 	"github.com/AlonaBot/AlonaBot/internal/core/metrics"
 	coreoptions "github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile/edit"
 	"github.com/AlonaBot/AlonaBot/internal/core/pubsub"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/scheduler"
@@ -41,8 +44,38 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/shared/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
-	"google.golang.org/protobuf/proto"
 )
+
+// assembleCore 装配 Core 的业务服务，登记开发描述并发布本次运行设置。
+func (s *startup) assembleCore(ctx context.Context) error {
+	c, o := s.core, s.options
+
+	// 1. 完成内部装配后交给 Core，后续阶段失败时由 Core 停止这些服务。
+	lifetime := ctx
+	if o.Embedded {
+		lifetime, c.cancelRuntime = context.WithCancel(context.WithoutCancel(ctx))
+	}
+	assembled, err := s.assemble(lifetime)
+	// 运行槽已建好时，即使回复库打开失败，也由 shutdown 排空运行资源。
+	c.assembly = assembled
+	if err != nil {
+		return err
+	}
+
+	// 2. 发布恢复和首次服务请求所需的开发描述、入口及权限。
+	for _, entry := range s.components {
+		assembled.slots.Registry.SetDevelopment(entry)
+	}
+	assembled.broker.Register(assembled.mux)
+	assembled.media.AddURLService(assembled.mux, s.baseURL)
+	var runtimeAdmins []policy.Admin
+	for _, admin := range o.RuntimeAdmins {
+		runtimeAdmins = append(runtimeAdmins, policy.Admin{AdapterID: admin.AdapterID, UserID: admin.UserID})
+	}
+	assembled.policy.SetRuntimeAdmins(runtimeAdmins)
+	c.applySettings(s.configuration)
+	return nil
+}
 
 // assembly 保存供运行和停机共用的 Core 服务。
 type assembly struct {
@@ -60,7 +93,6 @@ type assembly struct {
 	messages  *message.Service
 	hooks     *hook.Runner
 	scheduler *scheduler.Scheduler
-	http      *httpproxy.Server
 	global    *wire.Budget
 	metrics   *metrics.Counters
 	store     *state.Store
@@ -74,11 +106,13 @@ type assembly struct {
 	trace    tracing.Recorder
 }
 
-// assemble 装配 Core 运行服务与固定路由，消息配置按适用的配置文件读取。
-func assemble(store *state.Store, trace *tracing.Store, dir string, values tune.Values, file *settings.File, inputs componentInputs) (*assembly, error) {
+// assemble 装配 Core 运行服务与固定路由。返回非空装配结果时，调用方负责停机清理。
+func (s *startup) assemble(lifetime context.Context) (*assembly, error) {
+	store, file, values, dir := s.core.store, s.file, s.values, s.dir
+
 	// 1. 创建共享资源。组件控制器在最后一步装配，回调执行时再读取它。
 	a := &assembly{
-		trace: tracing.Recorder{Store: trace, Output: inputs.Output}, harness: inputs.Harness,
+		trace: tracing.Recorder{Store: s.core.trace, Output: s.core.output}, harness: s.options.Harness,
 		dir: dir, store: store, settings: file,
 		adapters: coreadapter.NewRegistry(), mux: router.NewMux(),
 		global: wire.NewBudget(values.CoreMaxPayload), metrics: &metrics.Counters{},
@@ -112,11 +146,8 @@ func assemble(store *state.Store, trace *tracing.Store, dir string, values tune.
 	a.assembleScheduler(values, runtimeClock, ensureActive)
 
 	// 4. 用装配好的服务创建运行队列，再接入回复记录。
-	a.assembleSlots(values, inputs, profiles)
-	if err := a.messages.Replies.Open(filepath.Join(dir, "runtime"), profiles.ReplySettings); err != nil {
-		return nil, err
-	}
-	return a, nil
+	s.assembleSlots(lifetime, a, profiles)
+	return a, a.messages.Replies.Open(filepath.Join(dir, "runtime"), profiles.ReplySettings)
 }
 
 // assembleShared 打开媒体存储，并准备路由依赖的初始权限、默认实例和按钮服务。
@@ -176,19 +207,30 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 				return inv.ServiceContinuation(ctx, parent, deadline)
 			}
 			return a.router.CallContinuation(ctx, inv, parent, deadline)
-		}})
+		},
+	})
 
-	a.router = router.New(router.Options{MessageContent: a.settings.LogMessageContent, Trace: a.trace, Agent: a.store.Component.AgentID, Dispatched: a.dispatchObserver(), Profiles: profiles, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
-		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming, Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm, Policy: a.policy, CommandState: a.policy.CommandState, CommandNames: a.policy.CommandNames,
+	a.router = router.New(router.Options{
+		MessageContent: a.settings.LogMessageContent, Trace: a.trace, Agent: a.store.Component.AgentID, Dispatched: a.dispatchObserver(),
+		Profiles: profiles, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout,
+		Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
+		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming,
+		Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm,
+		Policy: a.policy, CommandState: a.policy.CommandState, CommandNames: a.policy.CommandNames,
 		Continuations: a.continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
 		SendReply: router.BindReplySender(a.mux.Call),
 		PreEvent: func(ctx context.Context, ev *pb.Event) (*pb.EventPayload, bool, error) {
 			return a.hooks.PreEvent(ctx, ev)
-		}})
+		},
+	})
 	a.router.RegisterCommandList(a.mux)
 
 	// 2. 完成 Router 回调的目标，随后由消息服务拥有出站与回复观察。
-	hooks := hook.New(a.router, hook.Options{Prepare: a.media.PrepareIncoming, Restore: a.media.RestoreIncoming, AfterSendConcurrency: v.AfterSendConcurrency, AfterSendCapacity: v.AfterSendCapacity, RequestTimeout: v.RequestTimeout, AcquireActivity: acquireActivity})
+	hooks := hook.New(a.router, hook.Options{
+		Prepare: a.media.PrepareIncoming, Restore: a.media.RestoreIncoming,
+		AfterSendConcurrency: v.AfterSendConcurrency, AfterSendCapacity: v.AfterSendCapacity,
+		RequestTimeout: v.RequestTimeout, AcquireActivity: acquireActivity,
+	})
 	a.hooks = hooks
 	messages := message.New(a.adapters, a.router, a.policy, a.media.LeaseForSend, a.buttons.Issue, v.RequestTimeout, hooks)
 	messages.SetIncomingChain(a.media.PrepareIncomingChain)
@@ -218,8 +260,9 @@ func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 ) {
 	// 1. 登记只有 Core 能提供的固定服务。
 	conversation.New(a.store.Conversation).Register(a.mux)
-	a.mux.Handle(execution.Service, a.recordExecution)
-	a.mux.Handle(execution.UsageService, a.queryUsage)
+	reports := &executionRPC{store: a.store, current: a.router.Caller, capture: a.settings.ExecutionCapture, trace: a.trace.Store}
+	a.mux.Handle(execution.Service, reports.recordExecution)
+	a.mux.Handle(execution.UsageService, reports.queryUsage)
 	a.mux.Handle(wire.ServiceRenderSettings, a.renderSettings)
 	a.tools = tool.New(a.store, a.router, profiles, a.store.Component.AgentID)
 	a.tools.Register(a.mux)
@@ -232,9 +275,16 @@ func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 	a.pubsub.Register(a.mux)
 
 	// 2. 让工具调用与请求转发共用 Broker 的调用链。
-	a.broker = broker.New(broker.Options{Router: a.router, RequestTimeout: v.RequestTimeout, MaxDepth: v.CallChainMaxDepth, Metrics: a.metrics, Agent: a.store.Component.AgentID, EnsureActive: ensureActive, Continuations: a.continuations})
-	a.tools.RegisterInvoke(a.mux, tool.InvokeOptions{Dispatch: a.broker.DispatchTool, EnsureActive: ensureActive, Adapters: a.adapters, Buttons: a.buttons, CheckSessionAccess: a.policy.CheckSessionAccess,
-		ConfirmTimeout: v.ToolConfirmTimeout, DefaultLocale: func() string { return a.settings.Settings().DefaultLocale }})
+	a.broker = broker.New(broker.Options{
+		Router: a.router, RequestTimeout: v.RequestTimeout, MaxDepth: v.CallChainMaxDepth,
+		Metrics: a.metrics, Agent: a.store.Component.AgentID, EnsureActive: ensureActive,
+		Continuations: a.continuations,
+	})
+	a.tools.RegisterInvoke(a.mux, tool.InvokeOptions{
+		Dispatch: a.broker.DispatchTool, EnsureActive: ensureActive,
+		Adapters: a.adapters, Buttons: a.buttons, CheckSessionAccess: a.policy.CheckSessionAccess,
+		ConfirmTimeout: v.ToolConfirmTimeout, DefaultLocale: func() string { return a.settings.Settings().DefaultLocale },
+	})
 	a.mux.Forward(a.broker.Call)
 }
 
@@ -285,51 +335,49 @@ func (a *assembly) assembleScheduler(v tune.Values, runtimeClock clock.Clock, en
 	}
 }
 
-// componentInputs 保存 Core 启动时选定的开发组件与进程资源。
-type componentInputs struct {
-	Harness         *inproc.Harness
-	Output          *logging.Output
-	Environment     map[string]string
-	Stdio           bool
-	RuntimeAdapters map[string]settings.AdapterSettings
-	PluginConfigs   map[string]json.RawMessage
-	Lifetime        context.Context
-	Stopping        <-chan struct{}
+// assembleSlots 在固定服务和调度器就绪后创建组件运行队列。
+func (s *startup) assembleSlots(lifetime context.Context, a *assembly, profiles profile.Reader) {
+	output := s.core.output
+	registry := slots.NewRegistry(a.store, a.dir, s.options.PluginConfigs)
+	instances := slots.NewInstances(a.adapters, s.options.RuntimeAdapters)
+	bindings := &slots.Bindings{
+		Shared: a.mux.For, Rejected: a.mux.RecordRejected, Adapter: a.bindAdapter,
+		ReleaseCalls: a.broker.Release, ReleaseReplies: a.messages.Replies.Release,
+		Media: a.media, Router: a.router, PubSub: a.pubsub, Scheduler: a.scheduler,
+	}
+	launchOptions := slots.Startup{
+		Harness: s.options.Harness, Environment: s.environment, Stdio: s.options.Stdio,
+		Global: a.global, Profiles: profiles, Levels: output.Levels(),
+		ProcessOutput: output.Plugin, InProcessOutput: output.Component,
+	}
+	countWake := func(id, reason string) { a.metrics.Add(id, metrics.Operation("wake"), metrics.Reason(reason)) }
+	a.slots = slots.New(lifetime, s.core.stopping, registry, instances, bindings, launchOptions, a.settings, s.values, countWake)
 }
 
-// assembleSlots 在固定服务和调度器就绪后创建组件运行队列。
-func (a *assembly) assembleSlots(v tune.Values, inputs componentInputs, profiles profile.Reader) {
-	registry := slots.NewRegistry(a.store, a.dir, inputs.PluginConfigs)
-	instances := slots.NewInstances(a.adapters, inputs.RuntimeAdapters)
-	bindings := &slots.Bindings{Shared: a.mux.For, Rejected: a.mux.RecordRejected, Adapter: a.bindAdapter, ReleaseCalls: a.broker.Release, ReleaseReplies: a.messages.Replies.Release, Media: a.media, Router: a.router, PubSub: a.pubsub, Scheduler: a.scheduler}
-	startup := slots.Startup{Harness: inputs.Harness, Environment: inputs.Environment, Stdio: inputs.Stdio, Global: a.global, Profiles: profiles, Levels: inputs.Output.Levels(), ProcessOutput: inputs.Output.Plugin, InProcessOutput: inputs.Output.Component}
-	countWake := func(id, reason string) { a.metrics.Add(id, metrics.Operation("wake"), metrics.Reason(reason)) }
-	a.slots = slots.New(inputs.Lifetime, inputs.Stopping, registry, instances, bindings, startup, a.settings, v, countWake)
+// bindPluginRPC 在组件启动前注册固定服务。插件和 HTTP 入口使用同一组编辑器和写锁。
+func (a *assembly) bindPluginRPC(installer *componentops.Installer, config *apply.Editor, profiles *edit.Editor) {
+	(&configuration.RPCHandler{PatchOwn: config.PatchOwn}).Register(a.mux)
+	(&packageapi.RPCHandler{
+		Catalog: installer.Catalog, Installer: installer, Locks: installer.Locks, Policy: a.policy, Store: a.store.Component,
+	}).Register(a.mux)
+	(&profileapi.RPCHandler{
+		Editor: profiles, CatalogLock: installer.CatalogLock, InstanceLock: installer.InstanceLock,
+		Policy: a.policy, AgentID: a.router.AgentID, CommandsChanged: a.router.CommandsChanged,
+	}).Register(a.mux)
 }
 
 // bindAdapter 每次只向新建的私有分发表登记当前 Adapter 的入口。
 func (a *assembly) bindAdapter(install component.Install, caller router.Caller, fixture bool) (*remote.Process, wire.Handler) {
-	process := remote.New(remote.Options{AdapterID: install.AdapterID, PluginID: install.PluginID, Store: a.store.Chat, Registry: a.adapters, Sink: a.router, RegisterIncoming: a.media.RegisterIncoming, FixtureCapabilities: fixture})
+	process := remote.New(remote.Options{
+		AdapterID: install.AdapterID, PluginID: install.PluginID, Store: a.store.Chat,
+		Registry: a.adapters, Sink: a.router, Menus: a.router,
+		RegisterIncoming: a.media.RegisterIncoming, FixtureCapabilities: fixture,
+	})
 	local := a.mux.NewPrivate()
-	process.Services(local)
-	return process, local.For(caller)
-}
-
-// dispatchObserver 将分发结果交给本次同进程套件；没有观察者时返回 nil。
-func (a *assembly) dispatchObserver() func(router.Dispatch) {
-	if harness := a.harness; harness != nil && harness.Dispatched != nil {
-		return func(d router.Dispatch) {
-			result := inproc.Dispatch{Started: d.Started, TraceIDs: d.TraceIDs, InstanceID: d.InstanceID, SourceEventID: d.SourceEventID, Waiting: d.Waiting}
-			for _, outcome := range d.Outcomes {
-				result.Outcomes = append(result.Outcomes, inproc.Outcome{TraceID: outcome.TraceID, PluginID: outcome.PluginID, RouteID: outcome.RouteID, ErrorCode: int32(outcome.Err.GetCode()), SafeMessage: outcome.Err.GetSafeMessage(), Waiting: outcome.Waiting})
-			}
-			for _, diagnostic := range d.Diagnostics {
-				result.Diagnostics = append(result.Diagnostics, inproc.Diagnostic{Phase: string(diagnostic.Phase), TraceID: diagnostic.TraceID, PluginID: diagnostic.PluginID, RouteID: diagnostic.RouteID, ErrorCode: int32(diagnostic.Err.GetCode()), SafeMessage: diagnostic.Err.GetSafeMessage()})
-			}
-			harness.Dispatched(result)
-		}
+	for _, name := range session.AdapterServices() {
+		local.Handle(name, process.Handle)
 	}
-	return nil
+	return process, local.For(caller)
 }
 
 // optionInstances 列出已由当前安装组件拥有的配置实例。
@@ -357,52 +405,6 @@ func (a *assembly) optionInstances(ctx context.Context) ([]coreoptions.AdapterIn
 	return instances, nil
 }
 
-// validateComponents 核对开发描述之间及其与现有安装的身份，拒绝重复或冲突的组件声明。
-func validateComponents(components []launch.Development, installs []component.Install) error {
-	ids := make(map[string]bool)
-	adapters := make(map[string]bool)
-	agent := false
-	for _, entry := range components {
-		m := entry.Manifest
-		if ids[m.ID] {
-			return fmt.Errorf("duplicate component ID %s", m.ID)
-		}
-		ids[m.ID] = true
-
-		if m.Role == component.RoleAgent {
-			if agent {
-				return fmt.Errorf("duplicate agent component %s", m.ID)
-			}
-			agent = true
-		}
-
-		if m.AdapterID != "" {
-			if adapters[m.AdapterID] {
-				return fmt.Errorf("duplicate adapter_id %s", m.AdapterID)
-			}
-			adapters[m.AdapterID] = true
-		}
-
-		// 开发组件只能替换同角色、同平台的开发安装，不能占用正式安装或其他实例的身份。
-		for _, installed := range installs {
-			if installed.Uninstalled {
-				continue
-			}
-			if installed.PluginID == m.ID {
-				if installed.Source != component.DevelopmentSource || installed.Role != m.Role || installed.AdapterID != m.AdapterID {
-					return fmt.Errorf("component %s conflicts with installed component", m.ID)
-				}
-			} else if m.AdapterID != "" && installed.AdapterID == m.AdapterID {
-				return fmt.Errorf("adapter_id %s conflicts with installed component %s", m.AdapterID, installed.PluginID)
-			} else if m.Role == component.RoleAgent && installed.Role == component.RoleAgent {
-				return fmt.Errorf("agent conflicts with installed component %s", installed.PluginID)
-			}
-		}
-	}
-
-	return nil
-}
-
 // commandMetadata 返回当前开发描述或已安装清单的名称和简介。
 func (a *assembly) commandMetadata(ctx context.Context, id string) (string, string, error) {
 	if entry, ok := a.slots.Registry.Development(id); ok {
@@ -422,45 +424,3 @@ func (a *assembly) commandMetadata(ctx context.Context, id string) (string, stri
 	}
 	return parsed.Manifest.Name, parsed.Manifest.Description, nil
 }
-
-// bindHarnessScheduler 将手动触发入口交给同进程套件，并把调度回包转换成分发结果。
-func (a *assembly) bindHarnessScheduler(harness *inproc.Harness) {
-	completed := func(pluginID, routeID string, notify func(inproc.Dispatch)) func(string, wire.Response, error) {
-		return func(runID string, response wire.Response, err error) {
-			failure := response.Err
-			if err != nil {
-				var callError *wire.CallError
-				if errors.As(err, &callError) {
-					failure = callError.ErrorInfo
-				} else {
-					failure = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
-				}
-			} else if failure == nil {
-				outcome := &pb.HandlerOutcome{}
-				if response.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || response.Payload.SchemaID != validate.SchemaID(outcome) || response.Payload.SchemaVersion != 1 {
-					failure = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "invalid scheduled HandlerOutcome schema"}
-				} else if err := proto.Unmarshal(response.Payload.Bytes, outcome); err != nil {
-					failure = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
-				}
-			}
-			notify(inproc.Dispatch{RunID: runID, Outcomes: []inproc.Outcome{{PluginID: pluginID, RouteID: routeID, ErrorCode: int32(failure.GetCode()), SafeMessage: failure.GetSafeMessage()}}})
-		}
-	}
-	harness.Trigger = func(ctx context.Context, pluginID, jobID string, notify func(inproc.Dispatch)) error {
-		return a.scheduler.Trigger(ctx, pluginID, jobID, completed(pluginID, "job."+jobID, notify))
-	}
-	harness.TriggerTask = func(ctx context.Context, pluginID, taskName, key string, notify func(inproc.Dispatch)) error {
-		return a.scheduler.TriggerTask(ctx, pluginID, taskName, key, completed(pluginID, "task."+taskName, notify))
-	}
-}
-
-type harnessClock struct{ h *inproc.Harness }
-
-// Now 读取同进程测试套件的当前时间。
-func (c harnessClock) Now() time.Time { return c.h.Now() }
-
-// AfterFunc 沿同一套件时钟登记到期回调。
-func (c harnessClock) AfterFunc(d time.Duration, f func()) clock.Timer { return c.h.AfterFunc(d, f) }
-
-// NewTimer 沿同一套件时钟登记到期通知。
-func (c harnessClock) NewTimer(d time.Duration) clock.Timer { return c.h.NewTimer(d) }
