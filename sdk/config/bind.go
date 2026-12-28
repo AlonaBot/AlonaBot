@@ -4,19 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-const (
-	// configTag names the struct tag that sets a field's config path.
-	configTag = "config"
-	// skipField marks a struct field that Bind must leave unchanged.
-	skipField = "-"
-)
+// skipField marks a struct field that Bind must leave unchanged.
+const skipField = "-"
 
 // Bind fills a struct with values from this view of the configuration.
 //
@@ -99,7 +93,7 @@ func bindStruct(dst reflect.Value, view registry.Config) error {
 		if !field.IsExported() {
 			continue
 		}
-		key := fieldPath(field)
+		key := registry.ConfigFieldPath(field)
 		if key == skipField {
 			continue
 		}
@@ -113,32 +107,6 @@ func bindStruct(dst reflect.Value, view registry.Config) error {
 		}
 	}
 	return nil
-}
-
-// fieldPath returns a path relative to the current object or "-" to skip.
-// A config tag uses its exact text. An empty config tag is an error at
-// lookup time. A json tag like ",omitempty" does not name the field.
-// In that case use the Go field name and ignore the option.
-func fieldPath(field reflect.StructField) string {
-	if path, ok := field.Tag.Lookup(configTag); ok {
-		return path
-	}
-	if name, _, _ := strings.Cut(field.Tag.Get("json"), ","); name != "" {
-		return name
-	}
-
-	// Keep acronyms together so URLValue becomes url_value.
-	chars := []rune(field.Name)
-	var name strings.Builder
-	for i, ch := range chars {
-		if i > 0 && unicode.IsUpper(ch) && chars[i-1] != '_' {
-			if !unicode.IsUpper(chars[i-1]) || i+1 < len(chars) && unicode.IsLower(chars[i+1]) {
-				name.WriteByte('_')
-			}
-		}
-		name.WriteRune(unicode.ToLower(ch))
-	}
-	return name.String()
 }
 
 // bindValue writes one field into the copy of dst.

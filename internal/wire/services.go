@@ -211,3 +211,6 @@ const ServiceDescribeMessage = "core.message.describe"
 
 // ServiceAdapterCheckMessage 调用实例可选的只读组合预检。
 const ServiceAdapterCheckMessage = adapterops.CheckMessageRPC
+
+// ServiceConfigPatch 热更新调用插件的基础配置。
+const ServiceConfigPatch = "core.config.patch"

@@ -222,3 +222,19 @@ func (v Config) WithOverrides(overrides map[string]json.RawMessage) (Config, err
 	view, err := registry.Config(v).WithOverrides(overrides)
 	return Config(view), err
 }
+
+// WithString returns a copy with one string or text field changed. Assign it
+// back to the bound list before saving. An empty string clears a secret.
+//
+//	row, err := settings.Parsers[i].WithString("credential", "")
+//	if err != nil { return err }
+//	settings.Parsers[i] = row
+//
+// See [Templates].
+//
+// [Templates]: https://alonabot.github.io/en/docs/reference/config-schema#templates-and-template-lists
+func (t Template) WithString(key, value string) (Template, error) {
+	current := registry.ConfigTemplate{Config: registry.Config(t.Config)}
+	row, err := current.WithString(key, value)
+	return Template{Config(row.Config)}, err
+}

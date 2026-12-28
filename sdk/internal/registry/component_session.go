@@ -98,7 +98,11 @@ func WireSession(ctx context.Context) (*wire.Session, error) {
 
 // Ready selects and checks one activation for the entire call.
 func Ready(ctx context.Context) (ReadySession, error) {
-	runtime := componentFor(ctx)
+	return componentFor(ctx).ready()
+}
+
+// ready checks the selected launch even if the process default changes concurrently.
+func (runtime *Component) ready() (ReadySession, error) {
 	if runtime == nil {
 		return ReadySession{}, &errcode.Error{Code: errcode.FailedPrecondition, Message: "plugin session is not active"}
 	}

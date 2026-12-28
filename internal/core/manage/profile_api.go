@@ -550,6 +550,9 @@ func (s *Service) setServiceProfileField(ctx context.Context, profiles *profile.
 	// 2. 默认配置写入 Pending，其余配置文件即时发布覆盖。
 	reloading := selectedID == profile.Default
 	if reloading {
+		if err := s.reconcileBeforeConfigWrite(ctx, pluginID); err != nil {
+			return nil, nil, err
+		}
 		configurations := s.configurations()
 		if _, found, err := configurations.Pending(ctx, pluginID); err != nil {
 			return nil, nil, err
@@ -630,6 +633,10 @@ func (s *Service) replaceServiceProfileField(ctx context.Context, profiles *prof
 		if err := schema.ValidateProfileValue(request.Path, newRaw); err != nil {
 			return nil, nil, err
 		}
+	}
+
+	if err := s.reconcileBeforeConfigWrite(ctx, pluginID); err != nil {
+		return nil, nil, err
 	}
 
 	// 2. 读取同一凭证持有的发布草稿，并收集返回结果所需的配置文件摘要。

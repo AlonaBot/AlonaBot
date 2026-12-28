@@ -96,6 +96,7 @@ func (c *Core) newManagement(ctx context.Context, components []runtime.Developme
 	management := manage.New(options)
 	c.management = management
 	management.RegisterProfiles(c.assembly.mux)
+	management.RegisterConfigPatch(c.assembly.mux)
 	management.RegisterPackages(c.assembly.mux)
 	return management, bundles, nil
 }

@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
 // Config holds one object at a fixed revision or a function that reads
@@ -33,7 +36,8 @@ type Config struct {
 	path valuePath
 
 	// templateKey is empty for ordinary objects and unselected templates.
-	templateKey string
+	templateKey  string
+	templateJSON json.RawMessage
 
 	// source holds the original document for this revision.
 	// A child uses it if the caller applies Profile overrides.
@@ -240,6 +244,9 @@ func (v Config) WithOverrides(overrides map[string]json.RawMessage) (Config, err
 	// the selected template's fields.
 	values, err := decodeValues(v.declarations, raw, v.path, source)
 	values.templateKey = v.templateKey
+	if v.templateKey != "" {
+		values.templateJSON = raw
+	}
 	return values, err
 }
 
@@ -503,6 +510,7 @@ func decodeTemplate(templateItems func(string) []*configschema.Field, raw json.R
 			return ConfigTemplate{}, err
 		}
 		values.templateKey = key
+		values.templateJSON = raw
 		return ConfigTemplate{Config: values}, nil
 	}
 	return ConfigTemplate{Config: Config{path: path, source: source}}, nil
@@ -513,3 +521,67 @@ func decodeTemplate(templateItems func(string) []*configschema.Field, raw json.R
 // resolve must return the current object and allow concurrent calls.
 // Do not return another view that defers the read.
 func BindConfig(resolve func() Config) Config { return Config{resolve: resolve} }
+
+// ConfigFieldPath returns a path relative to the current object or "-" to skip.
+// A config tag uses its exact text. An empty config tag is an error at
+// lookup time. A json tag like ",omitempty" does not name the field.
+// In that case use the Go field name and ignore the option.
+func ConfigFieldPath(field reflect.StructField) string {
+	if path, ok := field.Tag.Lookup("config"); ok {
+		return path
+	}
+	if name, _, _ := strings.Cut(field.Tag.Get("json"), ","); name != "" {
+		return name
+	}
+
+	// Keep acronyms together so URLValue becomes url_value.
+	chars := []rune(field.Name)
+	var name strings.Builder
+	for i, ch := range chars {
+		if i > 0 && unicode.IsUpper(ch) && chars[i-1] != '_' {
+			if !unicode.IsUpper(chars[i-1]) || i+1 < len(chars) && unicode.IsLower(chars[i+1]) {
+				name.WriteByte('_')
+			}
+		}
+		name.WriteRune(unicode.ToLower(ch))
+	}
+	return name.String()
+}
+
+// WithString returns an independent template with one declared string changed.
+func (v ConfigTemplate) WithString(key, value string) (ConfigTemplate, error) {
+	entry, ok := v.fields[key]
+	if !ok || (entry.fieldType != configschema.TypeString && entry.fieldType != configschema.TypeText) {
+		return ConfigTemplate{}, fmt.Errorf("config: %s: expected a string field", v.path.child(key))
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(v.templateJSON, &fields); err != nil {
+		return ConfigTemplate{}, err
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return ConfigTemplate{}, err
+	}
+	fields[key] = encoded
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		return ConfigTemplate{}, err
+	}
+	next, err := decodeValues(v.declarations, raw, v.path, v.source)
+	if err != nil {
+		return ConfigTemplate{}, err
+	}
+	next.templateKey, next.templateJSON = v.templateKey, raw
+	return ConfigTemplate{next}, nil
+}
+
+// TemplateValue rejects rows bound to a different plugin, Profile or revision.
+func (v Config) TemplateValue(row ConfigTemplate) (any, error) {
+	if row.source != v.source {
+		return nil, errcode.FailedPrecondition.New("template is not from the current base configuration")
+	}
+	if row.templateKey == "" {
+		return map[string]any{}, nil
+	}
+	return map[string]json.RawMessage{row.templateKey: row.templateJSON}, nil
+}
