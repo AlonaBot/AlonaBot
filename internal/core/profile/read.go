@@ -85,17 +85,7 @@ func (r Reader) profileView(ctx context.Context, id string, target *pb.Target) (
 			return View{}, err
 		}
 		selected := targetProfile(profiles, target)
-		plugins, err := profiles.Plugins(selected.ID)
-		if err != nil {
-			return View{}, err
-		}
-		view := View{ProfileID: selected.ID, Enabled: true}
-		for _, plugin := range plugins {
-			if plugin.PluginID == id {
-				view.Enabled = plugin.Enabled
-				break
-			}
-		}
+		view := View{ProfileID: selected.ID, Enabled: profiles.PluginEnabled(selected.ID, id)}
 
 		// 3. 以同一代次的有效配置为基础合并覆盖，供消息匹配使用。
 		if r.CodeConfig != nil {

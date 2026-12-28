@@ -2,6 +2,7 @@ package profile
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
@@ -18,6 +19,25 @@ type Plugin struct {
 
 // TableName 指定插件开关表。
 func (Plugin) TableName() string { return "profile_plugin" }
+
+// SessionPluginEnabled 在同一快照中读取目标会话的配置文件和插件开关，未单独设置时启用。
+func (s *Store) SessionPluginEnabled(ctx context.Context, instance, session, defaultID, pluginID string) (bool, error) {
+	var enabled bool
+	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
+		id, err := sessionProfileID(tx, instance, session, defaultID)
+		if err != nil {
+			return err
+		}
+		var row Plugin
+		result := tx.Where(&Plugin{ProfileID: id, PluginID: pluginID}).Find(&row)
+		if result.Error != nil {
+			return result.Error
+		}
+		enabled = result.RowsAffected == 0 || row.Enabled
+		return nil
+	}, &sql.TxOptions{ReadOnly: true})
+	return enabled, err
+}
 
 // PatchPlugin 原子更新开关与覆盖；validate 校验更新后的插件覆盖全集，nil 跳过集合校验。
 func (s *Store) PatchPlugin(ctx context.Context, profileID, pluginID string, enabled *bool, values map[string]json.RawMessage, validate OverrideValidator) error {

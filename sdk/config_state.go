@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"crypto/sha512"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -29,7 +30,7 @@ func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (registr
 				return nil, errcode.FailedPrecondition.New("plugin session has stopped")
 			}
 			defer l.runtime.callbacks.Done()
-			return callConfigLoad(ctx, root, raw)
+			return callConfigLoad(ctx, root, raw, nil)
 		}
 	}
 	// Development generations read edited configuration again. A normal resume keeps the confirmed values.
@@ -44,11 +45,12 @@ func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (registr
 	return prepared, nil
 }
 
-// configUpdate holds the original request, candidate and latest response under Plugin.configMu.
+// configUpdate retains the input fingerprint for idempotent retries after releasing the candidate.
 type configUpdate struct {
-	request  *pb.ConfigUpdateRequest
-	prepared registry.PreparedConfig
-	result   *pb.ConfigUpdateResponse
+	baseRevision uint64
+	input        [sha512.Size384]byte
+	prepared     registry.PreparedConfig
+	result       *pb.ConfigUpdateResponse
 }
 
 // updateConfig serializes configuration operations and retains the outcome by operation ID within the Session.
@@ -79,8 +81,7 @@ func (p *Plugin) updateConfig(ctx context.Context, in *wire.Inbound) wire.Respon
 		return p.applyConfigUpdate(ctx, update)
 	case wire.ServiceConfigDiscard:
 		if update.result.State == "prepared" {
-			update.result.State = "discarded"
-			update.prepared = registry.PreparedConfig{}
+			update.finish("discarded")
 		}
 	case wire.ServiceConfigStatus:
 	}
@@ -91,7 +92,7 @@ func (p *Plugin) updateConfig(ctx context.Context, in *wire.Inbound) wire.Respon
 // Reusing an operation ID requires identical input. The caller holds p.configMu.
 func (p *Plugin) prepareConfigUpdate(ctx context.Context, request *pb.ConfigUpdateRequest, update *configUpdate) wire.Response {
 	if update != nil {
-		if update.request.BaseRevision != request.BaseRevision || update.request.Revision != request.Revision || update.request.ConfigJson != request.ConfigJson {
+		if update.baseRevision != request.BaseRevision || request.Revision != request.BaseRevision+1 || update.input != sha512.Sum384([]byte(request.ConfigJson)) {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "operation_id has different config input")
 		}
 		return adapterResponse(update.result, nil)
@@ -108,7 +109,7 @@ func (p *Plugin) prepareConfigUpdate(ctx context.Context, request *pb.ConfigUpda
 	var loader func(context.Context, json.RawMessage) (json.RawMessage, error)
 	if p.onConfigLoad != nil {
 		loader = func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
-			return callConfigLoad(ctx, p, raw)
+			return callConfigLoad(ctx, p, raw, current.raw)
 		}
 	}
 	prepared, err := registry.PrepareConfig(ctx, loader, schema, []byte(request.ConfigJson), false)
@@ -128,8 +129,16 @@ func (p *Plugin) prepareConfigUpdate(ctx context.Context, request *pb.ConfigUpda
 	for _, c := range prepared.Corrections {
 		result.Corrections = append(result.Corrections, &pb.ConfigCorrection{Path: c.Path, Reason: string(c.Reason), OriginalJson: string(c.Old)})
 	}
-	p.configUpdates[request.OperationId] = &configUpdate{request: request, prepared: prepared, result: result}
+	p.configUpdates[request.OperationId] = &configUpdate{baseRevision: request.BaseRevision, input: sha512.Sum384([]byte(request.ConfigJson)), prepared: prepared, result: result}
 	return adapterResponse(result, nil)
+}
+
+// finish keeps the outcome for status and retries. Only prepare needs values and corrections.
+func (update *configUpdate) finish(state string) {
+	update.result.State = state
+	update.result.ConfigJson = ""
+	update.result.Corrections = nil
+	update.prepared = registry.PreparedConfig{}
 }
 
 // applyConfigUpdate applies a prepared candidate with p.configMu held.
@@ -139,7 +148,7 @@ func (p *Plugin) applyConfigUpdate(ctx context.Context, update *configUpdate) wi
 		return adapterResponse(update.result, nil)
 	}
 	current := p.configState.Load()
-	if current.revision != update.request.BaseRevision {
+	if current.revision != update.baseRevision {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "prepared config has a stale base revision")
 	}
 	if update.result.Mode == string(configschema.ReloadRestart) {
@@ -158,30 +167,31 @@ func (p *Plugin) applyConfigUpdate(ctx context.Context, update *configUpdate) wi
 		update.result.State = "applying"
 		if err := callConfigChanged(ctx, p, config.Change{PreviousRevision: current.revision, Revision: next.revision,
 			Old: current.base, New: next.base, ChangedPaths: slices.Clone(update.result.ChangedPaths)}); err != nil {
-			update.result.State, update.result.ErrorMessage = "failed", err.Error()
+			update.result.ErrorMessage = configSafeError(err, current.raw, next.raw)
+			update.finish("failed")
 			return adapterResponse(update.result, nil)
 		}
 		p.configState.Store(next)
 	}
 
-	update.result.State = "applied"
+	update.finish("applied")
 	return adapterResponse(update.result, nil)
 }
 
 // callConfigLoad invokes the load callback, logs its failure and converts a panic to an error.
 // The SDK runs it on a separate goroutine, where an unrecovered panic would end the process.
-func callConfigLoad(ctx context.Context, p *Plugin, raw json.RawMessage) (loaded json.RawMessage, err error) {
+func callConfigLoad(ctx context.Context, p *Plugin, raw, previous json.RawMessage) (loaded json.RawMessage, err error) {
 	ctx, leave := enterComponentLog(ctx)
 	defer leave()
 	defer func() {
 		if value := recover(); value != nil {
-			logPanic(ctx, "OnConfigLoad", value)
 			err = fmt.Errorf("OnConfigLoad panicked: %v", value)
+			logPanic(ctx, "OnConfigLoad", configSafeError(err, raw, previous))
 		}
 	}()
-	loaded, err = p.onConfigLoad(ctx, raw)
+	loaded, err = p.onConfigLoad(ctx, slices.Clone(raw))
 	if err != nil {
-		registry.Logger(ctx).Error(fmt.Sprintf("OnConfigLoad rejected the configuration: %v", err), "err", err)
+		registry.Logger(ctx).Error("OnConfigLoad rejected the configuration", "err", configSafeError(err, raw, previous))
 	}
 	return loaded, err
 }

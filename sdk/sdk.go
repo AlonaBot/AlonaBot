@@ -243,6 +243,8 @@ func run(root *Plugin, l launch, binding componentresources.Binding) (err error)
 	if err := prepare(conn, l, ack, root, reg); err != nil {
 		return err
 	}
+	root.configSession.Store(l.runtime)
+	defer root.configSession.Store(nil)
 	sess, a, err := activate(conn, l, ack, root, reg)
 	if err != nil {
 		return err

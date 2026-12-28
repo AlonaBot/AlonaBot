@@ -57,6 +57,9 @@ func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationAp
 	if !manualMigrationApproved && s.opt.Components.State(id) != "Activated" {
 		return precondition("reload requires an activated component")
 	}
+	if err := s.reconcileBeforeConfigWrite(ctx, id); err != nil {
+		return err
+	}
 	if in.Source == component.DevelopmentSource {
 		if manualMigrationApproved {
 			return precondition("manual migration requires an installed external candidate")

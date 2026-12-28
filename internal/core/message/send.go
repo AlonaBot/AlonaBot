@@ -125,6 +125,13 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: rejectedTarget}, sendError)
 	}
 
+	// 配置文件命令仍需向原会话回执，其他在途输出按目标的最新开关判断。
+	if !invocation.ProfileReply() || !proto.Equal(target, defaultTarget) {
+		if failure := s.router.CheckAgentAccess(ctx, caller.PluginID, target); failure != nil {
+			return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, failure)
+		}
+	}
+
 	// 2. 在已选定的 Adapter 上准备可发送的回复。先检查原始消息；添加引用等回复内容后再检查一遍。
 	instance, ok := s.adapters.Resolve(ctx, target.GetAdapterInstanceId())
 	if !ok {

@@ -12,6 +12,28 @@ func (r *Router) Profile(ctx context.Context, pluginID string, target *pb.Target
 	return r.profiles.Resolve(ctx, pluginID, target)
 }
 
+// CheckAgentAccess 在会话服务调用和消息投递时复核 Agent 开关。无会话的管理调用不受影响。
+func (r *Router) CheckAgentAccess(ctx context.Context, pluginID string, target *pb.Target) *pb.ErrorInfo {
+	if target.GetChatId() == "" || r.agent == nil {
+		return nil
+	}
+	agent, err := r.agent(ctx)
+	if err != nil {
+		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
+	}
+	if pluginID != agent {
+		return nil
+	}
+	enabled, err := r.profiles.Store.Profile.SessionPluginEnabled(ctx, target.GetAdapterInstanceId(), profile.TargetSession(target), profile.Default, pluginID)
+	if err != nil {
+		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
+	}
+	if !enabled {
+		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "agent is disabled for this profile"}
+	}
+	return nil
+}
+
 // encodedProfile 将默认配置文件 ID 编码为空串，保留自定义 ID。
 func encodedProfile(id string) string {
 	if id == profile.Default {

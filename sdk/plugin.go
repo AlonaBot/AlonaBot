@@ -86,8 +86,9 @@ type Plugin struct {
 	callbacks       map[string]bool
 	metadata        componentresources.Metadata
 	binding         componentresources.Binding // set under the runtime lock; shared by the root plugin and its subplugins
-	configState     configSnapshots            // publishes base values, overrides and revision together
-	configMu        sync.Mutex                 // serializes config and profile writes; reads use the published state
+	configSession   atomic.Pointer[componentSession]
+	configState     configSnapshots // publishes base values, overrides and revision together
+	configMu        sync.Mutex      // serializes config and profile writes; reads use the published state
 	configUpdates   map[string]*configUpdate
 	running         atomic.Bool
 	errs            []error

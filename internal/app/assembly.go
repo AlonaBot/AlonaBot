@@ -158,13 +158,17 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 	a.continuations = continuation.New(continuation.Options{Clock: runtimeClock, Max: v.ContinuationMax, Timeout: v.ContinuationTimeout, Prepare: a.media.PrepareIncoming, AcquireActivity: acquireActivity,
 		Caller: func(id string) (router.Caller, bool) { return a.router.Caller(id) },
 		Call: func(ctx context.Context, inv *router.Invocation, parent uint64, deadline time.Time) (wire.Response, error) {
+			// 停用可能发生在原 Handler 获准之后、延续登记之前。
+			if failure := a.router.CheckAgentAccess(ctx, inv.PluginID, inv.DefaultTarget); failure != nil {
+				return wire.Response{Err: failure}, nil
+			}
 			if inv.ServiceContinuation != nil {
 				return inv.ServiceContinuation(ctx, parent, deadline)
 			}
 			return a.router.CallContinuation(ctx, inv, parent, deadline)
 		}})
 
-	a.router = router.New(router.Options{MessageContent: a.settings.LogMessageContent, Trace: a.trace, Agent: a.agentID, Dispatched: a.dispatchObserver(), Profiles: profiles, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
+	a.router = router.New(router.Options{MessageContent: a.settings.LogMessageContent, Trace: a.trace, Agent: a.store.Component.AgentID, Dispatched: a.dispatchObserver(), Profiles: profiles, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
 		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming, Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm, Policy: a.policy, CommandState: a.policy.CommandState, CommandNames: a.policy.CommandNames,
 		Continuations: a.continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
 		Send: a.mux.Call,
@@ -208,7 +212,7 @@ func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 	a.mux.Handle(execution.Service, a.recordExecution)
 	a.mux.Handle(execution.UsageService, a.queryUsage)
 	a.mux.Handle(wire.ServiceRenderSettings, a.renderSettings)
-	a.tools = tool.New(a.store, a.router, profiles, a.agentID)
+	a.tools = tool.New(a.store, a.router, profiles, a.store.Component.AgentID)
 	a.tools.Register(a.mux)
 
 	// 管理目录的 Adapter 动作声明来自当前活动的组件。
@@ -219,7 +223,7 @@ func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 	a.pubsub.Register(a.mux)
 
 	// 2. 让工具调用与请求转发共用 Broker 的调用链。
-	a.broker = broker.New(broker.Options{Router: a.router, RequestTimeout: v.RequestTimeout, MaxDepth: v.CallChainMaxDepth, Metrics: a.metrics, Agent: a.agentID, EnsureActive: ensureActive, Continuations: a.continuations})
+	a.broker = broker.New(broker.Options{Router: a.router, RequestTimeout: v.RequestTimeout, MaxDepth: v.CallChainMaxDepth, Metrics: a.metrics, Agent: a.store.Component.AgentID, EnsureActive: ensureActive, Continuations: a.continuations})
 	a.tools.RegisterInvoke(a.mux, tool.InvokeOptions{Dispatch: a.broker.DispatchTool, EnsureActive: ensureActive, Adapters: a.adapters, Buttons: a.buttons, CheckSessionAccess: a.policy.CheckSessionAccess,
 		ConfirmTimeout: v.ToolConfirmTimeout, DefaultLocale: func() string { return a.settings.Settings().DefaultLocale }})
 	a.mux.Forward(a.broker.Call)
@@ -246,7 +250,7 @@ func (a *assembly) renderSettings(_ context.Context, caller router.Caller, in *w
 func (a *assembly) assembleOptions(v tune.Values) {
 	a.options = coreoptions.New(coreoptions.Options{Schema: func(id string, kind coreoptions.SchemaKind) (*configschema.Schema, bool) {
 		return a.runtime.OptionSchema(id, kind)
-	}, Router: a.router, Broker: a.broker, Chats: a.store.Chat.List, Page: v.OptionsPage, Agent: a.agentID, Instances: a.optionInstances})
+	}, Router: a.router, Broker: a.broker, Chats: a.store.Chat.List, Page: v.OptionsPage, Agent: a.store.Component.AgentID, Instances: a.optionInstances})
 }
 
 // assembleScheduler 构造调度器并登记固定服务，将手动触发入口交给本次同进程套件。
@@ -361,20 +365,6 @@ func validateComponents(components []runtime.Development, installs []component.I
 	}
 
 	return nil
-}
-
-// agentID 返回首个尚未卸载的 Agent 组件 ID，没有 Agent 时返回空串。
-func (a *assembly) agentID(ctx context.Context) (string, error) {
-	installed, err := a.store.Component.Installs(ctx)
-	if err != nil {
-		return "", err
-	}
-	for _, in := range installed {
-		if in.Role == component.RoleAgent && !in.Uninstalled {
-			return in.PluginID, nil
-		}
-	}
-	return "", nil
 }
 
 // commandMetadata 返回当前开发描述或已安装清单的名称和简介。

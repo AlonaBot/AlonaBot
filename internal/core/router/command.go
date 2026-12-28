@@ -176,11 +176,50 @@ func (r *Router) dispatchRaw(ctx context.Context, ev *pb.Event, event *trustedEv
 	return false
 }
 
+// agentCommand 只匹配注册时的路径，命令别名与管理员改名不改变原路由身份。
+func agentCommand(route *pb.RouteDescriptor, action string) bool {
+	command := route.GetCommand()
+	return command.GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH && slices.Equal(command.GetPath(), []string{"agent", action})
+}
+
+// AgentSwitch 验证父调用确实是对应的启停命令，排除服务调用和延续。
+func (inv *Invocation) AgentSwitch(enabled bool) bool {
+	if inv == nil || inv.Continuation {
+		return false
+	}
+	if enabled {
+		return agentCommand(inv.candidate.route, "on")
+	}
+	return agentCommand(inv.candidate.route, "off")
+}
+
+// ProfileReply 允许原会话接收启停 Agent 或切换至已停用配置文件的命令结果。
+func (inv *Invocation) ProfileReply() bool {
+	if inv == nil || inv.Continuation {
+		return false
+	}
+	return inv.AgentSwitch(false) || inv.AgentSwitch(true) || slices.Equal(inv.candidate.route.GetCommand().GetPath(), []string{"profile"})
+}
+
+// commandProfile 仅为当前 Agent 的管理员恢复命令放行配置文件开关，随后仍须检查命令策略。
+func (r *Router) commandProfile(ctx context.Context, c *candidate, target *pb.Target, actor *pb.Actor) (string, bool, error) {
+	id, enabled, err := r.Profile(ctx, c.pluginID, target)
+	if err != nil || enabled || !agentCommand(c.route, "on") || r.agent == nil || r.policy == nil {
+		return id, enabled, err
+	}
+	agent, err := r.agent(ctx)
+	if err != nil || agent != c.pluginID {
+		return id, false, err
+	}
+	admin, err := r.policy.IsAdmin(ctx, target.GetAdapterId(), actor)
+	return id, admin, err
+}
+
 // commandPolicyFailure 检查命令能否在当前会话执行，并把选定的 Profile 写入 c.profileID；允许时返回 nil。
 // 插件在该 Profile 下停用时返回 FAILED_PRECONDITION。未配置策略时按路由默认开关与权限判断，
 // 否则交给策略检查：拒绝只记 Debug，检查本身失败记 Warn。
 func (r *Router) commandPolicyFailure(ctx context.Context, c *candidate, ev *pb.Event) *pb.ErrorInfo {
-	profileID, enabled, err := r.Profile(ctx, c.pluginID, ev.GetTarget())
+	profileID, enabled, err := r.commandProfile(ctx, c, ev.GetTarget(), ev.GetActor())
 	if err != nil {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
 	}

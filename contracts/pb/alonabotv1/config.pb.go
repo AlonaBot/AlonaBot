@@ -185,6 +185,112 @@ func (x *ConfigUpdateResponse) GetCorrections() []*ConfigCorrection {
 	return nil
 }
 
+// ConfigPatchRequest 由当前 Session 提交基础配置的局部变更，身份由 Core 绑定。
+type ConfigPatchRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	BaseRevision  uint64                 `protobuf:"varint,1,opt,name=base_revision,json=baseRevision,proto3" json:"base_revision,omitempty"`
+	PatchJson     []byte                 `protobuf:"bytes,2,opt,name=patch_json,json=patchJson,proto3" json:"patch_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfigPatchRequest) Reset() {
+	*x = ConfigPatchRequest{}
+	mi := &file_alonabot_v1_config_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigPatchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigPatchRequest) ProtoMessage() {}
+
+func (x *ConfigPatchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_config_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigPatchRequest.ProtoReflect.Descriptor instead.
+func (*ConfigPatchRequest) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_config_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ConfigPatchRequest) GetBaseRevision() uint64 {
+	if x != nil {
+		return x.BaseRevision
+	}
+	return 0
+}
+
+func (x *ConfigPatchRequest) GetPatchJson() []byte {
+	if x != nil {
+		return x.PatchJson
+	}
+	return nil
+}
+
+// ConfigPatchResponse 只返回已提交的修订与变更路径，省略配置值。
+type ConfigPatchResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Revision      uint64                 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	ChangedPaths  []string               `protobuf:"bytes,2,rep,name=changed_paths,json=changedPaths,proto3" json:"changed_paths,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfigPatchResponse) Reset() {
+	*x = ConfigPatchResponse{}
+	mi := &file_alonabot_v1_config_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigPatchResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigPatchResponse) ProtoMessage() {}
+
+func (x *ConfigPatchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_config_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigPatchResponse.ProtoReflect.Descriptor instead.
+func (*ConfigPatchResponse) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_config_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ConfigPatchResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *ConfigPatchResponse) GetChangedPaths() []string {
+	if x != nil {
+		return x.ChangedPaths
+	}
+	return nil
+}
+
 var File_alonabot_v1_config_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_config_proto_rawDesc = "" +
@@ -204,7 +310,14 @@ const file_alonabot_v1_config_proto_rawDesc = "" +
 	"\rchanged_paths\x18\x04 \x03(\tR\fchangedPaths\x12#\n" +
 	"\rerror_message\x18\x05 \x01(\tR\ferrorMessage\x12\x1a\n" +
 	"\brevision\x18\x06 \x01(\x04R\brevision\x12?\n" +
-	"\vcorrections\x18\a \x03(\v2\x1d.alonabot.v1.ConfigCorrectionR\vcorrectionsB6Z4github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1b\x06proto3"
+	"\vcorrections\x18\a \x03(\v2\x1d.alonabot.v1.ConfigCorrectionR\vcorrections\"X\n" +
+	"\x12ConfigPatchRequest\x12#\n" +
+	"\rbase_revision\x18\x01 \x01(\x04R\fbaseRevision\x12\x1d\n" +
+	"\n" +
+	"patch_json\x18\x02 \x01(\fR\tpatchJson\"V\n" +
+	"\x13ConfigPatchResponse\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\x04R\brevision\x12#\n" +
+	"\rchanged_paths\x18\x02 \x03(\tR\fchangedPathsB6Z4github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1b\x06proto3"
 
 var (
 	file_alonabot_v1_config_proto_rawDescOnce sync.Once
@@ -218,14 +331,16 @@ func file_alonabot_v1_config_proto_rawDescGZIP() []byte {
 	return file_alonabot_v1_config_proto_rawDescData
 }
 
-var file_alonabot_v1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_alonabot_v1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_alonabot_v1_config_proto_goTypes = []any{
 	(*ConfigUpdateRequest)(nil),  // 0: alonabot.v1.ConfigUpdateRequest
 	(*ConfigUpdateResponse)(nil), // 1: alonabot.v1.ConfigUpdateResponse
-	(*ConfigCorrection)(nil),     // 2: alonabot.v1.ConfigCorrection
+	(*ConfigPatchRequest)(nil),   // 2: alonabot.v1.ConfigPatchRequest
+	(*ConfigPatchResponse)(nil),  // 3: alonabot.v1.ConfigPatchResponse
+	(*ConfigCorrection)(nil),     // 4: alonabot.v1.ConfigCorrection
 }
 var file_alonabot_v1_config_proto_depIdxs = []int32{
-	2, // 0: alonabot.v1.ConfigUpdateResponse.corrections:type_name -> alonabot.v1.ConfigCorrection
+	4, // 0: alonabot.v1.ConfigUpdateResponse.corrections:type_name -> alonabot.v1.ConfigCorrection
 	1, // [1:1] is the sub-list for method output_type
 	1, // [1:1] is the sub-list for method input_type
 	1, // [1:1] is the sub-list for extension type_name
@@ -245,7 +360,7 @@ func file_alonabot_v1_config_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_config_proto_rawDesc), len(file_alonabot_v1_config_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
