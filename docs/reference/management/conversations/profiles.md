@@ -49,6 +49,15 @@ CLI 会话指派用 `alonabot profile assign work tg1:group:-100123`，解除用
 
 每次最多提交 1000 项，重复项只保留第一次。升级展开的长名单完整返回并继续生效，提交超限名单时报出实际项数，原名单保留。省略 `sessions` 或传空数组会清空列表，`all` 模式下列表仍保存，但不参与判断。
 
+## Agent 开关
+
+配置文件中的 Agent 使用插件开关 `enabled`，缺省启用。关闭后，该配置文件下所有会话停止使用 Agent，其他插件代这些会话发起的 Agent 请求也会被拒绝。管理员仍可按原命令权限执行 `/agent on`。仅切换开关时，触发方式和其他覆盖字段保持原值。
+
+以下固定服务仅供当前安装的 Agent 在有效调用中使用。
+
+- `core.profile.set_agent` 接收 `google.protobuf.BoolValue`，要求父调用为对应的管理员启停命令，返回当前配置文件的 `ProfileSummary`。
+- `core.profile.check_agent` 接收含完整 SID 的 `google.protobuf.StringValue`，返回 `google.protobuf.BoolValue`，表示目标会话当前绑定的配置文件是否启用该 Agent。
+
 ## 字段批量替换
 
 `core.profile.replace_field` 要求 `ProfileReplaceFieldRequest.admin_grant` 携带当前私有管理页请求的凭证。请求依赖管理身份通过时，代理签发 `X-Alonabot-Admin-Grant`；插件在 handler 内通过 `web.AdminGrant(r)` 读取并传入，请求返回即注销。
