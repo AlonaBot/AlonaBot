@@ -7,20 +7,25 @@
 
 ## 插件写回自身配置
 
-插件在激活后调用 `p.ConfigSnapshot()`，一次读取基础配置和修订号。`p.UpdateConfig` 通过 [core.config.patch](../../../../contracts/proto/alonabot/v1/config.proto) 提交 JSON Merge Patch。Core 从当前 Session 取得插件 ID 和代次，核对修订号后沿用配置准备、热更新及持久化流程。插件应在命令或 HTTP 入口检查操作者权限。
+插件激活后，在命令或 HTTP 入口检查操作者权限，再调用 `p.UpdateConfig(cfg)` 保存基础配置。例如关闭全局自动解析时，只声明要修改的字段。
 
 ```go
-base, revision := p.ConfigSnapshot()
-result, err := p.UpdateConfig(ctx, revision, map[string]any{
-    "limit": base.Int("limit") + 1,
-})
+var cfg struct{ AutoParse bool }
+if err := p.Config().Bind(&cfg); err != nil {
+    return err
+}
+cfg.AutoParse = false
+return p.UpdateConfig(cfg)
 ```
 
-对象按字段合并，`nil` 删除键后按声明补齐。`template_list` 整表替换，例如 `{"accounts":[{"video":{"name":"one","key":""}}]}` 清空该行的秘密。省略 `key` 时，同位置同模板沿用旧值。调整行序时请显式提交各行对应的秘密，以免沿用原位置的值。
+结构体和结构体指针沿用 `Bind` 的字段名规则。传入的字段全部参与写入，包括 `false`、`0` 和空字符串。用 `p.Config()` 读取基础值，避免把 `c.Config()` 中的会话覆盖写回全局。普通结构体没有读取时的版本信息，长时间持有后整份提交可能覆盖期间的其他修改。
 
-- 成功时 `result.Revision` 是提交后的修订，`ChangedPaths` 列出实际变化的路径。值相同时 `Changed` 为 `false`，修订保持原值。快照文件同步失败时，已提交的结果随错误一起返回。
-- 使用 `errcode.Of(err)` 区分 `InvalidArgument` 和 `FailedPrecondition`。前者包括非法字段值或秘密标记。遇到过期修订、已有 Pending、管理操作占用或需要重启的改动时返回后者。重新读取快照后再决定如何处理冲突。
-- `OnConfigLoad` 和 `OnConfigChanged` 在调用返回前运行，回调内再次写回会立即失败。调用前释放回调需要的业务锁。当前 handler 的 `c.Config()` 保留派发时的视图，读取新基础值用 `p.ConfigSnapshot()`。
+SDK 通过插件实例所属的 Session 发送 [core.config.patch](../../../../contracts/proto/alonabot/v1/config.proto)，使用调用开始时的基础修订号。Core 校验调用方和修订号，执行热更新并持久化。写入跟随插件会话的生命周期，原命令或 HTTP 请求取消后仍可完成。
+
+- 对象按字段合并，列表整表替换。对绑定的 `[]config.Template`，用 `row.WithString("key", "")` 清除密钥，将返回的行赋回列表再保存。SDK 拒绝来自旧快照或其他插件的模板行。直接提交 JSON 对象时，省略的密钥按原位置和模板名保留，重排时需显式传入对应密钥。
+- 成功返回 `nil`。用 `errors.As` 判断 `*config.SyncError`，这表示配置已生效，文件同步失败。实际变化路径可在 `OnConfigChanged` 的 `change.ChangedPaths` 中读取。
+- `errcode.Of(err)` 返回 `InvalidArgument` 时检查字段值和秘密标记。过期修订、已有 Pending、管理操作占用或需要重启的改动会返回 `FailedPrecondition`。
+- `OnConfigLoad` 和 `OnConfigChanged` 在调用返回前运行，回调内再次写回会立即失败。调用前释放回调需要的业务锁。当前 handler 的 `c.Config()` 保留派发时的视图，读取新基础值用 `p.Config()`。
 
 Core 收到热更新成功确认后，即使调用方取消请求，也会继续提交修订并同步文件。保存草稿和应用新变更前，Core 先核对未完成操作，再读取当前修订。同一 Session 仍有未决操作时，写入会被拒绝。调用方若未收到结果，应重新读取快照再决定是否写入。
 

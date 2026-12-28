@@ -28,9 +28,10 @@ func TestConfigApply(t *testing.T) {
  "github.com/AlonaBot/AlonaBot/sdk/config"`, 1)
 	pluginSource = strings.Replace(pluginSource, "p:=sdk.NewPlugin()", `p:=sdk.NewPlugin()
  var callbacks atomic.Int32
+ var last atomic.Pointer[config.Change]
  var cached atomic.Value
  p.OnConfigLoad(func(ctx context.Context,raw json.RawMessage)(json.RawMessage,error){
-  if _,err:=p.UpdateConfig(ctx,1,map[string]any{"greeting":"nested"});errcode.Of(err)!=errcode.FailedPrecondition{return nil,fmt.Errorf("recursive load: %v",err)}
+  if err:=p.UpdateConfig(map[string]any{"greeting":"nested"});errcode.Of(err)!=errcode.FailedPrecondition{return nil,fmt.Errorf("recursive load: %v",err)}
   var input struct{Greeting,Token string}
   if err:=json.Unmarshal(raw,&input);err!=nil{return nil,err}
   switch input.Greeting {
@@ -40,29 +41,38 @@ func TestConfigApply(t *testing.T) {
   return raw,nil
  })
  p.OnConfigChanged(func(ctx context.Context, change config.Change) error {
-  if _,err:=p.UpdateConfig(ctx,change.PreviousRevision,map[string]any{"greeting":"nested"});errcode.Of(err)!=errcode.FailedPrecondition{return fmt.Errorf("recursive config update: %v",err)}
+  if err:=p.UpdateConfig(map[string]any{"greeting":"nested"});errcode.Of(err)!=errcode.FailedPrecondition{return fmt.Errorf("recursive config update: %v",err)}
   if p.Config().String("greeting")!=change.Old.String("greeting"){return fmt.Errorf("old snapshot changed before callback")}
   if change.New.String("greeting")=="deny-update"{return fmt.Errorf("rejected config with token %s",change.New.String("token"))}
-  cached.Store(change.New.String("greeting"));callbacks.Add(1);return nil
+  last.Store(&change);cached.Store(change.New.String("greeting"));callbacks.Add(1);return nil
  })
  p.Command("writeback").Handle(func(c *sdk.CommandContext)error{
-  _,revision:=p.ConfigSnapshot()
-  result,err:=p.UpdateConfig(c,revision,map[string]any{"greeting":"command"})
+  var settings struct{ Greeting string }
+  if err:=p.Config().Bind(&settings);err!=nil{return err}
+  settings.Greeting="command"
+  err:=p.UpdateConfig(settings)
   if err!=nil{return err}
-  if result.Changed && c.Config().String("greeting")=="restarted" && p.Config().String("greeting")=="command"{slog.Info("command config update committed")}
+  if c.Config().String("greeting")=="restarted" && p.Config().String("greeting")=="command"{slog.Info("command config update committed")}
   return nil
  })
  p.HTTP("POST", "/self-config").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   var patch map[string]any
   if err:=json.NewDecoder(r.Body).Decode(&patch);err!=nil{http.Error(w,err.Error(),400);return}
-  _,revision:=p.ConfigSnapshot()
-  if r.URL.Query().Has("stale"){revision--}
-  result,err:=p.UpdateConfig(r.Context(),revision,patch)
+  before:=last.Load()
+  var err error
+  if r.URL.Query().Has("stale") {
+   err=p.UpdateConfig(struct{Accounts []config.Template}{before.Old.TemplateList("accounts")})
+  } else {
+   err=p.UpdateConfig(patch)
+  }
   if err!=nil{http.Error(w,err.Error(),409);return}
-  base,current:=p.ConfigSnapshot()
+  base:=p.Config()
   rows:=base.TemplateList("accounts")
-  if result.Revision!=current || len(rows)!=1 || base.String("endpoint")!="second" {http.Error(w,"wrong snapshot",500);return}
-  fmt.Fprintf(w,"%d %t %v %s %t",current,result.Changed,result.ChangedPaths,rows[0].String("name"),rows[0].String("key")=="fixture-key")
+  if len(rows)!=1 || base.String("endpoint")!="second" {http.Error(w,"wrong snapshot",500);return}
+  after:=last.Load()
+  var paths []string
+  if before!=after {paths=after.ChangedPaths}
+  fmt.Fprintf(w,"%d %t %v %s %t",after.Revision,before!=after,paths,rows[0].String("name"),rows[0].String("key")=="fixture-key")
  }))
  p.HTTP("GET", "/config-info").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   fmt.Fprintf(w,"%d %s %s %d %v %s",os.Getpid(),p.Config().String("greeting"),p.Config().String("endpoint"),callbacks.Load(),p.Config().String("token")=="fixture-token",cached.Load())
@@ -234,7 +244,6 @@ func TestConfigApply(t *testing.T) {
 		t.Fatalf("unmasked or missing secret: %+v", active)
 	}
 	self("", `{"accounts":42}`, 409, "ERROR_CODE_INVALID_ARGUMENT")
-	self("?stale", `{"greeting":"stale"}`, 409, "ERROR_CODE_FAILED_PRECONDITION")
 	self("", `{"endpoint":"third"}`, 409, "requires a restart")
 	self("", `{"greeting":"deny-update","token":"fixture-token-new"}`, 409, "rejected config with token [redacted]")
 	self("", `{"greeting":"load-error","token":"rotation-sample-A"}`, 409, "OnConfigLoad rejected")
@@ -247,6 +256,7 @@ func TestConfigApply(t *testing.T) {
 	c.management(t, dir, "", "plugin", "restart", id)
 	self("", `{"accounts":[{"video":{"key":{"$secret_set":true}}}]}`, 409, "ERROR_CODE_INVALID_ARGUMENT")
 	self("", `{"accounts":[{"video":{"name":"two"}}]}`, 200, fmt.Sprintf("%d true [accounts] two true", revision+2))
+	self("?stale", `{}`, 409, "ERROR_CODE_FAILED_PRECONDITION")
 	self("", `{"accounts":[{"video":{"name":"two"}}]}`, 200, fmt.Sprintf("%d false [] two true", revision+2))
 	self("", `{"accounts":[{"video":{"name":"two","key":""}}]}`, 200, fmt.Sprintf("%d true [accounts] two false", revision+3))
 	if active := read(); active.Revision != revision+3 || !strings.Contains(fmt.Sprint(active.Active["accounts"]), "$secret_set:false") {
@@ -258,7 +268,7 @@ func TestConfigApply(t *testing.T) {
 		t.Fatal("pending edit lost")
 	}
 	fixtureHTTP(t, c, dir, "DELETE", "/api/v1/plugins/recovery/config/pending")
-	// 聊天命令沿在途父调用写回，当前 handler 继续读取派发时的配置。
+	// 聊天命令通过插件会话写回，当前 handler 继续读取派发时的配置。
 	c.management(t, dir, "", "plugin", "install", loopbackPackage(t), "--yes")
 	c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
 	c.management(t, dir, "", "plugin", "enable", "alonabot-adapter-fixture")

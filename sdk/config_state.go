@@ -313,37 +313,3 @@ func (s *configSnapshots) Overrides() map[string]map[string]json.RawMessage {
 	}
 	return nil
 }
-
-// UpdateConfig applies a JSON merge patch to this plugin's base configuration.
-// Arrays replace all rows. An omitted secret in the same template at the same
-// index keeps its value. Send an empty string to clear it.
-//
-//	base, revision := p.ConfigSnapshot()
-//	result, err := p.UpdateConfig(ctx, revision, map[string]any{"limit": base.Int("limit") + 1})
-//
-// A stale revision, a pending edit, a busy component or a required restart
-// returns [errcode.FailedPrecondition]. Release locks needed by OnConfigLoad
-// and OnConfigChanged before calling. The callbacks run before this returns.
-// See [Apply changes without restarting].
-// Check result.Revision on error for a commit followed by a file sync failure.
-//
-// [Apply changes without restarting]: https://alonabot.github.io/en/docs/tutorial/config#apply-changes-without-restarting
-func (p *Plugin) UpdateConfig(ctx context.Context, revision uint64, patch map[string]any) (config.UpdateResult, error) {
-	// 1. Never wait for the callback that is currently preparing or publishing a configuration.
-	session, err := registry.ConfigSession(ctx, &p.configState)
-	if err != nil {
-		return config.UpdateResult{}, err
-	}
-	if !p.configMu.TryLock() {
-		return config.UpdateResult{}, errcode.FailedPrecondition.New("configuration update in progress")
-	}
-	p.configMu.Unlock()
-
-	// 2. Leave the lock free for Core's prepare and apply calls on this Session.
-	raw, err := json.Marshal(patch)
-	if err != nil {
-		return config.UpdateResult{}, errcode.InvalidArgument.Errorf("encode config patch: %v", err)
-	}
-	response, err := registry.CallProtoOn[*pb.ConfigPatchRequest, *pb.ConfigPatchResponse](ctx, session, wire.ServiceConfigPatch, &pb.ConfigPatchRequest{BaseRevision: revision, PatchJson: raw}, true)
-	return config.UpdateResult{Revision: response.GetRevision(), ChangedPaths: response.GetChangedPaths(), Changed: response.GetRevision() > revision}, err
-}

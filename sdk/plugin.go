@@ -86,8 +86,9 @@ type Plugin struct {
 	callbacks       map[string]bool
 	metadata        componentresources.Metadata
 	binding         componentresources.Binding // set under the runtime lock; shared by the root plugin and its subplugins
-	configState     configSnapshots            // publishes base values, overrides and revision together
-	configMu        sync.Mutex                 // serializes config and profile writes; reads use the published state
+	configSession   atomic.Pointer[componentSession]
+	configState     configSnapshots // publishes base values, overrides and revision together
+	configMu        sync.Mutex      // serializes config and profile writes; reads use the published state
 	configUpdates   map[string]*configUpdate
 	running         atomic.Bool
 	errs            []error
@@ -336,18 +337,11 @@ func (p *Plugin) OnConfigLoad(fn func(context.Context, json.RawMessage) (json.Ra
 //
 // [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
 func (p *Plugin) Config() config.Config {
-	base, _ := p.ConfigSnapshot()
-	return base
-}
-
-// ConfigSnapshot reads the base configuration and its revision from one publication.
-// Use the revision with [Plugin.UpdateConfig]. Like [Plugin.Config], it panics before preparation.
-func (p *Plugin) ConfigSnapshot() (config.Config, uint64) {
 	current := p.configState.Load()
 	if current == nil {
 		panic("config is not prepared")
 	}
-	return current.base, current.revision
+	return current.base
 }
 
 // OnConfigChanged registers fn to apply a configuration change without restarting

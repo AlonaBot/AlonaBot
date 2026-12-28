@@ -9,10 +9,14 @@ type Change struct {
 	ChangedPaths     []string
 }
 
-// UpdateResult describes a committed base configuration, including when a
-// subsequent snapshot file write fails. Revision is zero without confirmation.
-type UpdateResult struct {
-	Revision     uint64
-	ChangedPaths []string
-	Changed      bool
+// SyncError reports a committed update whose configuration file failed to sync.
+// The live values have already changed. Use errors.As to distinguish this from rejection.
+type SyncError struct{ Err error }
+
+// Error includes the underlying synchronization failure.
+func (e *SyncError) Error() string {
+	return "configuration committed but file sync failed: " + e.Err.Error()
 }
+
+// Unwrap preserves the Core error code.
+func (e *SyncError) Unwrap() error { return e.Err }
