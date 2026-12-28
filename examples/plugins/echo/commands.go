@@ -39,7 +39,7 @@ type Notes struct {
 
 var (
 	notesService   = rpc.JSON[NotesQuery, Notes]("echo/notes")
-	notesPublished = pubsub.Topic[Notes]("echo/notes_published")
+	notesPublished = pubsub.New[Notes]("echo/notes_published")
 )
 
 type notebook struct {

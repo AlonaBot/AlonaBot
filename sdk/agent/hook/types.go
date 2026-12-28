@@ -1,13 +1,15 @@
-// Package hook declares typed services for editing or observing Agent runs.
+// Package hook declares typed payloads and patches for editing or observing Agent runs.
 //
-// Register a modifier with sdk.Plugin.AgentHook. Its handler accepts an
-// *sdk.AgentHookContext and the hook input, and returns the patch and an error.
-// Register an observer with sdk.Plugin.AgentObserver. Its handler accepts
-// the context and outcome and returns only an error.
+// Register hooks and observers through the phase-specific methods on
+// sdk.Plugin and sdk.SubPlugin, such as BeforeAgentRun, BeforeAgentRequest,
+// RewriteAgentResponse, RewriteAgentStream, BeforeAgentToolCall,
+// AfterAgentToolCall, OnAgentResponse and AfterAgentRun.
 //
-// Choose a stable ID containing lowercase letters, digits, underscores or
-// dots. The full service name, including the hook prefix, can be at most
-// 64 bytes. Invalid names fail registration.
+// Each registration defaults to its phase service name and accepts an optional
+// .ID suffix containing lowercase letters, digits, underscores or dots when a
+// plugin registers multiple hooks in the same phase. The full service name,
+// including the hook prefix, can be at most 64 bytes. Invalid names fail
+// registration.
 //
 // [Meta] links a hook input to its request or run. The Agent applies patches
 // and manages the lifetime of [Injection] text.

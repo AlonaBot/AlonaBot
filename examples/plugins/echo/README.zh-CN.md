@@ -63,7 +63,7 @@ Raw 的 Go Rule 仅接受这个专属输入，其他普通文本和图片继续�
 
 ## 发布订阅
 
-`notesPublished = pubsub.Topic[Notes]("echo/notes_published")` 同时供 Publish 与 Subscribe 使用。发布成功只确认 Core 接纳；订阅处理异步进行，`/note published` 显示当时收到的列表。订阅 Context 没有用户 Actor 或默认目标，Handler 内保存列表即可。
+`notesPublished = pubsub.New[Notes]("echo/notes_published")` 同时供 Publish 与 Subscribe 使用。发布成功只确认 Core 接纳；订阅处理异步进行，`/note published` 显示当时收到的列表。订阅 Context 没有用户 Actor 或默认目标，Handler 内保存列表即可。
 
 ## 构建
 

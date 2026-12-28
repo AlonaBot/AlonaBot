@@ -10,8 +10,8 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/cmdargs"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/expr"
-	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"google.golang.org/protobuf/proto"
 )
@@ -307,7 +307,7 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 	var err error
 	switch {
 	case pathCommand:
-		mode, structure, params, err = checkHandler(c.Handler, c.continuation)
+		mode, structure, params, err = cmdargs.CheckHandler(c.Handler, c.continuation, commandHandlerTypes)
 	case reflect.ValueOf(c.Handler).IsNil():
 		err = fmt.Errorf("handler must be a non-nil function, got %T", c.Handler)
 	case reflect.TypeOf(c.Handler).NumOut() == 2:
@@ -415,13 +415,12 @@ func (r *CommandGroup) add(c command) {
 	r.commands = append(r.commands, c)
 }
 
-// Handler signature checks share these context and result types.
-var (
-	commandContextType      = reflect.TypeFor[*CommandContext]()
-	continuationContextType = reflect.TypeFor[*ContinuationContext]()
-	errorType               = reflect.TypeOf((*error)(nil)).Elem()
-	contentType             = reflect.TypeFor[message.Content]()
-)
+// commandHandlerTypes supplies the root SDK types checked by cmdargs.CheckHandler.
+var commandHandlerTypes = cmdargs.Types{
+	CommandContext:      reflect.TypeFor[*CommandContext](),
+	ContinuationContext: reflect.TypeFor[*ContinuationContext](),
+	UserID:              reflect.TypeFor[UserID](),
+}
 
 // schedule holds one Core-triggered job with either an interval or a cron expression.
 type schedule struct {
@@ -433,10 +432,20 @@ type schedule struct {
 }
 
 // intervalBuilder registers a job triggered at a fixed interval.
-type intervalBuilder struct{ *scheduleBuilder }
+type intervalBuilder struct{ schedule *scheduleBuilder }
+
+// Handle registers the handler for each interval trigger.
+//
+//	p.Every("cleanup", time.Hour).Handle(func(c *sdk.TaskContext) error {
+//		slog.Info("Cleanup started.")
+//		return nil
+//	})
+//
+// Run rejects a missing, repeated, or nil handler.
+func (b *intervalBuilder) Handle(fn func(*TaskContext) error) { b.schedule.handle(fn) }
 
 // cronBuilder registers a job triggered by a five-field cron expression.
-type cronBuilder struct{ *scheduleBuilder }
+type cronBuilder struct{ schedule *scheduleBuilder }
 
 // scheduleBuilder holds registration and validation state for interval and cron jobs.
 type scheduleBuilder struct {
@@ -454,23 +463,26 @@ type scheduleBuilder struct {
 //		return nil
 //	})
 func (b *cronBuilder) Timezone(name string) *cronBuilder {
-	b.registry.plugin.checkRegistration()
-	if b.handles != 0 {
-		b.afterHandle = true
+	b.schedule.registry.plugin.checkRegistration()
+	if b.schedule.handles != 0 {
+		b.schedule.afterHandle = true
 	}
-	b.schedule.Timezone = name
+	b.schedule.schedule.Timezone = name
 	return b
 }
 
-// Handle registers the handler for each scheduled trigger.
+// Handle registers the handler for each cron trigger.
 //
-//	p.Every("cleanup", time.Hour).Handle(func(c *sdk.TaskContext) error {
-//		slog.Info("Cleanup started.")
+//	p.Cron("morning", "0 9 * * *").Handle(func(c *sdk.TaskContext) error {
+//		slog.Info("The morning task started.")
 //		return nil
 //	})
 //
 // Run rejects a missing, repeated, or nil handler.
-func (b *scheduleBuilder) Handle(fn func(*TaskContext) error) {
+func (b *cronBuilder) Handle(fn func(*TaskContext) error) { b.schedule.handle(fn) }
+
+// handle records the callback on the underlying schedule builder.
+func (b *scheduleBuilder) handle(fn func(*TaskContext) error) {
 	b.registry.plugin.checkRegistration()
 	b.handles++
 	b.schedule.Handler = fn

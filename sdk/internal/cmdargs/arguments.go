@@ -1,4 +1,6 @@
-package sdk
+// Package cmdargs validates command handler signatures and derives wire
+// command parameter descriptors from Go function and struct types.
+package cmdargs
 
 import (
 	"fmt"
@@ -11,11 +13,23 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// checkHandler validates the callback signature and derives its reply mode, struct type and command parameters.
-func checkHandler(h any, continuation bool) (pb.HandlerMode, reflect.Type, []*pb.CommandParam, error) {
-	expectedContext := commandContextType
+var (
+	errorType   = reflect.TypeFor[error]()
+	contentType = reflect.TypeFor[message.Content]()
+)
+
+// Types supplies the root SDK context and user ID types used to validate command callbacks.
+type Types struct {
+	CommandContext      reflect.Type
+	ContinuationContext reflect.Type
+	UserID              reflect.Type
+}
+
+// CheckHandler validates the callback signature and derives its reply mode, struct type and command parameters.
+func CheckHandler(h any, continuation bool, types Types) (pb.HandlerMode, reflect.Type, []*pb.CommandParam, error) {
+	expectedContext := types.CommandContext
 	if continuation {
-		expectedContext = continuationContextType
+		expectedContext = types.ContinuationContext
 	}
 	t := reflect.TypeOf(h)
 	if t == nil || t.Kind() != reflect.Func || reflect.ValueOf(h).IsNil() {
@@ -43,10 +57,10 @@ func checkHandler(h any, continuation bool) (pb.HandlerMode, reflect.Type, []*pb
 			if t.NumIn() != 2 {
 				return 0, nil, nil, fmt.Errorf("struct parameter %d must be the only parameter after %s", i, expectedContext)
 			}
-			params, err := structParameters(t.In(i))
+			params, err := structParameters(t.In(i), types.UserID)
 			return mode, t.In(i), params, err
 		}
-		param, err := parameterType(t.In(i))
+		param, err := parameterType(t.In(i), types.UserID)
 		if err != nil {
 			return 0, nil, nil, fmt.Errorf("parameter %d: %w", i, err)
 		}
@@ -56,9 +70,9 @@ func checkHandler(h any, continuation bool) (pb.HandlerMode, reflect.Type, []*pb
 }
 
 // parameterType maps supported Go parameter types to wire types and rejects everything else.
-func parameterType(t reflect.Type) (pb.ParamType, error) {
+func parameterType(t reflect.Type, userIDType reflect.Type) (pb.ParamType, error) {
 	switch t {
-	case reflect.TypeFor[UserID]():
+	case userIDType:
 		return pb.ParamType_PARAM_TYPE_USER, nil
 	case reflect.TypeFor[*message.ImageSegment]():
 		return pb.ParamType_PARAM_TYPE_IMAGE, nil
@@ -82,7 +96,7 @@ func parameterType(t reflect.Type) (pb.ParamType, error) {
 }
 
 // structParameters builds parameters in field order and rejects invalid fields, tags and duplicate names.
-func structParameters(t reflect.Type) ([]*pb.CommandParam, error) {
+func structParameters(t reflect.Type, userIDType reflect.Type) ([]*pb.CommandParam, error) {
 	var params []*pb.CommandParam
 	seen := make(map[string]bool, t.NumField())
 	for i := 0; i < t.NumField(); i++ {
@@ -110,7 +124,7 @@ func structParameters(t reflect.Type) ([]*pb.CommandParam, error) {
 		if optional {
 			typ = typ.Elem()
 		}
-		paramType, err := parameterType(typ)
+		paramType, err := parameterType(typ, userIDType)
 		if err != nil {
 			return nil, fmt.Errorf("field %s: %w", field.Name, err)
 		}

@@ -20,7 +20,7 @@ func TestPubSubDelivery(t *testing.T) {
 	for p, id := range map[*sdk.Plugin]string{publisher: "note-publisher", subscriber: "note-subscriber"} {
 		bindings[p] = componentresources.Binding{Resources: componentresources.Resources{Manifest: []byte(fmt.Sprintf("id: %s\nname: %s\nversion: 0.1.0\nauthor: AlonaBot\nrole: plugin\nsource: github.com/AlonaBot/AlonaBot\n", id, id))}}
 	}
-	notes := pubsub.Topic[publishedNote]("note-publisher/note")
+	notes := pubsub.New[publishedNote]("note-publisher/note")
 	type delivery struct {
 		call *sdk.SubscriptionContext
 		note publishedNote

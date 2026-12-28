@@ -227,7 +227,7 @@ func collectHooks(root *Plugin, reg *registration) error {
 		if !route.idSet {
 			switch route.phase {
 			case pb.HookPhase_HOOK_PHASE_PRE_EVENT:
-				route.id = "pre_event:" + route.event.Name()
+				route.id = "before_event:" + route.event.Name()
 			case pb.HookPhase_HOOK_PHASE_BEFORE_SEND:
 				route.id = "before_send"
 			case pb.HookPhase_HOOK_PHASE_AFTER_SEND:
@@ -259,7 +259,7 @@ func collectHooks(root *Plugin, reg *registration) error {
 	return errors.Join(errs...)
 }
 
-// appendHookRoutes adds collected hooks to REGISTER, including event filters for PreEvent hooks.
+// appendHookRoutes adds collected hooks to REGISTER, including event filters for BeforeEvent hooks.
 func appendHookRoutes(reg *registration, registration *pb.Register) {
 	for _, route := range reg.hooks {
 		spec := &pb.HookSpec{Phase: route.phase}

@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/session"
 )
 
 // migrationState gives Plugin the embedded methods dbhook uses to find its registered migrators.
@@ -86,7 +87,7 @@ type Plugin struct {
 	callbacks       map[string]bool
 	metadata        componentresources.Metadata
 	binding         componentresources.Binding // set under the runtime lock; shared by the root plugin and its subplugins
-	configSession   atomic.Pointer[componentSession]
+	configSession   atomic.Pointer[session.Runtime]
 	configState     configSnapshots // publishes base values, overrides and revision together
 	configMu        sync.Mutex      // serializes config and profile writes; reads use the published state
 	configUpdates   map[string]*configUpdate

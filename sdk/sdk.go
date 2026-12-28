@@ -49,6 +49,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/session"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -196,8 +197,8 @@ func Run(root *Plugin) error {
 
 // runProcess reads the standalone launch environment and starts root with its bound resources.
 func runProcess(root *Plugin, binding componentresources.Binding) error {
-	setupLogging()
-	l, err := readLaunch()
+	session.SetupLogging()
+	l, err := session.ReadLaunch()
 	if err != nil {
 		return err
 	}
@@ -205,15 +206,15 @@ func runProcess(root *Plugin, binding componentresources.Binding) error {
 }
 
 // run holds the runtime lock while the plugin registers, serves and releases its runtime resources.
-func run(root *Plugin, l launch, binding componentresources.Binding) (err error) {
+func run(root *Plugin, l session.Launch, binding componentresources.Binding) (err error) {
 	// 1. Take the runtime lock before running any user callbacks so two processes cannot use the same runtime.
-	lock, err := acquireRuntimeLock(l.runtimeLockPath)
+	lock, err := session.AcquireRuntimeLock(l.RuntimeLockPath)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, lock.Unlock()) }()
-	l.runtime = newComponentSession(l.inProcess)
-	defer func() { err = errors.Join(err, l.runtime.close()) }()
+	l.Runtime = session.NewRuntime(l.InProcess)
+	defer func() { err = errors.Join(err, l.Runtime.Close()) }()
 
 	// 2. Bind build resources and freeze registration before collecting routes and their schemas.
 	root.bindResources(binding)
@@ -222,33 +223,33 @@ func run(root *Plugin, l launch, binding componentresources.Binding) (err error)
 	if err != nil {
 		return err
 	}
-	l.serviceSchemas = root.binding.Resources.ServiceSchemas
-	l.inferSchemas = binding.Resources.InferSchemas
-	l.entryPackage = binding.Entry
+	l.ServiceSchemas = root.binding.Resources.ServiceSchemas
+	l.InferSchemas = binding.Resources.InferSchemas
+	l.EntryPackage = binding.Entry
 
 	// 3. Negotiate with Core and prepare and activate the Session before serving requests.
-	l.http = newHTTPListener(reg.HTTP, l.runtime)
-	defer func() { l.closeHTTP(time.Now().Add(onStopBudget)) }()
-	conn, err := dial(l)
+	l.HTTP = session.NewHTTPListener(reg.HTTP, l.Runtime)
+	defer func() { l.CloseHTTP(time.Now().Add(session.OnStopBudget)) }()
+	conn, err := session.Dial(l)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	ack, err := clientHandshake(conn, l)
+	ack, err := session.ClientHandshake(conn, l)
 	if err != nil {
 		return err
 	}
-	l.runtime.configure(l, ack, string(manifest.RolePlugin))
+	l.Runtime.Configure(l, ack, string(manifest.RolePlugin))
 	if err := prepare(conn, l, ack, root, reg); err != nil {
 		return err
 	}
-	root.configSession.Store(l.runtime)
+	root.configSession.Store(l.Runtime)
 	defer root.configSession.Store(nil)
 	sess, a, err := activate(conn, l, ack, root, reg)
 	if err != nil {
 		return err
 	}
-	return serve(sess, a) // returns an error after shutdown when the connection is lost
+	return session.Serve(sess, a) // returns an error after shutdown when the connection is lost
 }
 
 // registration holds the collected declarations for one plugin Session.

@@ -34,7 +34,8 @@ func linkedSDKProtocol(ctx context.Context, options generate.Options, target str
 	}
 
 	exports := make(map[string]string)
-	var files []*ast.File
+	var sdkFiles, sessionFiles []*ast.File
+	const sessionPath = sdkPath + "/internal/session"
 	fset := token.NewFileSet()
 	decoder := json.NewDecoder(bytes.NewReader(listed))
 	for {
@@ -48,7 +49,7 @@ func linkedSDKProtocol(ctx context.Context, options generate.Options, target str
 			return sdkProtocol{}, fmt.Errorf("decode SDK protocol imports: %w", err)
 		}
 		exports[pkg.ImportPath] = pkg.Export
-		if pkg.ImportPath != sdkPath {
+		if pkg.ImportPath != sdkPath && pkg.ImportPath != sessionPath {
 			continue
 		}
 
@@ -57,11 +58,19 @@ func linkedSDKProtocol(ctx context.Context, options generate.Options, target str
 			if err != nil {
 				return sdkProtocol{}, err
 			}
-			files = append(files, file)
+			if pkg.ImportPath == sessionPath {
+				sessionFiles = append(sessionFiles, file)
+			} else {
+				sdkFiles = append(sdkFiles, file)
+			}
 		}
 	}
-	if len(files) == 0 {
+	if len(sdkFiles) == 0 {
 		return sdkProtocol{}, fmt.Errorf("build target %q does not link the AlonaBot SDK", target)
+	}
+	checkPath, files := sdkPath, sdkFiles
+	if len(sessionFiles) != 0 {
+		checkPath, files = sessionPath, sessionFiles
 	}
 
 	// 2. 用同一平台的编译类型和依赖加载 SDK 声明，供静态求值。
@@ -69,7 +78,7 @@ func linkedSDKProtocol(ctx context.Context, options generate.Options, target str
 	config := types.Config{IgnoreFuncBodies: true, Sizes: types.SizesFor("gc", options.GOARCH), Importer: importer.ForCompiler(fset, "gc", func(path string) (io.ReadCloser, error) {
 		return os.Open(exports[path])
 	})}
-	sdk, err := config.Check(sdkPath, fset, files, info)
+	sdk, err := config.Check(checkPath, fset, files, info)
 	if err != nil {
 		return sdkProtocol{}, fmt.Errorf("check SDK protocol declarations: %w", err)
 	}

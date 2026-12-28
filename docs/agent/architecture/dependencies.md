@@ -54,14 +54,14 @@
 | `internal/core/app`、`internal/core/{broker,diagnostics,router,state,tool,tracing}`、`alonabot-agent -> contracts/execution` | 官方 Agent 使用固定 JSON RPC；Core 识别目标、按 Session 授权、过滤正文并分库存储。`internal/core/app`、`internal/core/{config/apply,github,tool} -> internal/core/diagnostics` 复用文本脱敏。 |
 | `internal/core/app`、`internal/core/{router,scheduler,hook,adapter/remote,continuation,tool} -> internal/core/tracing` | Core 装配存储，Mux、Plugin.Call、Core 执行起点和远程平台入口采集步骤；延续与工具确认报告等待阶段。depguard 限定直接引用的位置 |
 | `internal/core/tracing -> internal/core/logging`、`internal/core/logging -> internal/shared/inproc` | 从既有文件格式读取日志位置，同进程 SDK 共享已绑定的组件日志出口 |
-| `sdk`、`sdk/internal/registry`、`internal/core/{logging,tracing,router,component/slots,profile/edit} -> internal/shared/logscope` | Core 在 `Record`、`Go`、不建步的 Mux 分支、运行队列执行入口、菜单 worker 的 `menuOperation.run` 和 `startProfileReload` 启动点登记。延后重载沿用原请求归属，步骤生命周期由原入口管理。SDK 在现有回调入口登记，日志出口读取登记。depguard 按文件限制引用 |
+| `sdk/internal/session`、`sdk/internal/registry`、`internal/core/{logging,tracing,router,component/slots,profile/edit} -> internal/shared/logscope` | Core 在 `Record`、`Go`、不建步的 Mux 分支、运行队列执行入口、菜单 worker 的 `menuOperation.run` 和 `startProfileReload` 启动点登记。延后重载沿用原请求归属，步骤生命周期由原入口管理。SDK 在现有回调入口登记，日志出口读取登记。depguard 按文件限制引用 |
 | `internal/api/packages -> internal/shared/componentresources`、`-> internal/core/webhost`、`-> contracts/i18n` | 管理页面复用静态文件检查、沙箱 CSP 和标题翻译 |
 | `internal/api/{debug,logs,live} -> internal/core/tracing` | 管理调试操作生成调用标识，查询接口读取独立快照并订阅已提交水位与采集状态 |
 | `internal/core/diagnostics -> internal/core/logging` | 读取结构化日志记录，按完整时间、组件身份与级别筛选诊断及最近错误 |
 | `internal/api/jobs -> internal/core/scheduler` | 列出保留计划中的静态任务（含正常休眠），暂停与恢复复用调度器的持久状态及当前 Activated Session 准入 |
 | `internal/core/component/slots -> internal/core/adapter/remote` | 绑定当前 Adapter Session，管理实例启停、状态查询及配置诊断 |
 | `internal/core/broker -> internal/core/metrics`、`internal/core/pubsub -> internal/core/metrics`、`internal/core/router -> internal/core/metrics`、`internal/core/app -> internal/core/metrics` | Service、Bus 与事件派发按原因计数，仅在 Core 内存中维护，可通过计数器快照读取 |
-| `sdk/adapter -> sdk`；`sdk`、`sdk/adapter -> sdk/internal/adapterhost`、`sdk/internal/adapteremit` | `adapter.Run` 经 `internal/shared/inproc` 启动独立组件；宿主和公开入口共用同一实例接口及游标选项，根包不反向依赖 `sdk/adapter`。 |
+| `sdk/adapter -> sdk`；`sdk`、`sdk/adapter`、`sdk/internal/adapterruntime -> sdk/internal/adapterhost`、`sdk/internal/adapteremit`；`sdk -> sdk/internal/{session,adapterruntime,cmdargs}`；`sdk/internal/adapterruntime -> sdk/internal/session` | `adapter.Run` 经 `internal/shared/inproc` 启动独立组件；宿主和公开入口共用同一实例接口及游标选项，共享连接/会话引擎与 Adapter 运行时下沉至内部包，根包不反向依赖 `sdk/adapter`。 |
 | `sdk/action -> sdk/adapter`、`sdk/permission`、`sdk/tool`、`sdk/internal/{convert,registry,platform}`；`sdk/adapter/format -> sdk/internal/{platform,convert,messagecodec}`、`-> contracts/message`、`-> sdk/message`、`-> sdk/errcode`；`sdk/media`、`sdk/adapter -> sdk/internal/mediareader` | 动作统一限定名和类型绑定，扩展格式共用命名规则，插件与实例按各自授权通道分块读取。 |
 | `sdk -> sdk/internal/convert`、`sdk/adapter -> sdk/internal/convert`；`sdk/internal/convert -> contracts`、`-> sdk/internal/expr`、`-> sdk/message`、`-> sdk/permission`、`-> sdk/errcode` | 集中转换 SDK 自有类型与 pb，并组装 Adapter 的类型化声明；公开 API 使用 SDK 类型 |
 | `sdk -> sdk/errcode`、`sdk/message -> sdk/errcode`、`sdk/adapter -> sdk/errcode` | 共用 SDK 错误码与错误类型；`sdk/errcode` 只依赖标准库 |
@@ -72,9 +72,9 @@
 | `sdk`、`sdk/{action,adapter,command,component,config,conversation,gormdb,i18n,media,packages,pubsub,render,rpc,task,tool} -> sdk/internal/registry` | 根 SDK 在启动读循环前发布 Session，关闭时撤销默认值。分类包直接读取同一组件的就绪和停止标志、父调用有效期、目录、翻译、能力与 Profile 覆盖；根包准备配置，`sdk/config` 读取同一配置视图并支持子插件延迟读取。 |
 | `sdk/packages -> sdk/errcode`、`-> sdk/internal/registry`、`-> contracts/pb`、`-> internal/shared/wire` | 包查询、安装与更新沿固定服务保留父调用及部分结果，管理员判定、安装与更新归 Core |
 | `sdk/render -> sdk/errcode`、`-> sdk/internal/registry`、`-> internal/shared/wire`；`internal/core/diagnostics -> internal/core/settings` | SDK 按已就绪 Session 取得渲染设置，直接使用 htmlrender 客户端。诊断归档沿用地址校验，遮盖手工文件中的非法地址和凭据 |
-| `sdk -> sdk/rpc`、`-> sdk/button`、`-> sdk/task`、`-> sdk/pubsub`、`-> sdk/tool`、`-> sdk/options`、`-> sdk/web`、`-> sdk/agent/hook`；这些分类包不 import 根 SDK | 分类包定义声明和调用方法。根包按声明登记类型化 Handler、构造 Context 并分派；RPC 流接收按 Session 在 `sdk/internal/registry` 关联 |
+| `sdk -> sdk/rpc`、`-> sdk/button`、`-> sdk/task`、`-> sdk/pubsub`、`-> sdk/tool`、`-> sdk/options`、`-> sdk/web`、`-> sdk/agent/hook`、`-> sdk/agent/hook/compact`；这些分类包不 import 根 SDK | 分类包定义声明、载荷和调用方法。根包按声明登记类型化 Handler、构造 Context 并分派；RPC 流接收按 Session 在 `sdk/internal/registry` 关联 |
 | `sdk`、`sdk/button`、`sdk/task`、`sdk/pubsub`、`sdk/rpc -> sdk/internal/declaration`；`sdk/internal/declaration -> contracts/pb` | 根 SDK 与分类包共用声明的底层类型，在登记时读取名称、版本、目标或编码 |
-| `sdk/agent`、`sdk/agent/hook`、`sdk/agent/turn`、`sdk/agent/hook/compact`、`sdk/ai/{llm,embed,speech,rerank,decide} -> sdk/rpc` | Agent、钩子、主动对话与模型客户端声明并调用各自的 RPC |
+| `sdk/agent`、`sdk/agent/turn`、`sdk/ai/{llm,embed,speech,rerank,decide} -> sdk/rpc` | Agent、主动对话与模型客户端声明并调用各自的 RPC；`sdk/agent/hook` 与 `sdk/agent/hook/compact` 只声明载荷与补丁类型 |
 | `sdk/ai/{llm,embed,speech,rerank,decide}`、`sdk/agent -> sdk/ai`；`sdk/agent -> sdk/ai/llm`；`sdk/agent`、`sdk/agent/turn`、`sdk/ai/llm -> sdk/errcode`；`sdk/agent/turn -> sdk/message` | 模型客户端共享 Agent 目标和媒体引用，工具循环复用生成请求，主动对话接收消息链 |
 | `sdk/agent`、`sdk/agent/turn`、`sdk/ai/{llm,speech} -> sdk/media` | 客户端在传递媒体前通过 `media.Grant` 授权；`sdk/media` 直接引用 `sdk/errcode`，避免循环依赖根包 |
 | `sdk/tool -> sdk/errcode`、`-> sdk/message`、`-> sdk/internal/convert`、`-> sdk/internal/registry` | 工具通过根 SDK 的建造者登记，调用沿内部 registry 复用当前 Session 和父调用，并返回调用期间的发送回执 |

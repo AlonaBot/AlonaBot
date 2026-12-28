@@ -1,4 +1,4 @@
-package sdk
+package adapterruntime
 
 import (
 	"context"
@@ -8,24 +8,25 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	adapter "github.com/AlonaBot/AlonaBot/sdk/internal/adapterhost"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/session"
 )
 
 // operations returns the operation catalog for a live instance and rejects a generation that changed during discovery.
-func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Response {
+func (r *runtime) operations(_ context.Context, in *wire.Inbound) wire.Response {
 	// 1. Capture the live instance and its capabilities under the state lock.
 	request := &pb.AdapterOperationsRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
-		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+		return session.DispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()
-	entry, safe := r.operationEntry(request.InstanceId, request.InstanceGeneration, "")
+	e, safe := r.operationEntry(request.InstanceId, request.InstanceGeneration, "")
 	if safe != nil {
 		r.mu.Unlock()
 		return wire.Response{Err: safe}
 	}
-	instance := entry.instance
-	core := entry.core
-	capabilities := entry.capabilities
+	instance := e.instance
+	core := e.core
+	capabilities := e.capabilities
 	r.mu.Unlock()
 
 	// 2. Apply the same eligibility checks as direct calls and append declared platform actions.
@@ -40,16 +41,16 @@ func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Re
 	// 3. Recheck the instance before returning so a restart cannot publish an obsolete catalog.
 	r.mu.Lock()
 	current := r.instances[request.InstanceId]
-	available := current == entry && !entry.busy && entry.core == core && !entry.core.stopped.Load()
+	available := current == e && !e.busy && e.core == core && !e.core.stopped.Load()
 	r.mu.Unlock()
 	if !available {
-		return dispatchError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance changed during discovery")
+		return session.DispatchError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance changed during discovery")
 	}
-	return adapterResponse(response, nil)
+	return session.ProtoResponse(response, nil)
 }
 
 // supportsOperation uses frozen declarations in production and explicit capabilities and interfaces in fixtures.
-func (r *adapterRuntime) supportsOperation(instance adapter.Instance, capabilities []*pb.Capability, rpc string) bool {
+func (r *runtime) supportsOperation(instance adapter.Instance, capabilities []*pb.Capability, rpc string) bool {
 	if rpc == "" {
 		return true
 	}
@@ -81,14 +82,14 @@ func (r *adapterRuntime) supportsOperation(instance adapter.Instance, capabiliti
 			if rpc == adapterops.SendRPC {
 				required = adapterops.SendCapability
 			}
-			return supported && adapterHasCapability(capabilities, required)
+			return supported && hasCapability(capabilities, required)
 		}
 	}
 	return false
 }
 
-// adapterHasCapability checks for a supported capability at the catalog version. An empty name requires none.
-func adapterHasCapability(capabilities []*pb.Capability, name string) bool {
+// hasCapability checks for a supported capability at the catalog version. An empty name requires none.
+func hasCapability(capabilities []*pb.Capability, name string) bool {
 	if name == "" {
 		return true
 	}
