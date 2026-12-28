@@ -17,7 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
 	corei18n "github.com/AlonaBot/AlonaBot/internal/core/i18n"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -106,7 +106,7 @@ func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.In
 		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "operation provider generation is no longer current")
 	}
 
-	view, err := i.catalog.profileSnapshot(ctx, in)
+	view, err := i.catalog.resolveProfilePolicy(ctx, in)
 	if err != nil {
 		if ctx.Err() != nil {
 			return contextFailure(ctx)

@@ -3,7 +3,7 @@
 本页说明组件的安装来源与归档选择、安装与启停端点、代次以及组件协议检查与升级，面向安装和维护组件的管理员与管理客户端作者。
 更新时机：安装来源、安装端点、代次行为或协议检查变化时。
 
-`run` 与库模式（`embedded.New().Start(ctx)` 或 `embedded.New().Run()`）共用 `internal/app` 的同一套 Core 装配；CLI 直接调用它，`embedded` 包提供库模式的薄包装。
+`run` 与库模式（`embedded.New().Start(ctx)` 或 `embedded.New().Run()`）共用 `internal/core/app` 的同一套 Core 装配；CLI 直接调用它，`embedded` 包提供库模式的薄包装。
 
 组件经管理服务安装与启停，CLI 通过 `base_url` 上的管理 API 操作，从所选 `--data-dir` 自动读取持久凭据并直连本机 listen，Host 沿用 base_url；本机连接地址可用 `--admin-url` 覆盖。
 
@@ -43,7 +43,7 @@ adapters:
 
 ## 安装端点
 
-`POST /api/v1/packages/install`，使用导出 `InstallRequest` 字段 `Archive`、`Source`、`ID`、`Confirm`、`Replace`、`Build`、`Ref`、`Expected`，见[管理类型](../../../../internal/core/manage/install.go)。`Build` 返回 202 与任务 ID，见[源码构建](source-build.md)。
+`POST /api/v1/packages/install`，使用导出 `InstallRequest` 字段 `Archive`、`Source`、`ID`、`Confirm`、`Replace`、`Build`、`Ref`、`Expected`，见[管理类型](../../../../internal/shared/adminapi/contracts.go)。`Build` 返回 202 与任务 ID，见[源码构建](source-build.md)。
 
 ### JSON 安装请求
 

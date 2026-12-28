@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"

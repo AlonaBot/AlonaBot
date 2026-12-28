@@ -9,7 +9,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // syncOperations 校验并发布当前调用方的声明，再持久保存；失败保留旧目录并返回原始原因。
@@ -64,7 +64,7 @@ func (c *Catalog) operationPolicies(ctx context.Context, caller router.Caller, i
 		return wire.Response{Err: err}
 	}
 
-	view, err := c.profileSnapshot(ctx, in)
+	view, err := c.resolveProfilePolicy(ctx, in)
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
 	}

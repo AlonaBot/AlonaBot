@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/expr"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/permission/request"

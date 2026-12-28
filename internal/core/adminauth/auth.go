@@ -20,7 +20,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/core/state/admin"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 const (

@@ -2,7 +2,6 @@ package message
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,7 +13,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/concurrent"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
 )
@@ -30,22 +30,29 @@ type replyDecoration struct {
 }
 
 type replySession struct {
-	active bool // 非零大小的 Session 标记；Release 后迟到回执不再发布。
+	_ byte // 各次登记需要不同的指针身份，供迟到回执复核。
 }
 
-// SetReply 注入按可信会话读取平台回复设置的入口；nil 关闭回复处理。
-func (s *Service) SetReply(resolve func(context.Context, *pb.Target) (settings.Reply, error)) {
-	s.replyMu.Lock()
-	defer s.replyMu.Unlock()
-	s.resolveReply = resolve
+// ReplyTracker 保存一次 Core 运行期间的回复资格和可编辑消息关联。
+type ReplyTracker struct {
+	state   concurrent.Locked[replyState]
+	db      *gorm.DB
+	resolve func(context.Context, *pb.Target) (settings.Reply, error)
 }
 
-// Release 删除本次 Caller Session 的首条回执关联。
-func (s *Service) Release(c router.Caller) error {
-	s.replyMu.Lock()
-	defer s.replyMu.Unlock()
-	delete(s.replySessions, c)
-	return s.deleteReplies(c)
+type replyState struct {
+	roots    map[*router.Invocation]struct{}
+	sessions map[router.Caller]*replySession
+}
+
+// Release 先撤销 Session 的写入资格，再清理已保存的关联。
+func (s *ReplyTracker) Release(c router.Caller) error {
+	var err error
+	s.state.Update(func(state *replyState) {
+		delete(state.sessions, c)
+		err = s.deleteReplies(c)
+	})
+	return err
 }
 
 // messageReplyKey 由完整目标和平台消息 ID 组成回复索引，保留话题字段的存在性。
@@ -66,13 +73,33 @@ func replyRoot(inv *router.Invocation, target *pb.Target) *router.Invocation {
 	return root
 }
 
+// claim 在配置读取后复核会话。缺少显式修饰所需的来源时，保留下一次反馈的首条资格。
+func (s *ReplyTracker) claim(caller router.Caller, session *replySession, root *router.Invocation, feedback, missingSource bool) (current, first bool) {
+	s.state.Update(func(state *replyState) {
+		current = state.sessions[caller] == session
+		if !current || !feedback {
+			return
+		}
+		_, claimed := state.roots[root]
+		first = !claimed
+		if !first || missingSource {
+			return
+		}
+		if state.roots == nil {
+			state.roots = make(map[*router.Invocation]struct{})
+		}
+		state.roots[root] = struct{}{}
+	})
+	return current, first
+}
+
 // prepareReply 按发送请求修饰已渲染消息，返回原片段映射和供编辑使用的修饰。
 // 只有请求平台修饰的命令反馈占用可信消息根的首条资格。
-func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *router.Invocation, target *pb.Target, instance adapter.Instance, request *pb.SendRequest) (*pb.MessageChain, replyDecoration, *replySession, replySources, error) {
+func (s *ReplyTracker) prepareReply(ctx context.Context, caller router.Caller, inv *router.Invocation, target *pb.Target, instance adapter.Instance, request *pb.SendRequest) (*pb.MessageChain, replyDecoration, *replySession, replySources, error) {
 	// 1. 确定修饰的消息来源；直接发送不读取配置或占用首条资格。
 	chain := request.Chain
 	root := replyRoot(inv, target)
-	configured := (request.ReplyConfig || request.ForwardConfig) && root != nil
+	configured := (request.ReplyConfig || request.ForwardConfig) && root != nil && s.resolve != nil
 	manual := request.Mention || request.Quote || request.Prefix != "" || request.ForwardThreshold != 0
 	if !configured && !manual {
 		return chain, replyDecoration{}, nil, nil, nil
@@ -87,63 +114,44 @@ func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *r
 	messageID := replyMessageID(source)
 
 	// 2. 固定 Session 标记；读取配置后复核，以排除已释放 Session 的迟到结果。
-	s.replyMu.Lock()
-	resolve := s.resolveReply
-	configured = configured && resolve != nil
-	if !configured && !manual {
-		s.replyMu.Unlock()
-		return chain, replyDecoration{}, nil, nil, nil
+	var session *replySession
+	// 休眠路由的拒绝提示没有可编辑回复的插件 Session。
+	if caller.SessionKey != "" {
+		s.state.Update(func(state *replyState) {
+			if state.sessions == nil {
+				state.sessions = make(map[router.Caller]*replySession)
+			}
+			session = state.sessions[caller]
+			if session == nil {
+				session = &replySession{}
+				state.sessions[caller] = session
+			}
+		})
 	}
-	if s.replySessions == nil {
-		s.replySessions = make(map[router.Caller]*replySession)
-	}
-	session := s.replySessions[caller]
-	// 休眠快照的命令拒绝提示没有可编辑回复的插件 Session。
-	if session == nil && caller.SessionKey != "" {
-		session = &replySession{active: true}
-		s.replySessions[caller] = session
-	}
-	s.replyMu.Unlock()
 	var reply settings.Reply
 	if configured {
 		var err error
-		reply, err = resolve(ctx, target)
+		reply, err = s.resolve(ctx, target)
 		if err != nil {
 			return nil, replyDecoration{}, nil, nil, err
 		}
 	}
 
 	// 3. 复核 Session，只校验本次生效的显式修饰，校验通过后占用首条资格。
-	s.replyMu.Lock()
-	if s.replySessions[caller] != session {
-		s.replyMu.Unlock()
+	feedback := configured && request.ReplyConfig && inv.CommandFeedback()
+	missingSource := request.Mention && actor == nil || request.Quote && messageID == ""
+	current, first := s.claim(caller, session, root, feedback, missingSource)
+	explicit := !feedback || first
+	if !current {
 		return chain, replyDecoration{}, nil, nil, nil
 	}
-	_, claimed := s.replyRoots[root]
-	feedback := configured && request.ReplyConfig && inv.CommandFeedback()
-	first := feedback && !claimed
-	explicit := !feedback || first
-	if explicit && (request.Mention && actor == nil || request.Quote && messageID == "") {
-		s.replyMu.Unlock()
-		return nil, replyDecoration{}, nil, nil, &wire.CallError{ErrorInfo: &pb.ErrorInfo{
-			Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "mention or quote requires the original message",
-		}}
+	if explicit && missingSource {
+		return nil, replyDecoration{}, nil, nil, &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "mention or quote requires the original message"}}
 	}
 	if first {
-		if s.replyRoots == nil {
-			s.replyRoots = make(map[*router.Invocation]struct{})
-		}
-		s.replyRoots[root] = struct{}{}
+		root.AfterFinished(func() { s.state.Update(func(state *replyState) { delete(state.roots, root) }) })
 	} else if configured {
 		reply.MentionSender, reply.Quote, reply.Prefix = false, false, ""
-	}
-	s.replyMu.Unlock()
-	if first {
-		root.AfterFinished(func() {
-			s.replyMu.Lock()
-			delete(s.replyRoots, root)
-			s.replyMu.Unlock()
-		})
 	}
 
 	// 4. 应用本次修饰和原下标映射；正文超限时放弃前缀和提及。
@@ -349,7 +357,7 @@ func supportsReplyForward(instance adapter.Instance) bool {
 
 // rememberReply 按主平台 ID 的已接受片段保存实际保留的前缀和提及，供同 Session 后续编辑恢复。
 // 部分成功仍可提供可编辑 ID；result 和 chain 保持原值，持久化错误完整返回。
-func (s *Service) rememberReply(caller router.Caller, session *replySession, target *pb.Target, chain *pb.MessageChain, result *pb.SendResult, decoration replyDecoration) error {
+func (s *ReplyTracker) rememberReply(caller router.Caller, session *replySession, target *pb.Target, chain *pb.MessageChain, result *pb.SendResult, decoration replyDecoration) error {
 	// 1. 找到本 Session 可关联的主平台消息 ID；没有该 ID 时跳过记账。
 	if session == nil {
 		return nil
@@ -425,7 +433,7 @@ func (s *Service) rememberReply(caller router.Caller, session *replySession, tar
 		return nil
 	}
 
-	// 4. 编码修饰快照，确认 Session 仍有效后写入关联库。
+	// 4. 编码已接受的修饰，确认 Session 仍有效后写入关联库。
 	row := storedReplyKey(caller, messageReplyKey(target, id))
 	row.Prefix = decoration.prefix
 	if decoration.mention != nil {
@@ -436,12 +444,13 @@ func (s *Service) rememberReply(caller router.Caller, session *replySession, tar
 		}
 	}
 
-	s.replyMu.Lock()
-	defer s.replyMu.Unlock()
-	if s.replySessions[caller] == session {
-		return s.saveReply(&row)
-	}
-	return nil
+	var saveErr error
+	s.state.Update(func(state *replyState) {
+		if state.sessions[caller] == session {
+			saveErr = s.saveReply(&row)
+		}
+	})
+	return saveErr
 }
 
 // replyMentionEnd 定位合并进 text 开头的自动提及，分别返回 UTF-8 字节与 UTF-16 码元边界。
@@ -457,34 +466,18 @@ func replyMentionEnd(text *pb.TextSegment, mention *pb.MentionSegment) (int, uin
 }
 
 // preserveReply 为编辑消息恢复该 Session 保存的提及和前缀，有修饰时返回链副本。
-func (s *Service) preserveReply(caller router.Caller, target *pb.Target, id string, chain *pb.MessageChain, instance adapter.Instance) (*pb.MessageChain, *pb.ErrorInfo) {
+func (s *ReplyTracker) preserveReply(caller router.Caller, target *pb.Target, id string, chain *pb.MessageChain, instance adapter.Instance) (*pb.MessageChain, *pb.ErrorInfo) {
 	// 1. 在 Session 锁内读取并解码原消息的修饰；没有已保存修饰时沿用输入链。
-	s.replyMu.Lock()
 	var decoration replyDecoration
-	if session := s.replySessions[caller]; session != nil {
-		row := storedReplyKey(caller, messageReplyKey(target, id))
-		if s.replyDB == nil {
-			s.replyMu.Unlock()
-			return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "reply database is not open"}
+	err := concurrent.Read(&s.state, func(state *replyState) error {
+		if state.sessions[caller] == nil {
+			return nil
 		}
-		err := s.replyDB.Where(&row).Take(&row).Error
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			s.replyMu.Unlock()
-			return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "read reply decoration: " + err.Error()}
-		}
-		if err == nil {
-			decoration.prefix = row.Prefix
-			if len(row.Mention) > 0 {
-				decoration.mention = &pb.MentionSegment{}
-				if err := proto.Unmarshal(row.Mention, decoration.mention); err != nil {
-					s.replyMu.Unlock()
-					return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "decode reply mention: " + err.Error()}
-				}
-			}
-		}
+		return s.readReply(storedReplyKey(caller, messageReplyKey(target, id)), &decoration)
+	})
+	if err != nil {
+		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
 	}
-	s.replyMu.Unlock()
-
 	if decoration.mention == nil && decoration.prefix == "" {
 		return chain, nil
 	}

@@ -7,7 +7,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 )
 

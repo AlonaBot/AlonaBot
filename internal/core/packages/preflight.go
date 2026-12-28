@@ -29,8 +29,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/releasenotes"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
+	"github.com/AlonaBot/AlonaBot/internal/shared/releasenotes"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 )
 
 const (

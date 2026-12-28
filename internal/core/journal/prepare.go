@@ -20,8 +20,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
-	"github.com/AlonaBot/AlonaBot/internal/oslock"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/oslock"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // manualMigrationRequired 提示管理员在批准候选前停用组件并备份外部数据。

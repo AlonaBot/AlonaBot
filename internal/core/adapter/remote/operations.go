@@ -4,7 +4,7 @@ import (
 	"context"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // Operations 向当前 Session 查询这个实例实际支持哪些操作。

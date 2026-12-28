@@ -18,7 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/schedule"
-	"github.com/AlonaBot/AlonaBot/internal/oslock"
+	"github.com/AlonaBot/AlonaBot/internal/shared/oslock"
 	"gorm.io/gorm"
 )
 

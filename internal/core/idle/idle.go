@@ -6,7 +6,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 )
 
 // Controller 持有逐插件冷却进度；调用方在 Core 生命周期循环内串行使用。

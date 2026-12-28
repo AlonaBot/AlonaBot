@@ -27,10 +27,10 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/build/pluginkit"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
-	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 )
 
 const (

@@ -2,8 +2,6 @@
 
 package remote_test
 
-import menuapi "github.com/AlonaBot/AlonaBot/sdk/command/menu"
-
 import (
 	"bufio"
 	"bytes"
@@ -35,7 +33,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter/remote"
 	"github.com/AlonaBot/AlonaBot/internal/core/broker"
@@ -52,12 +49,14 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/core/webhost"
-	"github.com/AlonaBot/AlonaBot/internal/inproc"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/shared/inproc"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/action"
 	sdkadapter "github.com/AlonaBot/AlonaBot/sdk/adapter"
+	menuapi "github.com/AlonaBot/AlonaBot/sdk/command/menu"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -2004,9 +2003,9 @@ func TestPluginObjectCommand(t *testing.T) {
 	store, spec, logs := setup(t)
 	registry := adapter.NewRegistry()
 	var sender *coremessage.Service
-	dispatch := router.New(router.Options{Profiles: testProfiles(t, store), Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: tune.Defaults().DispatchQueueEvents, Adapters: registry, Send: func(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+	dispatch := router.New(router.Options{Profiles: testProfiles(t, store), Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: tune.Defaults().DispatchQueueEvents, Adapters: registry, SendReply: router.BindReplySender(func(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 		return sender.Send(ctx, caller, in).Response
-	}})
+	})})
 	sender = coremessage.New(registry, dispatch, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
 	dispatch.Start()
 	defer func() {
@@ -2158,7 +2157,7 @@ func TestChatDirectory(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	service := options.New(options.Options{Schema: func(id string, kind options.SchemaKind) (*configschema.Schema, bool) {
+	service := options.New(options.Options{Schema: func(id string, kind options.SchemaTarget) (*configschema.Schema, bool) {
 		return schema, id == spec.PluginID && kind == options.ConfigSchema
 	}, Chats: store.Chat.List, Page: tune.Defaults().OptionsPage})
 	check := func(field, search, chatID, title, chatType string) {
@@ -2202,7 +2201,7 @@ func TestOptionSources(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	service := options.New(options.Options{Schema: func(id string, kind options.SchemaKind) (*configschema.Schema, bool) {
+	service := options.New(options.Options{Schema: func(id string, kind options.SchemaTarget) (*configschema.Schema, bool) {
 		return schema, id == spec.PluginID && kind == options.ConfigSchema
 	}, Router: dispatch, Broker: serviceBroker, Page: tune.Defaults().OptionsPage})
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)

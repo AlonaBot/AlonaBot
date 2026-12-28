@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
-	"github.com/AlonaBot/AlonaBot/internal/configenv"
+	"github.com/AlonaBot/AlonaBot/internal/shared/configenv"
 )
 
 // InstanceProblem 定位无法启动的实例配置；Reason 保留完整原因，省略配置取值。

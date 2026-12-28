@@ -445,9 +445,9 @@ func (s *Sampler) summarizeComponents(targets []Target, usages map[*process.Proc
 	return components, byRole
 }
 
-// Snapshot 返回最新快照以及窗口内严格晚于 since 的历史样本，零值读取完整窗口。
+// Report 返回最新采样以及窗口内严格晚于 since 的历史样本，零值读取完整窗口。
 // 若后台尚未完成首采，将同步采样；已发布的部分结果通过 Report.Error 携带失败原因。
-func (s *Sampler) Snapshot(ctx context.Context, window Window, since time.Time) (Report, error) {
+func (s *Sampler) Report(ctx context.Context, window Window, since time.Time) (Report, error) {
 	s.mu.RLock()
 	ready := s.hasSample
 	s.mu.RUnlock()

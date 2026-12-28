@@ -3,7 +3,7 @@
 // 它检查 Envelope 结构、控制帧载荷、REGISTER 载荷、MessageChain 结构，以及握手时的版本与能力协商。
 //
 // 依赖 Session 状态的检查不在这里做，例如 Session Secret、source_plugin_id 是否匹配、
-// 父调用是否仍在途；这些由 internal/wire 与 internal/core/host 负责。
+// 父调用是否仍在途；这些由 internal/shared/wire 与 internal/core/host 负责。
 package validate
 
 import (

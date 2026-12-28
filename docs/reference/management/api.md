@@ -50,7 +50,7 @@
 | 诊断包 | [诊断包](observability/diagnostics.md) |
 | WebUI 后台路由 | [WebUI 后台](#webui-后台) |
 
-完整现行路由和请求/响应类型由[管理包](../../../internal/core/manage)维护，[管理集成测试](../../../tests/e2e/manage_e2e_test.go)通过真实 Core 验证。
+[管理入口](../../../internal/api/routes.go)注册 HTTP 路由，[管理载荷](../../../internal/shared/adminapi/contracts.go)供 CLI 与服务端共用，[管理集成测试](../../../tests/e2e/manage_e2e_test.go)通过真实 Core 验证。
 
 ## Core 身份与组件
 

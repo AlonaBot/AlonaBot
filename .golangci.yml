@@ -11,19 +11,20 @@ linters:
         tracing-entries:
           files:
             - "$all"
-            - "!**/internal/app/assembly.go"
-            - "!**/internal/app/execution.go"
-            - "!**/internal/app/start.go"
+            - "!**/internal/core/app/assembly.go"
+            - "!**/internal/core/app/execution.go"
+            - "!**/internal/core/app/start.go"
             - "!**/internal/core/adapter/remote/send_trace.go"
             - "!**/internal/core/continuation/continuation.go"
             - "!**/internal/core/continuation/lifecycle.go"
             - "!**/internal/core/hook/execute.go"
             - "!**/internal/core/hook/observation.go"
-            - "!**/internal/core/manage/debug.go"
-            - "!**/internal/core/manage/service.go"
-            - "!**/internal/core/manage/trace_api.go"
-            - "!**/internal/core/manage/trace_cursor.go"
-            - "!**/internal/core/manage/trace_stream.go"
+            - "!**/internal/api/debug/debug.go"
+            - "!**/internal/api/live/handler.go"
+            - "!**/internal/api/logs/handler.go"
+            - "!**/internal/api/logs/trace.go"
+            - "!**/internal/api/logs/trace_cursor.go"
+            - "!**/internal/api/logs/trace_stream.go"
             - "!**/internal/core/router/command.go"
             - "!**/internal/core/router/dispatch.go"
             - "!**/internal/core/router/dispatch_trace.go"
@@ -41,16 +42,16 @@ linters:
           files:
             - "$all"
             - "!**/internal/core/logging/*.go"
-            - "!**/internal/core/manage/profile_replace.go"
+            - "!**/internal/core/profile/edit/profile_replace.go"
             - "!**/internal/core/router/command_menu.go"
             - "!**/internal/core/router/mux.go"
-            - "!**/internal/core/runtime/loop.go"
+            - "!**/internal/core/component/slots/loop.go"
             - "!**/internal/core/tracing/record.go"
-            - "!**/internal/logscope/*.go"
+            - "!**/internal/shared/logscope/*.go"
             - "!**/sdk/inproc.go"
             - "!**/sdk/internal/registry/log.go"
           deny:
-            - pkg: github.com/AlonaBot/AlonaBot/internal/logscope$
+            - pkg: github.com/AlonaBot/AlonaBot/internal/shared/logscope$
               desc: use log scopes at execution entry points and log outputs
 
 issues:

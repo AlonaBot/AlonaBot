@@ -3,7 +3,7 @@
 本页说明 TCP 与 stdio 传输上的帧格式，以及组件 Session 的认证与凭据、激活顺序、调用匹配与取消规则和各阶段预算，面向实现 SDK、排查协议传输与会话生命周期的维护者与组件作者。
 更新时机：帧格式、长度上限、`FrameKind`、Session 认证、激活阶段、调用规则或阶段预算变化时。
 
-当前消息类型与字段号由 [contracts/proto/alonabot/v1](../../../contracts/proto/alonabot/v1) 定义，[wire 运行时](../../../internal/wire) 实现分帧与 Session 调用。
+当前消息类型与字段号由 [contracts/proto/alonabot/v1](../../../contracts/proto/alonabot/v1) 定义，[wire 运行时](../../../internal/shared/wire) 实现分帧与 Session 调用。
 
 ## 分帧
 
@@ -40,7 +40,7 @@ SDK 在 ACTIVATED 之后异步执行 `OnActivated`，见[生命周期回调](htt
 
 ## 阶段预算
 
-阶段预算缺省为 `PHASE_HELLO` 10s、`PHASE_CONFIG` 60s、`PHASE_MIGRATION` 15m、`PHASE_ONSTART` 60s、`PHASE_ONREADY` 30s；停止总预算 `STOP_TOTAL` 10s，其中排空 `STOP_DRAIN` 6s、OnStop `STOP_ONSTOP` 4s。数值以 [`internal/tune/params.go`](../../../internal/tune/params.go) 为准，用 `alonabot tune list` 查看生效值。
+阶段预算缺省为 `PHASE_HELLO` 10s、`PHASE_CONFIG` 60s、`PHASE_MIGRATION` 15m、`PHASE_ONSTART` 60s、`PHASE_ONREADY` 30s；停止总预算 `STOP_TOTAL` 10s，其中排空 `STOP_DRAIN` 6s、OnStop `STOP_ONSTOP` 4s。数值以 [`internal/shared/tune/params.go`](../../../internal/shared/tune/params.go) 为准，用 `alonabot tune list` 查看生效值。
 
 Core 通过 Bootstrap 的 `PhaseLimits` 下发配置、迁移和 OnStart 预算，通过 `ACTIVATE` 下发 OnReady 的绝对截止时间。握手和停止总预算由 Core 控制。
 

@@ -53,7 +53,7 @@ func (r *Router) notifyMenuReady(ctx context.Context, worker *commandSync) error
 		for _, chatID := range chatIDs {
 			allowed, err := r.menuOwnerAllowed(ctx, worker, pluginID, chatID)
 			if err != nil {
-				return r.menuFailure(worker, err)
+				return r.publisher.menuFailure(worker, err)
 			}
 			if !allowed {
 				continue
@@ -74,7 +74,7 @@ func (r *Router) notifyMenuReady(ctx context.Context, worker *commandSync) error
 				_, event.ChatType, _, _, _ = message.ParseSID(message.SessionFromProto(event.Target))
 			}
 			if err := r.deliverTo(ctx, event, pluginID); err != nil {
-				return r.menuFailure(worker, err)
+				return r.publisher.menuFailure(worker, err)
 			}
 			worker.notified[key] = true
 		}

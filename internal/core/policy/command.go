@@ -13,12 +13,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 )
 
-// ScopeKind 区分命令策略的覆盖层级。
-type ScopeKind int
+// ScopeLevel 区分命令策略的覆盖层级。
+type ScopeLevel int
 
 const (
 	// ScopePlugin 覆盖插件的全部命令。
-	ScopePlugin ScopeKind = iota
+	ScopePlugin ScopeLevel = iota
 	// ScopeGroup 覆盖规范命令路径下的组。
 	ScopeGroup
 	// ScopeRoute 覆盖稳定路由 ID 对应的命令。
@@ -33,7 +33,7 @@ const (
 
 // Scope 定位插件、命令组或路由；无关层级的字段不参与定位。
 type Scope struct {
-	Kind    ScopeKind
+	Kind    ScopeLevel
 	Group   []string // ScopeGroup 使用规范命令路径的前缀 token
 	RouteID string   // ScopeRoute 使用稳定路由 ID
 }

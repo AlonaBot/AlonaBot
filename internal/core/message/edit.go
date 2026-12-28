@@ -8,7 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -62,7 +62,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return editRejected(rejectedTarget, safe)
 	}
 
-	if failure := s.router.CheckAgentAccess(ctx, caller.PluginID, target); failure != nil {
+	if failure := s.routes.CheckAgentAccess(ctx, caller.PluginID, target); failure != nil {
 		return editRejected(target, failure)
 	}
 
@@ -89,7 +89,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 
 	// 自动回复修饰只延续文本正文；扩展正文保持其定义原生载荷。
 	if editText(request.Chain) {
-		chain, safe := s.preserveReply(caller, target, request.PlatformMessageId, request.Chain, instance)
+		chain, safe := s.Replies.preserveReply(caller, target, request.PlatformMessageId, request.Chain, instance)
 		if safe != nil {
 			return editRejected(target, safe)
 		}
@@ -147,7 +147,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if complete != nil {
 		complete(result, safe)
 	}
-	s.router.ObserveReply(ctx, caller.PluginID, invocation, "edit", target, request.Chain, result, safe, time.Since(started))
+	s.routes.ObserveReply(ctx, caller.PluginID, invocation, "edit", target, request.Chain, result, safe, time.Since(started))
 	return router.ServiceResult{Response: response(result, safe).Response, Receipt: result}
 }
 

@@ -18,13 +18,13 @@ Core 通过 Go 标准库 `log/slog` 的进程默认 Logger 接收日志。已登
 
 - Core、SDK 和示例在记录处调用 `slog.Info`、`slog.Warn`、`slog.Error`、`slog.With` 等普通写法，不传日志 ctx，不手工填写 `trace_id`。自定义级别调用 `slog.Log(context.Background(), level, ...)`。Core 与 SDK 的 Handler 继续处理显式上下文。
 - 在构造函数、结构字段和包级变量中避免保存 `slog.Default()` 或它的 `With` 结果。
-- 在 `tracing.Record`、`tracing.Go`、`Mux.Call` 和队列消费或后台启动的执行入口登记日志归属。SDK 在回调入口登记，日志 Handler 读取登记。[depguard](../../../.golangci.yml) 按文件限制 `internal/logscope` 的引用。
+- 在 `tracing.Record`、`tracing.Go`、`Mux.Call` 和队列消费或后台启动的执行入口登记日志归属。SDK 在回调入口登记，日志 Handler 读取登记。[depguard](../../../.golangci.yml) 按文件限制 `internal/shared/logscope` 的引用。
 - 不为日志新增构造参数、Options 字段、结构字段或 context 值。组件进程的日志使用 SDK 设置的默认 Logger。
 
 ### 显式传递的依赖
 
 - 有状态、按 `data_dir` 区分的 `*state.Store`、`*adapter.Registry`、`*router.Router`、`*policy.Policy` 及各包的 Limits：它们属于具体的 Core 实例，状态与限额需要随该实例装配。
-- `*wire.Budget`：`internal/wire` 由 Core 与 SDK 共用，插件侧为 nil，库模式下两边在同一进程，显式参数区分各自的预算归属。
+- `*wire.Budget`：`internal/shared/wire` 由 Core 与 SDK 共用，插件侧为 nil，库模式下两边在同一进程，显式参数区分各自的预算归属。
 - 需要在测试中推进时间的时钟（构造参数 `now` 或 `Options.Now`）：测试需要控制同一被测实例的时间。
 - `supervisor.Spec.Log`：它接收单个插件进程的输出，按该进程绑定来源与会话，保留独立的输出回调。
 

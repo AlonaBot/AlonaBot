@@ -7,7 +7,7 @@ Core 发行与整合镜像保留在主仓。公开五平台归档只包含 Core�
 ## 固定源码与发行说明
 
 1. 选择已审查的 Core 提交和发行版本，确认相应检查通过。
-2. 将用户可见变更整理到 `changelog/v<版本>/en.md` 与 `zh-CN.md`，按[更新日志格式](../../changelog/README.zh-CN.md)写入单版本标题和实际发行日期，执行 `go generate ./internal/core/manage` 更新 Core 管理 API 内嵌的双语原文。保留真实平台结果、资源实测失败和已批准的延期。日常条目放在 `changelog/unreleased/`。
+2. 将用户可见变更整理到 `changelog/v<版本>/en.md` 与 `zh-CN.md`，按[更新日志格式](../../changelog/README.zh-CN.md)写入单版本标题和实际发行日期，执行 `go generate ./internal/api/changelog` 更新 Core 管理 API 内嵌的双语原文。保留真实平台结果、资源实测失败和已批准的延期。日常条目放在 `changelog/unreleased/`。
 3. 如需随 Core 发布组件改动，先将组件 SDK 对准已验证的 Core 提交并发布组件，再创建 Core tag。插件模板随后更新至正式 SDK tag。
 
 生成的 Release 正文按 `English`、`简体中文` 分区，分类使用三级标题。生成器去掉源文件的版本标题与 HTML 编辑注释，版本由 Release 顶部的 `v<版本>` 展示：

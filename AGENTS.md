@@ -4,14 +4,14 @@
 
 ## 项目背景
 
-Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经 `internal/wire` 的 Protobuf 帧协议（TCP 或 stdio）与 Core 建立 Session 通信。官方组件只依赖本仓的 `sdk/` 与 `contracts/`；跨模块 import 只允许[依赖方向](docs/agent/architecture/dependencies.md#依赖方向)列出的边。
+Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经 `internal/shared/wire` 的 Protobuf 帧协议（TCP 或 stdio）与 Core 建立 Session 通信。官方组件只依赖本仓的 `sdk/` 与 `contracts/`；跨模块 import 只允许[依赖方向](docs/agent/architecture/dependencies.md#依赖方向)列出的边。
 
 ## 硬规则
 
 写代码时直接遵守，细节以各条链接的规范页为准；修改规范时同步本节。工具已检查的规则（gofmt、注释检查、golangci-lint）不在此列。
 
 1. 校验只放在信任边界（协议输入、插件数据、用户配置、文件系统、外部响应），包内与包间调用不重复判空、不为不可能的情况写兜底分支，见[边界校验](docs/agent/standards/code-structure.md#只在边界做检查不做防御性编程)。
-2. 限额、超时、重试、截断、降级要有契约要求或可复现故障依据，可调参数登记在 `internal/tune`，新依赖先说明必要性与替代方案并取得维护者批准，见[限额与故障处理](docs/agent/standards/code-structure.md#限额与故障处理)与[依赖管理](docs/agent/development/dependency-approval.md)。
+2. 限额、超时、重试、截断、降级要有契约要求或可复现故障依据，可调参数登记在 `internal/shared/tune`，新依赖先说明必要性与替代方案并取得维护者批准，见[限额与故障处理](docs/agent/standards/code-structure.md#限额与故障处理)与[依赖管理](docs/agent/development/dependency-approval.md)。
 3. 错误用 `%w` 保留原因、只在有处理权的一层记录，部分成功与错误一起返回、不伪造空成功，见[错误与部分成功](docs/agent/standards/code-structure.md#错误与部分成功)。
 4. 日志、错误字符串、CLI 输出用英文（错误小写开头、不加句号），面向用户的文字走 i18n，代码注释在 `sdk/` 下用英文、其他目录用简体中文，见[程序输出用英文](docs/agent/standards/logging-output.md#程序输出用英文)。
 5. 日志正文写成能独立读懂的句子，用普通 `slog` 写法记录，不传日志 ctx、不手填 `trace_id`、不为日志新增构造参数、结构字段或 context 值，见[日志与程序输出](docs/agent/standards/logging-output.md)。

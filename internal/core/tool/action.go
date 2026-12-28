@@ -9,7 +9,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/permission"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -156,13 +156,13 @@ func (c *Catalog) adapterActionProvider(ctx context.Context, caller router.Calle
 // adapterActionView 为将要查询或调用的目标读取 Profile。
 // 目标未变时，用 Core 已为原始调用选好的 Profile。
 // 如果 Agent 改选了其他目标，就重新查找，不能沿用原会话的策略。
-func (c *Catalog) adapterActionView(ctx context.Context, in *wire.Inbound, target *pb.Target) (policySnapshot, error) {
+func (c *Catalog) adapterActionView(ctx context.Context, in *wire.Inbound, target *pb.Target) (profilePolicy, error) {
 	parent, _ := router.ParentInvocation(in)
 	if parent != nil && sameActionProfileTarget(target, parent.DefaultTarget) {
-		return c.profileSnapshot(ctx, in)
+		return c.resolveProfilePolicy(ctx, in)
 	}
 	profiles, id, err := c.profiles.ToolProfile(ctx, target)
-	return policySnapshot{profiles: profiles, id: id}, err
+	return profilePolicy{profiles: profiles, id: id}, err
 }
 
 // sameActionProfileTarget 报告 target 能否沿用父调用的 Profile。

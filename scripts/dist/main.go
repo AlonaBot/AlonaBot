@@ -21,13 +21,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/release"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/trust"
-	"github.com/AlonaBot/AlonaBot/internal/releasenotes"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
+	"github.com/AlonaBot/AlonaBot/internal/shared/releasenotes"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 )
 
 const (
 	defaultPlatforms = "linux/amd64,linux/arm64,windows/amd64,darwin/amd64,darwin/arm64"
-	versionSymbol    = "github.com/AlonaBot/AlonaBot/internal/app.releaseVersion"
+	versionSymbol    = "github.com/AlonaBot/AlonaBot/internal/core/app.releaseVersion"
 	fileMode         = 0o644
 	directoryMode    = 0o755
 )

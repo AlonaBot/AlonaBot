@@ -7,7 +7,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // Outcome 记录一次实际调用的 Handler 结果，Err 为 nil 表示成功。

@@ -63,7 +63,7 @@ func lockHeld(path string) (held bool, err error) {
 		return false, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	// 与 internal/oslock 相同，非阻塞独占文件起始的一个字节。
+	// 与 internal/shared/oslock 相同，非阻塞独占文件起始的一个字节。
 	overlapped := new(syscall.Overlapped)
 	ok, _, lockErr := lockFileEx.Call(file.Fd(), lockExclusiveImmediate, 0, 1, 0, uintptr(unsafe.Pointer(overlapped)))
 	if ok == 0 {

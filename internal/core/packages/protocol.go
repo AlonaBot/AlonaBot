@@ -8,7 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 // CheckWebUIVersion 要求 WebUI 清单声明的范围覆盖当前 Admin API 主版本。

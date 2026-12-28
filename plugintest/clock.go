@@ -3,7 +3,7 @@ package plugintest
 import (
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/clock"
+	"github.com/AlonaBot/AlonaBot/internal/shared/clock"
 )
 
 // Clock 同时控制 Scheduler 与 continuation 的当前时间、到期和取消。

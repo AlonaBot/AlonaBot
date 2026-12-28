@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
-	"github.com/AlonaBot/AlonaBot/internal/configenv"
+	"github.com/AlonaBot/AlonaBot/internal/shared/configenv"
 )
 
 const adapterGroupDeclaration = `{"package":{"type":"string"},"default_instance":{"type":"string"},"instances":{"type":"dict"}}`

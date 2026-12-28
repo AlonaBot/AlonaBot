@@ -6,7 +6,7 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 )
 
 // StopTiming 规定停止的时间预算；测试可注入更短的值。

@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/inproc"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/inproc"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // Record 保留一条已输出记录的完整实时身份、属性和追踪值。

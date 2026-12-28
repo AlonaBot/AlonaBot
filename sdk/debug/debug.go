@@ -22,7 +22,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
-	"github.com/AlonaBot/AlonaBot/internal/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
 )
 
 // Operation describes an operation and its schemas on a running instance.

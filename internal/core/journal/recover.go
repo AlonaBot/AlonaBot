@@ -13,7 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
-	"github.com/AlonaBot/AlonaBot/internal/oslock"
+	"github.com/AlonaBot/AlonaBot/internal/shared/oslock"
 )
 
 // Recover 在 Core 持锁且尚未启动组件时清理全部未提交操作。

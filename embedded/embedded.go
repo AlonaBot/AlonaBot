@@ -16,11 +16,11 @@ import (
 	"syscall"
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/app"
-	"github.com/AlonaBot/AlonaBot/internal/console"
-	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
+	"github.com/AlonaBot/AlonaBot/internal/cli/console"
+	"github.com/AlonaBot/AlonaBot/internal/cli/development"
+	"github.com/AlonaBot/AlonaBot/internal/core/app"
+	"github.com/AlonaBot/AlonaBot/internal/core/component/launch"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 )
@@ -60,10 +60,10 @@ func (b *builder) Plugin(root *sdk.Plugin) *builder {
 // 见 https://alonabot.github.io/docs/tutorial/project。
 func (b *builder) Adapter[I adapter.Instance](platform adapter.Adapter[I]) *builder {
 	b.options.Owners = append(b.options.Owners, platform)
-	b.options.Components = append(b.options.Components, func() (runtime.Development, error) {
+	b.options.Components = append(b.options.Components, func() (launch.Development, error) {
 		value := reflect.ValueOf(platform)
 		if !value.IsValid() || value.Kind() == reflect.Pointer && value.IsNil() {
-			return runtime.Development{}, fmt.Errorf("adapter %T is nil", platform)
+			return launch.Development{}, fmt.Errorf("adapter %T is nil", platform)
 		}
 		return development.AdapterComponent(platform).Resolve()
 	})

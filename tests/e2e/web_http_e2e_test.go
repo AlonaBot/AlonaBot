@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
+	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
 )
 
 // TestWebHTTPRouteContract 通过真实 Core 和插件进程验证 HTTP 登记、认证、请求 trailer 和取消。

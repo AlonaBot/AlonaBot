@@ -20,10 +20,10 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
-	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
+	"github.com/AlonaBot/AlonaBot/internal/shared/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/shared/tune"
 )
 
 // TestFirstRunDistribution 验证纯 Core 发行物的凭证交付、空组件清单及重启持久化。
@@ -106,7 +106,7 @@ func TestFirstRunDistribution(t *testing.T) {
 		}
 		return output
 	}
-	var api, listed []manage.Package
+	var api, listed []adminapi.Package
 	if err := json.Unmarshal(call(http.MethodGet, "/api/v1/packages", ""), &api); err != nil {
 		t.Fatal(err)
 	}

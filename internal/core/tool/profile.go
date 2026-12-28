@@ -8,16 +8,16 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
-type policySnapshot struct {
+type profilePolicy struct {
 	profiles *profile.Service
 	id       string
 }
 
-// profileSnapshot 读取可信父调用选定的配置文件；无父调用时使用 default。
-func (c *Catalog) profileSnapshot(ctx context.Context, in *wire.Inbound) (policySnapshot, error) {
+// resolveProfilePolicy 读取可信父调用选定的配置文件；无父调用时使用 default。
+func (c *Catalog) resolveProfilePolicy(ctx context.Context, in *wire.Inbound) (profilePolicy, error) {
 	var target *pb.Target
 	profileID := "default"
 	if in.ParentCallID != 0 {
@@ -29,11 +29,11 @@ func (c *Catalog) profileSnapshot(ctx context.Context, in *wire.Inbound) (policy
 	if profileID != "" {
 		id = profileID
 	}
-	return policySnapshot{profiles: profiles, id: id}, err
+	return profilePolicy{profiles: profiles, id: id}, err
 }
 
 // effective 从配置文件开关、配置文件覆盖、全局覆盖和声明缺省值依次取生效策略；读取失败时保留原始错误。
-func (v policySnapshot) effective(pluginID, name string, operation bool, fallback pb.ToolPolicy, global func() (pb.ToolPolicy, error)) (pb.ToolPolicy, error) {
+func (v profilePolicy) effective(pluginID, name string, operation bool, fallback pb.ToolPolicy, global func() (pb.ToolPolicy, error)) (pb.ToolPolicy, error) {
 	// 1. 配置文件关闭组件时拒绝，开启时查找显式覆盖。
 	policy, enabled, err := v.profiles.ToolPolicy(v.id, pluginID, name, operation)
 	if err != nil {

@@ -19,7 +19,7 @@ Core 启动组件进程、完成握手，并持续监控。组件崩溃不影响
 
 ## 同进程模式
 
-Core 和组件也可以编进同一个 Go 程序（库模式），装配代码与独立进程共用 [`internal/app`](../../../internal/app)。[`plugintest`](../../../plugintest) 用它在 `go test` 中启动真实 Core。同进程时组件崩溃会带走整个程序，只适合测试、调试和嵌入。
+Core 和组件也可以编进同一个 Go 程序（库模式），装配代码与独立进程共用 [`internal/core/app`](../../../internal/core/app)。[`plugintest`](../../../plugintest) 用它在 `go test` 中启动真实 Core。同进程时组件崩溃会带走整个程序，只适合测试、调试和嵌入。
 
 ## 为什么隔离进程
 
@@ -27,7 +27,7 @@ Core 和组件也可以编进同一个 Go 程序（库模式），装配代码�
 
 ## 协议与 Session
 
-协议定义在 [`contracts/proto/alonabot/v1`](../../../contracts/proto/alonabot/v1)，Core 和 SDK 共用 [`internal/wire`](../../../internal/wire) 实现。
+协议定义在 [`contracts/proto/alonabot/v1`](../../../contracts/proto/alonabot/v1)，Core 和 SDK 共用 [`internal/shared/wire`](../../../internal/shared/wire) 实现。
 
 组件与 Core 在一条连接上交换长度前缀的 Protobuf 帧；组件经固定的握手与注册顺序进入可用状态，之后双方按调用编号收发带期限、可取消、可返回部分结果的调用。版本与能力协商见[协议版本](../../reference/protocol/versioning.md)，帧格式见[分帧](../../reference/protocol/session.md#分帧)，握手顺序与调用规则见[Session 与调用](../../reference/protocol/session.md)。
 

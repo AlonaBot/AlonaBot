@@ -19,7 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/broker"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -46,19 +46,19 @@ type Option struct {
 	Description string `json:"description,omitempty"`
 }
 
-// SchemaKind 选择组件配置或 Adapter 实例配置的声明。
-type SchemaKind int
+// SchemaTarget 选择组件配置或 Adapter 实例配置的声明。
+type SchemaTarget int
 
 const (
 	// ConfigSchema 选择组件配置声明。
-	ConfigSchema SchemaKind = iota
+	ConfigSchema SchemaTarget = iota
 	// AdapterInstanceSchema 选择 Adapter 实例配置声明。
 	AdapterInstanceSchema
 )
 
 // Options 注入当前代次的声明、路由、实例快照、聊天查询与分页上限。
 type Options struct {
-	Schema    func(componentID string, kind SchemaKind) (*configschema.Schema, bool)
+	Schema    func(componentID string, kind SchemaTarget) (*configschema.Schema, bool)
 	Router    *router.Router
 	Broker    *broker.Broker
 	Instances func(context.Context) ([]AdapterInstance, error)
@@ -80,7 +80,7 @@ func New(opt Options) *Service { return &Service{opt: opt} }
 func (s *Service) PageSize() int { return s.opt.Page }
 
 // Query 从 Active schema 读取来源；字段未声明来源返回 INVALID_ARGUMENT，来源失败返回 UNAVAILABLE。
-func (s *Service) Query(ctx context.Context, componentID string, kind SchemaKind, fieldPath string, q Query) (Page, error) {
+func (s *Service) Query(ctx context.Context, componentID string, kind SchemaTarget, fieldPath string, q Query) (Page, error) {
 	// 1. 来源与 filter 只由配置声明给出，调用方只控制查询条件。
 	schema, ok := s.opt.Schema(componentID, kind)
 	if !ok {

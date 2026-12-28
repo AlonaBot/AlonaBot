@@ -3,7 +3,7 @@ package plugintest
 import (
 	"context"
 
-	"github.com/AlonaBot/AlonaBot/internal/inproc"
+	"github.com/AlonaBot/AlonaBot/internal/shared/inproc"
 	"github.com/AlonaBot/AlonaBot/sdk"
 )
 

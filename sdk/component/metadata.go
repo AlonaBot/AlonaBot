@@ -3,7 +3,7 @@ package component
 import (
 	"io/fs"
 
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
 )
 
 // Metadata supplies component resources for ordinary Go builds. Omitted

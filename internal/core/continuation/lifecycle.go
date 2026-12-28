@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
 // recordRegistration 将 Mux 步骤的结束责任交给已登记的延续。

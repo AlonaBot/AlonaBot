@@ -14,7 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -38,7 +38,7 @@ type Options struct {
 	QueueBytes     int64                                                                            // DISPATCH_QUEUE_BYTES
 	Global         *wire.Budget                                                                     // 排队事件占用的 Core 全局预算；nil 时不限额
 	Adapters       *adapter.Registry                                                                // 账号用户名查询
-	Send           ServiceFunc                                                                      // usage 与自动回复发送
+	SendReply      ReplySender                                                                      // usage 与自动回复发送
 	Prepare        func(*pb.Event, Caller, *adapter.Definitions) (*pb.Event, error)                 // 按接收 Session 准备媒体；nil 时原样派发
 	Buttons        func(ctx context.Context, ev *pb.Event) (pluginID, routeID string, err error)    // nil 时丢弃按钮点击
 	Intercept      func(ctx context.Context, ev *pb.Event) (handled bool)                           // 入队前在锁外消费 Core 事件；nil 时跳过
@@ -253,11 +253,7 @@ func (r *Router) Close(ctx context.Context) error {
 	r.mu.Lock()
 	if !r.closed {
 		r.closed = true
-		for id, state := range r.commandSyncs {
-			menuWorkers = append(menuWorkers, state)
-			state.cancel()
-			delete(r.commandSyncs, id)
-		}
+		menuWorkers = r.menus.cancelAll()
 		r.global.Release(r.queuedBytes)
 		for range r.queue {
 			r.metrics.Add("", "event", "offline")
