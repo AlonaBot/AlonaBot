@@ -4,6 +4,7 @@
 
 - Adapter authors can use `Permission(...)` on an action definition to declare which users may have the Agent run that platform action. The `permissions` that an administrator sets in the tool policies can only restrict it further. Platform permissions such as `chat_admin` count only for the conversation that triggered the call, so an administrator of one group cannot have the Agent act on another group. ([#560](https://github.com/AlonaBot/AlonaBot/pull/560))
 - In a call triggered by a Core administrator, plugins can use `packages.Update(ctx, id)` to update an installed component to its latest GitHub release. A component that is already up to date is not restarted. Core rejects the update if the latest release is older, if the new version would break components that depend on it, or if the component is handling the current call. ([#560](https://github.com/AlonaBot/AlonaBot/pull/560))
+- Plugins can use `p.UpdateConfig(cfg)` to save their own base configuration, and the change takes effect without a restart. Pass only the fields to change. Profile overrides are not affected. Core rejects the update if it requires a restart, if an administrator has unapplied edits, or if another operation has already updated the configuration. ([#566](https://github.com/AlonaBot/AlonaBot/pull/566))
 
 ### Changed
 
