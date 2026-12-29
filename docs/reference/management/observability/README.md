@@ -9,6 +9,6 @@
 | [`executions.md`](executions.md) | Agent 执行记录的查询、上报、采集开关与保留期 |
 | [`usage.md`](usage.md) | 模型用量统计 |
 | [`tasks.md`](tasks.md) | 实时任务的查询、取消与确认处理 |
-| [`traces.md`](traces.md) | 追踪查询与实时更新 |
-| [`diagnostics.md`](diagnostics.md) | 诊断包导出 |
+| [`traces.md`](traces.md) | 调用追踪的查询、分页与实时更新 |
+| [`diagnostics.md`](diagnostics.md) | 诊断包的内容、导出与脱敏 |
 | [`debug.md`](debug.md) | Adapter 调试调用与事件注入 |

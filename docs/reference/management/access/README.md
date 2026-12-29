@@ -5,7 +5,7 @@
 
 | 页面 | 内容 |
 | --- | --- |
-| [`authentication.md`](authentication.md) | 请求认证、登录会话与管理令牌 |
+| [`authentication.md`](authentication.md) | 请求认证、浏览器会话、管理令牌与私有插件路由 |
 | [`settings.md`](settings.md) | `core_config.json` 的校正、写回、生效与命令行覆盖 |
 | [`http-entry.md`](http-entry.md) | 监听与 Host、插件响应头、Adapter 路由与容器监听 |
 | [`outbound-proxy.md`](outbound-proxy.md) | 出站代理的作用范围与生效 |

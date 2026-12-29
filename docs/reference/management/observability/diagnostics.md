@@ -1,20 +1,38 @@
 # 诊断包
 
-本页说明导出诊断包的命令、管理端点、在线与离线模式及脱敏规则，面向排查故障与提交 issue 的管理员。
+本页说明如何导出诊断包、包中有哪些内容以及脱敏规则，面向排查故障与提交 issue 的管理员。
 更新时机：诊断包内容、导出方式或脱敏规则变化时。
-
-## 命令行导出
 
 ```fish
 alonabot diagnose --data-dir ./data --since 24h -o diagnose.zip
 ```
 
-默认收集近 24 小时的日志、当前设置和 Active 配置、组件与环境信息，并开启脱敏。`--no-logs`、`--no-settings`、`--no-components` 可分别省略一组，至少保留一组。`-o` 也可写作 `--output`；省略时在当前目录生成 `alonabot-diagnostics-<UTC 时间>.zip`。
+## 内容与选项
 
-在线使用管理 API 和 Bearer token，自动读取 `<data_dir>/admin_token`。默认直连本机 listen 并保留 base_url Host；`--admin-url` 覆盖本机连接地址。连接被拒绝后尝试停机导出；原目录的 core.lock 须未被占用。离线导出只读原目录。
+诊断包是一个 ZIP，缺省包含近 24 小时的日志、当前设置与生效配置，以及组件和环境信息。
 
-缺少可用的 Adapter 实例 schema 时，默认遮盖该组实例配置的全部叶值，保留结构和完整的 `${环境变量}` 表达式。`--no-redact` 会导出凭证明文；日志可能包含聊天内容，提交 issue 前请先检查归档。
+| 命令行 | 请求字段 | 缺省值 | 作用 |
+| --- | --- | --- | --- |
+| `--since` | `since` | `24h` | 收集多久以内的日志 |
+| `--no-logs` | `logs` | `true` | 是否包含日志 |
+| `--no-settings` | `settings` | `true` | 是否包含设置与配置 |
+| `--no-components` | `components` | `true` | 是否包含组件与环境信息 |
+| `--no-redact` | `redact` | `true` | 是否脱敏 |
+| `-o`、`--output` | 无 | 当前目录的 `alonabot-diagnostics-<UTC 时间>.zip` | 输出文件 |
 
-## 管理端点
+日志、设置和组件三组至少保留一组。
 
-`POST /api/v1/diagnostics`，缺省 `{"since":"24h","logs":true,"settings":true,"components":true,"redact":true}`，返回 no-store ZIP。
+管理端点为 `POST /api/v1/diagnostics`，请求体使用上表的字段，返回不缓存的 ZIP。
+
+## 脱敏
+
+**提交 issue 前请先检查诊断包：日志可能包含聊天内容。**
+
+- 缺省遮盖秘密。读取不到 Adapter 的实例表单时，遮盖该组实例配置的全部值，只保留结构和完整的 `${环境变量}` 写法。
+- `--no-redact` 会导出明文凭证。
+
+## 在线与离线
+
+命令先连接运行中的 Core，使用 `<data_dir>/admin_token` 认证，直连本机的监听地址并沿用 `base_url` 的 Host。连接地址可用 `--admin-url` 覆盖。
+
+连接被拒绝时改为离线导出，只读取数据目录，不修改其中的文件。离线导出要求没有 Core 占用该目录的 `core.lock`。

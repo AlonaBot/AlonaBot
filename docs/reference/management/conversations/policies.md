@@ -1,29 +1,73 @@
 # 命令与工具策略
 
-本页说明命令策略、工具与托管操作策略的查询与覆盖端点、约束范围、返回字段及持久化规则，面向管理员与管理客户端作者。
+本页说明命令策略、命令名覆盖、工具与托管操作策略的查询和修改，面向管理员与管理客户端作者。
 更新时机：策略端点、返回字段、取值、约束范围或持久化规则变化时。
+
+本页的路径省略 `/api/v1` 前缀。
 
 ## 命令策略
 
+命令策略可以停用命令，或改变使用命令需要的权限。
+
 ### 命令策略端点
 
-`GET`/`PUT` `/api/v1/plugins/{id}/policies`。GET 返回在线或已提交休眠路由、策略与名称覆盖。
+| 端点 | 作用 |
+| --- | --- |
+| `GET /plugins/{id}/policies` | 读取一个组件的命令、策略与名称 |
+| `PUT /plugins/{id}/policies` | 保存一条覆盖 |
+| `GET /commands/policies` | 一次读取全部已安装组件，`plugins` 以组件 ID 为键 |
+| `PUT /commands/policies` | 一次保存多个组件的覆盖，全部成功或全部不保存 |
+| `PUT`/`DELETE /plugins/{id}/commands/{route_id}/names` | [修改或恢复命令名](#命令名) |
 
-权限页可用 `GET /api/v1/commands/policies` 一次读取所有已安装组件，并可用 `PUT /api/v1/commands/policies` 通过 `{"items":[{"plugin_id":"demo","scope":{...},"permissions":...,"enabled":...}]}` 原子批量保存跨组件命令覆盖。`plugins` 以组件 ID 为键，值与单组件 GET 相同。没有命令的组件也会列出，`commands` 为空数组，已保存的覆盖仍保留。任一组件读取失败时，整个请求返回相应错误。
+两个 `GET` 都带强 `ETag` 和 `Cache-Control: private, no-cache`，用 `If-None-Match` 再次读取时，内容未变返回 304。
 
-这两个 GET 的成功响应都带强 `ETag` 和 `Cache-Control: private, no-cache`。再次读取时用 `If-None-Match` 验证，正文未变时返回 `304`，变更后返回 `200`、新正文和新 `ETag`。
+休眠组件的命令也会返回。没有命令的组件返回空的 `commands`，已保存的覆盖仍然保留。批量读取时任一组件失败，整个请求返回错误。
+
+### 保存覆盖
 
 ```json
-{"plugins":{"demo":{"overrides":[],"commands":[],"shadows":[],"invalid_names":[]}}}
+{"scope": {"kind": "group", "group": ["admin"]}, "permissions": ["chat_admin"], "enabled": null}
 ```
+
+批量保存时写作 `{"items":[{"plugin_id":"demo","scope":{…},"permissions":…,"enabled":…}]}`，错误信息以 `items[N]` 指出出错的项。
+
+| `scope.kind` | 作用范围 | 其他字段 |
+| --- | --- | --- |
+| `plugin` | 组件的全部命令 | 无 |
+| `group` | 路径以 `group` 开头的命令 | `group` |
+| `route` | 一条命令 | `route_id` |
+
+- **`permissions`**：`null` 继承上层，`[]` 允许任何人，非空列表要求满足其中任一项。更具体的范围优先。
+- **`enabled`**：`null` 继承。任一层停用时命令都停用，下层不能重新启用。声明为缺省停用的命令，需要在 `route` 范围启用。
+- 两者都为 `null` 时删除这条覆盖。
 
 ### 约束范围
 
-命令策略（含插件作用域）只约束命令路由。事件仍按全局禁止、会话访问、配置文件插件开关与路由声明的权限判断。
+命令策略只约束命令路由，包括 `plugin` 范围的策略。事件路由由[全局拒绝、会话访问](profiles.md#会话访问)、配置文件的插件开关与路由声明的权限决定。
 
 ### 返回字段
 
-每条命令的 `declared_permission` 保存组件声明，`effective_permission` 表示应用覆盖后的条件。两者使用相同的递归 JSON 结构。`{"anyone":true}` 允许任何人，`{"user":"admin"}` 检查单个权限名。WebUI 按原分组把 `all.children` 显示为「且」，把 `any.children` 显示为「或」。例如下列声明要求用户同时拥有两项权限，生效条件允许其中任一项。
+| 字段 | 说明 |
+| --- | --- |
+| `default_locale` | 命令说明的缺省语言 |
+| `overrides` | 各范围已保存的覆盖 |
+| `commands` | 命令列表 |
+| `shadows` | 被其他命令遮蔽的命令，包含 `path`、`winner` 和 `shadowed` |
+| `invalid_names` | 无效的命令名覆盖与原因 |
+
+每条命令包含：
+
+| 字段 | 说明 |
+| --- | --- |
+| `route_id`、`descriptions` | 命令标识与各语言的说明 |
+| `match` | 匹配方式：`path`、`regex`、`keyword`、`startswith`、`endswith`、`fullmatch` 或 `raw` |
+| `regex`、`patterns`、`ignore_case` | 正则、文本模式，以及是否忽略大小写 |
+| `enabled` | 应用策略后是否启用 |
+| `dynamic_availability` | 是否登记了 `AvailableWhen` |
+| `declared_permission`、`effective_permission` | 组件声明的权限，以及应用覆盖后的权限 |
+| `declared_names`、`effective_names`、`has_names_override` | 声明的命令名、实际使用的命令名，以及是否有覆盖 |
+
+两个权限字段使用相同的递归结构。`{"anyone":true}` 允许任何人，`{"user":"admin"}` 检查一个权限，`all` 要求全部满足，`any` 要求任一满足。下例的声明要求两项权限，覆盖后只要求任一项：
 
 ```json
 {
@@ -32,42 +76,70 @@
 }
 ```
 
-顶层 `overrides` 单独列出各作用域的覆盖。读写 `permissions` 时，`null` 继承上层，`[]` 允许任何人，非空列表要求任一项。编辑覆盖时只提交对应作用域的覆盖值，保留原声明树。
+修改策略时只提交 `overrides` 中对应范围的值，不要提交这两个字段。
 
-命令策略查询始终为每条命令返回布尔字段 `dynamic_availability`，表示是否登记了 `AvailableWhen`。
+### 命令名
 
-命令查询的 `match` 为 `path`、`regex`、`keyword`、`startswith`、`endswith`、`fullmatch` 或 `raw`。正则路由附带 `regex`，文本匹配路由附带 `patterns`，启用忽略大小写时返回 `ignore_case: true`。
+`PUT /plugins/{id}/commands/{route_id}/names` 用新的名称**替换**命令的全部名称，`DELETE` 恢复组件声明的名称：
+
+```json
+{"names": [["weather"], ["天气"]]}
+```
+
+每个名称是一条命令路径。只有 `match` 为 `path` 的命令可以改名，与同一组件的其他命令重名时返回 409。
 
 ## 工具与托管操作策略
 
+工具策略决定 Agent 能否调用工具、平台动作和插件提供的操作。
+
 ### 工具策略端点
 
-`GET`/`PUT /api/v1/tools/policies`，支持单条或原子批量 `{"items":[…]}` 修改执行策略（`policy`: `allow`/`confirm`/`deny`/`inherit`）与全局用户权限限制（`permissions`: `null` 或合法权限名数组）。省略的字段保留现有值；`policy` 为 `inherit` 且 `permissions` 为 `null` 时删除覆盖。
+`GET /tools/policies` 列出工具声明、当前代次的托管操作和已保存的覆盖，包括休眠组件的工具：
 
-`GET /api/v1/tools/policies` 列出在线及已提交休眠工具声明、当前代次托管操作和已保存覆盖，并返回 `permissions`、`declared_permission` 与 `effective_permission`。`permissions` 仅用于全局收紧（AND 叠加在组件自身声明之上，不会放宽组件代码声明的权限），要求触发调用的用户满足列表中任一项；设置了用户权限限制的工具拒绝无用户上下文的后台调用，并在发现与执行两端同时生效。使用 `GET`/`PUT` `/api/v1/profiles/default/tools` 读取或增量更新同一份全局执行策略，`inherit` 仅重置执行策略，保留全局 `permissions`。
+| 字段 | 说明 |
+| --- | --- |
+| `plugin_id`、`service`、`identities` | 提供方与工具标识 |
+| `default`、`override` | 缺省策略与已保存的覆盖，没有覆盖时 `override` 为 `inherit`。没有声明的项，`default` 为 `unknown` |
+| `effect` | 声明的副作用类别 |
+| `permissions` | 管理员设置的权限要求 |
+| `declared_permission`、`effective_permission` | 声明的权限，以及合并后的权限 |
 
-### 校验与事务
+`PUT /tools/policies` 修改一条或用 `{"items":[…]}` 批量修改，全部成功或全部不保存：
 
-默认配置文件 PUT 与全局批量入口共用条目校验和事务。默认配置文件请求中，同一全局键指定不同策略时，整批返回 400 / `INVALID_ARGUMENT`。其他配置文件分别保存工具与操作策略。
+- **`policy`**：`allow` 直接执行，`confirm` 先请用户确认，`deny` 拒绝，`inherit` 使用缺省策略。
+- **`permissions`**：触发调用的用户需要满足列表中的任一项，`null` 或 `[]` 清除要求。
+- 省略的字段保留原值。`policy` 为 `inherit` 且 `permissions` 为 `null` 时删除覆盖。
 
-### 平台动作的 Agent 策略
+`permissions` 只能收紧：用户还必须满足组件声明的权限。设置后，没有用户的后台调用会被拒绝。它在查找工具和执行工具时都会检查。
 
-Adapter 动作以提供方的组件 ID 为 `plugin_id`，以 `adapter.action/<限定动作名>` 为 `service`。目录从 Adapter 的冻结声明生成。同名动作的所有版本共用一条 `operation` 策略，目录显示各版本中最严格的副作用类别。执行时仍按请求指定的版本调用。
+### 配置文件中的策略
 
-普通 Profile 写入示例：
+`GET`/`PUT /profiles/{id}/tools` 读写一个配置文件的执行策略：
 
 ```json
 {"items":[{"operation":{"plugin_id":"alonabot-adapter-telegram","name":"adapter.action/telegram.get_chat"},"policy":"confirm"}]}
 ```
 
-`default` 的策略写入全局覆盖；其他 Profile 的显式覆盖优先。未设置覆盖时，声明为只读的动作默认 `allow`，写入、破坏性和未标注副作用的动作默认 `deny`。同名动作有多个版本时，目录显示最严格的默认策略和全部版本声明的权限，执行时按实际版本判断。确认在可信父调用的当前会话发送，内容标记实际目标与参数；没有可确认的用户时拒绝执行。等待确认后 Core 复核策略，确认结果不能覆盖新禁用的动作。
+- 每项用 `tool`（`组件 ID/工具名`）或 `operation` 指定目标。没有列出的项不变，任一项无效时全部不保存。
+- `default` 读写的就是全局策略。`inherit` 只重置执行策略，保留 `permissions`。同一次请求中，对同一个全局项指定不同策略时返回 400。
+- 其他配置文件的策略优先于全局策略，工具与操作分别保存。
 
-动作可以声明触发用户须满足的权限，由 `declared_permission` 返回；旧版 Adapter 没有声明时不限制用户。声明与管理员设置的 `permissions` 须同时满足。`chat_admin` 等平台权限只在触发消息所在的会话内有效：目标是其他会话或账号时，只认 `user` 与 `admin`。
+### 平台动作的 Agent 策略
 
-动作策略和权限声明只作用于 Agent，普通插件仍使用原本的实例、会话、声明和平台端校验。实例发现排除该 Agent 不能访问的动作；即便模型已加载定义，每次执行仍会重新检查。Adapter 未运行时目录没有当前声明，已设置的覆盖仍保留。替换不同组件 ID 的 Adapter 不自动将旧覆盖转移到新组件。
+Adapter 的平台动作也使用工具策略：`plugin_id` 为 Adapter 的组件 ID，`service` 为 `adapter.action/<限定动作名>`。
+
+- **缺省策略**：声明为只读的动作为 `allow`，写入、破坏性和没有标注副作用的动作为 `deny`。
+- **多个版本**：同名动作的所有版本共用一条策略。列表显示其中最严格的副作用类别和缺省策略，以及全部版本声明的权限。执行时按请求的版本判断。
+- **权限**：动作声明的权限与管理员设置的 `permissions` 都要满足。旧版 Adapter 没有声明时，不限制用户。
+- **平台权限的范围**：`chat_admin` 等平台权限只在触发消息所在的会话内有效。目标是其他会话或账号时，只认 `user` 与 `admin`。
+- **确认**：在触发调用的会话中发送，内容包含实际目标与参数。没有可以确认的用户时拒绝执行。确认后 Core 会重新检查策略，已被禁用的动作仍然拒绝。
+
+这些策略只作用于 Agent，普通插件仍按实例、会话、声明与平台规则检查。Agent 查找动作时看不到无权使用的动作，执行时还会再次检查。
+
+Adapter 没有运行时，列表中没有它当前的声明，但已保存的覆盖保留。换用另一个组件 ID 的 Adapter 时，旧覆盖不会转移。
 
 ### 动态操作的持久化
 
-动态操作同步在成功响应前写入 `plugin_operation`，卸载时随安装状态事务清理。管理策略目录中的 `default` 对未声明项返回 `unknown`，`override` 的 `inherit` 表示未设置覆盖；操作策略键在休眠与恢复过程中保持一致。
+插件在运行时登记的操作，在返回成功之前写入 `plugin_operation` 表，卸载时随安装记录一起清理。它们的策略键在休眠与恢复后保持不变。
 
-工具固定服务的协议见[工具服务](../../protocol/builtin-services.md#工具服务)，SDK 侧的确认用法见[每次操作都请求确认](https://alonabot.github.io/docs/advanced/tools#需要人工确认)。
+工具服务的协议见[工具服务](../../protocol/builtin-services.md#工具服务)，SDK 的确认用法见[每次操作都请求确认](https://alonabot.github.io/docs/advanced/tools#需要人工确认)。
