@@ -3,13 +3,16 @@ package apply
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/component/catalog"
+	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
@@ -89,4 +92,32 @@ func (s *Editor) ReadPluginResources(in component.Install) (PluginResources, err
 		}
 	}
 	return result, nil
+}
+
+// AllPluginResources 汇总未卸载组件的表单与全部语言，单个组件失败时保留其他组件的结果。
+func (s *Editor) AllPluginResources(ctx context.Context) (map[string]PluginResources, error) {
+	installs, err := s.Store.Component.Installs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plugins := make(map[string]PluginResources, len(installs))
+	for _, in := range installs {
+		if in.Uninstalled {
+			continue
+		}
+		resources, err := s.ReadPluginResources(in)
+		if err != nil {
+			resources, err = s.RereadPluginResources(ctx, in.PluginID)
+			if errors.Is(err, database.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				message := diagnostics.RedactText(diagnostics.OmitURLQueries(err.Error()))
+				slog.Error("Core could not read component resources", "plugin_id", in.PluginID, "error", message)
+				resources = PluginResources{I18n: map[string]json.RawMessage{}, Messages: map[string]json.RawMessage{}, Error: message}
+			}
+		}
+		plugins[in.PluginID] = resources
+	}
+	return plugins, nil
 }

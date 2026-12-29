@@ -731,7 +731,7 @@ func TestManagementLifecycle(t *testing.T) {
 		if status != http.StatusOK || json.Unmarshal(raw, &assignments) != nil || len(assignments.Instances) != 0 || len(assignments.Sessions) != 0 {
 			t.Fatalf("deleted assignments: %d %s", status, raw)
 		}
-		var remaining []profile.Summary
+		var remaining []profile.Profile
 		output = c.management(t, dir, "", "profile", "list")
 		if json.Unmarshal([]byte(output), &remaining) != nil || len(remaining) != 1 || remaining[0].ID != "default" {
 			t.Fatalf("fallback: %s", output)

@@ -7,14 +7,20 @@
 
 ## 管理端查询
 
-`GET /api/v1/usage` 按请求开始时间统计，一次返回合计、趋势和全部排行，各部分出自同一份快照。
+`GET /api/v1/usage` 按请求开始时间统计。响应始终包含合计 `totals`，时间趋势 `trend` 和分组 `groups` 只在请求时返回，各部分出自同一份快照。
 
 | 参数 | 说明 |
 | --- | --- |
 | `from`、`to` | 必填，Unix 毫秒，包含 `from`、不含 `to` |
-| `bucket` | 必填，`hour`、`day` 或 `month` |
-| `timezone` | IANA 时区名，缺省为 Core 本地时区；按当地整点、零点或自然月分段 |
+| `bucket` | 趋势的时段粒度：`hour`、`day` 或 `month`。填写后返回 `trend` |
+| `trend` | 可选，`true` 或 `false`，缺省时由是否填写 `bucket` 决定。为 `true` 时必须填写 `bucket`；为 `false` 时不返回 `trend` |
+| `group_by` | 可选，`model`、`user`、`chat`、`plugin`、`key`，多个用逗号分隔。填写后返回 `groups` |
+| `timezone` | IANA 时区名，缺省为 Core 本地时区；趋势按当地整点、零点或自然月分段 |
 | `instance`、`user`、`chat`、`plugin`、`provider`、`model` | 可选，精确筛选 |
+
+参数无效时返回 `400`。
+
+以下是 `bucket=hour&group_by=model,user,chat,plugin,key` 的响应：
 
 ```json
 {
@@ -42,15 +48,17 @@
     }
   },
   "trend": [{"from": 1797580800000, "to": 1797584400000, "requests": 2}],
-  "models": [{"provider": "p", "model": "m", "requests": 2}],
-  "users": [{"instance_id": "one", "user_id": "1", "requests": 2}],
-  "chats": [{"instance_id": "one", "chat_id": "9", "requests": 2}],
-  "plugins": [{"plugin_id": "example", "requests": 2}],
-  "keys": [{"provider": "p", "key_id": "key-1", "requests": 2}]
+  "groups": {
+    "model": [{"provider": "p", "model": "m", "requests": 2}],
+    "user": [{"instance_id": "one", "user_id": "1", "requests": 2}],
+    "chat": [{"instance_id": "one", "chat_id": "9", "requests": 2}],
+    "plugin": [{"plugin_id": "example", "requests": 2}],
+    "key": [{"provider": "p", "key_id": "key-1", "requests": 2}]
+  }
 }
 ```
 
-`trend` 和各排行的每一项都带有与 `totals` 相同的统计字段，示例只保留 `requests`。
+`trend` 和各分组的每一项都带有与 `totals` 相同的统计字段，示例只保留 `requests`。
 
 ### 统计字段
 
@@ -64,11 +72,11 @@
 
 `trend` 覆盖整个查询区间，没有请求的时段 `requests` 为 0。夏令时回拨时，重复的小时按 Unix 毫秒区分；被跳过的日期不生成时段。
 
-### 排行
+### 分组
 
-`models`、`users`、`chats`、`plugins` 和 `keys` 按请求数降序，包含全部分组，没有分组时返回 `[]`。
+`groups` 只包含 `group_by` 指定的维度。每个维度按请求数降序列出全部分组，没有数据时为 `[]`。
 
-- `models` 按实际处理请求的模型统计，失败的请求也计入 `requests`。
+- `model` 按实际处理请求的模型统计，失败的请求也计入 `requests`。
 - 后台任务没有用户或会话时，省略对应的 ID。
 
 ## 组件查询本人用量

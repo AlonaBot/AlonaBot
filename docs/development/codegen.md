@@ -12,4 +12,4 @@ go generate ./...
 
 ## 更新日志
 
-生成器按语言原样拼接 `changelog/v<SemVer>/{en,zh-CN}.md` 正式文件，写入 `internal/api/changelog/changelog_core.go`；API 从文件内标题提取版本与日期。一同交付源文件与生成内容。日常条目的位置与发行时的整理步骤见[发行维护](releasing.md#固定源码与发行说明)。
+生成器按语言原样拼接 `changelog/v<SemVer>/{en,zh-CN}.md` 正式文件，写入 `internal/core/changelog/changelog_core.go`；API 从文件内标题提取版本与日期。一同交付源文件与生成内容。日常条目的位置与发行时的整理步骤见[发行维护](releasing.md#固定源码与发行说明)。

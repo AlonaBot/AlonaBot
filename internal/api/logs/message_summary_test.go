@@ -20,6 +20,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter/memory"
 	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
+	logadmin "github.com/AlonaBot/AlonaBot/internal/core/logging/admin"
 	"github.com/AlonaBot/AlonaBot/internal/core/message"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
@@ -74,7 +75,10 @@ func TestMessageSummarySettings(t *testing.T) {
 	}
 	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	endpoints := http.NewServeMux()
-	(&logs.Handler{Store: store, Settings: file, Records: output, Levels: output.Levels()}).Register(endpoints)
+	(&logs.Handler{
+		Admin:   &logadmin.Service{Store: store.Component, Settings: file, Levels: output.Levels()},
+		Records: output,
+	}).Register(endpoints)
 	handler := authentication.Require(endpoints)
 	request := func(method, body string) string {
 		t.Helper()

@@ -2,13 +2,11 @@
 package diagnostics
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
@@ -43,22 +41,6 @@ func (s *Handler) Download(w http.ResponseWriter, r *http.Request) {
 		response.Respond(w, nil, problem.Invalid("select at least one diagnostic group"))
 		return
 	}
-	version, _, _ := s.CoreInfo()
-	source := diagnostics.Running{
-		Directory: diagnostics.Directory{DataDir: filepath.Dir(s.PackageDir), Version: version},
-		Store:     s.Store.Component,
-		State:     s.Projection.State,
-		Schema: func(ctx context.Context, id string, instance bool) ([]byte, error) {
-			if instance {
-				schema, err := s.Projection.InstanceSchema(ctx, id)
-				if err != nil {
-					return nil, err
-				}
-				return schema.Canonical(), nil
-			}
-			return s.Config.Schema(ctx, id)
-		},
-	}
 
 	// 2. 完整生成临时归档后才发送响应，生成错误仍返回标准 JSON 错误。
 	f, err := os.CreateTemp("", "alonabot-diagnostics-*.zip")
@@ -72,7 +54,7 @@ func (s *Handler) Download(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	opts := diagnostics.Options{Since: since, Logs: request.Logs, Settings: request.Settings, Components: request.Components, Redact: request.Redact}
-	if err := diagnostics.Write(r.Context(), f, source, opts); err != nil {
+	if err := s.Service.Write(r.Context(), f, opts); err != nil {
 		response.Respond(w, nil, err)
 		return
 	}
