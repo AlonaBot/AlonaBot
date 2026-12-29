@@ -26,13 +26,13 @@ type dynamicTask struct {
 	PluginID    string        `gorm:"column:plugin_id;primaryKey"`
 	Name        string        `gorm:"column:name;primaryKey"`
 	Key         string        `gorm:"column:key;primaryKey"`
-	At          int64         `gorm:"column:at"`
+	At          int64         `gorm:"column:at"` // 一次性任务的触发时刻，Unix 毫秒；周期任务为 0。
 	Interval    time.Duration `gorm:"column:interval"`
 	Cron        string        `gorm:"column:cron"`
 	Timezone    string        `gorm:"column:timezone"`
-	PayloadJSON string        `gorm:"column:payload_json"`
-	Anchor      int64         `gorm:"column:anchor"`
-	CreatedAt   int64         `gorm:"column:created_at;autoCreateTime:false"`
+	PayloadJSON string        `gorm:"column:payload_json"`                    // 传给任务 Handler 的参数 JSON。
+	Anchor      int64         `gorm:"column:anchor"`                          // interval 的计时起点，Unix 纳秒；0 表示未设置。
+	CreatedAt   int64         `gorm:"column:created_at;autoCreateTime:false"` // 创建或替换任务的时刻，Unix 纳秒。
 }
 
 // TableName 返回动态任务定义使用的表名。

@@ -16,7 +16,7 @@ type pluginOperation struct {
 	Name          string        `gorm:"column:name;primaryKey"`
 	DefaultPolicy pb.ToolPolicy `gorm:"column:default_policy"`
 	Effect        pb.ToolEffect `gorm:"column:effect"`
-	UpdatedAt     string        `gorm:"column:updated_at;autoUpdateTime:false"`
+	UpdatedAt     string        `gorm:"column:updated_at;autoUpdateTime:false"` // 目录同步时间，UTC RFC3339Nano 文本。
 }
 
 // TableName 返回动态操作目录使用的表名。

@@ -18,16 +18,16 @@ import (
 // WakeOptions 绑定当前 Core 的状态、共享预算与完整启动入口。
 type WakeOptions struct {
 	Store         *component.Store
-	Global        *wire.Budget
-	QueueRequests int
-	QueueBytes    int64
+	Global        *wire.Budget                                    // 等待中的载荷同时占用的 Core 总预算。
+	QueueRequests int                                             // 每个插件最多同时等待的请求数。
+	QueueBytes    int64                                           // 每个插件等待中的载荷字节上限。
 	Start         func(context.Context, string) (*Running, error) // 使用 Core 生命周期，返回前完成全部业务绑定。
 	Count         func(pluginID string, reason string)            // 可选；在活动锁外同步累加内存计数。
 }
 
-// Waker 合并逐插件的启动，并唯一持有等待预算与当前 Session 的活动记录。
-// mu 同时保护接纳与停止门禁；启动、数据库访问和等待均在锁外进行。
-// 旧 Session 的释放闭包始终指向自己的记录，替换绑定后也不操作新记录。
+// Waker 唤醒休眠的插件，并记录每个插件当前 Session 的活动引用。每个 Core 只创建一个。
+// 同一插件的并发请求共用一次启动。登记引用和登记停止都在 mu 内进行，所以不会停掉刚接到工作的 Session；
+// 启动、数据库访问和等待都在锁外。释放函数只影响取得引用时的那个 Session，换了新 Session 也不会误减。
 type Waker struct {
 	opt     WakeOptions
 	mu      sync.Mutex
@@ -37,14 +37,14 @@ type Waker struct {
 type wakePlugin struct {
 	changed           chan struct{} // 状态改变后关闭再替换，广播给全部等待者。
 	current           *activitySession
-	waking            bool
-	reload            *reloadWait
-	handlers          int // 已接纳的根事件，包含准备媒体到 Handler 返回的区间。
-	failure           error
+	waking            bool        // 共享启动正在进行。
+	reload            *reloadWait // 非 nil 表示正在重载。
+	handlers          int         // 已接纳的根事件，包含准备媒体到 Handler 返回的区间。
+	failure           error       // 最近一次启动失败；下一次启动开始前，等待唤醒的请求直接返回它。
 	coldStarts        []time.Time
 	coldStartSequence uint64 // 实际启动总序号，历史回收后保持单调。
-	count             int
-	bytes             int64
+	count             int    // 正在等待的请求数。
+	bytes             int64  // 正在等待的载荷字节数。
 }
 
 // NewWaker 为一个 Core 创建唯一的唤醒与活动所有者。
@@ -73,7 +73,9 @@ type reloadWait struct {
 	done    chan struct{}
 }
 
-// BeginReload 串行接纳同一组件的管理重载和开发文件热更新。发起方等根事件排空后进入运行队列，退出时通知等待者重新核对状态。
+// BeginReload 标记组件开始重载，此后新的根事件等待重载结束。同一组件已有重载时先等它结束。
+// 返回的通道在已接纳的根事件全部结束后关闭。调用方要先等它关闭再进入运行队列，因为未结束的 Handler 可能还要通过队列唤醒依赖的组件。
+// 返回的函数结束重载并让等待者重新核对状态，调用方必须恰好调用一次。ctx 结束时返回错误，不留下重载标记。
 func (w *Waker) BeginReload(ctx context.Context, id string) (<-chan struct{}, func(), error) {
 	w.mu.Lock()
 	p := w.plugin(id)
@@ -117,17 +119,24 @@ func (w *Waker) admitHandler(p *wakePlugin, release func()) func() {
 	})
 }
 
-// EnsureActive 等待休眠唤醒或重载完成，为根事件取得活动引用，取消只撤回本等待者。
+// EnsureActive 让插件可以接收一个根事件：休眠时唤醒，重载时等待，就绪后登记活动引用并返回释放函数。
+// 调用方在事件结束后释放，重复释放无效果；返回错误时释放函数为 nil。
+// ctx 结束只取消本次等待，已经开始的启动继续为其他等待者进行。payloadBytes 只在需要等待时占用预算。
+//
+// 插件停用、卸载或没有已提交代次时返回 FAILED_PRECONDITION，等待条数或字节超出预算时返回 RESOURCE_EXHAUSTED，
+// 当前状态无法唤醒时返回 UNAVAILABLE；启动失败时返回启动的错误。
 func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes int64) (func(), error) {
 	return w.ensureActive(ctx, pluginID, payloadBytes, true)
 }
 
-// EnsureDependency 允许旧调用链继续使用仍活跃的 Session，排空后立即拒绝，避免等待自身。
+// EnsureDependency 与 [Waker.EnsureActive] 相同，但调用来自根事件以外的入口，例如插件调用其他组件的 Service、HTTP 请求和定时任务。
+// 重载期间仍可使用尚在工作的旧 Session；旧 Session 停止后立即返回 UNAVAILABLE，不等重载结束，因为重载可能正在等这次调用返回。
 func (w *Waker) EnsureDependency(ctx context.Context, pluginID string, payloadBytes int64) (func(), error) {
 	return w.ensureActive(ctx, pluginID, payloadBytes, false)
 }
 
-// ensureActive 在同一门禁内登记根事件与重载，所有等待共用一次预算预留。
+// ensureActive 反复核对状态，直到取得活动引用、返回错误或 ctx 结束；整个等待只占用一次预算，返回前归还。
+// handler 为 true 表示根事件，重载期间等待；为 false 时重载期间不等待。开发组件只登记根事件，不登记活动引用。
 func (w *Waker) ensureActive(ctx context.Context, pluginID string, payloadBytes int64, handler bool) (release func(), err error) {
 	queued := false
 	dropReason := ""
@@ -190,7 +199,7 @@ func (w *Waker) ensureActive(ctx context.Context, pluginID string, payloadBytes 
 			return nil, err
 		}
 
-		// 2. 活动与停止共用同一门禁；本次引用只归当前 Session。
+		// 2. 在 w.mu 内核对并登记引用。停止也在同一把锁内登记，两者不会同时成功。
 		w.mu.Lock()
 		p := w.plugin(pluginID)
 		if observed != p.changed {

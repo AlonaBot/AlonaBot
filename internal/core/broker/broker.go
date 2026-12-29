@@ -127,7 +127,7 @@ type locatedService struct {
 	fixedSession bool
 }
 
-// call 在共用期限内定位并执行转发，定位成功后交回已解析的组件和 Service 名。
+// call 在共用期限内定位并执行转发，定位成功后结果带上已解析的组件和 Service 名。
 func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, target *router.Caller, stream *serviceStream) router.ServiceResult {
 	// 冷启动也使用本次调用开始时固定的期限。
 	deadline := in.Deadline
@@ -382,7 +382,7 @@ func (b *Broker) serviceInvocation(c router.Caller, pluginID string, in *wire.In
 	return invocation, trusted, nil
 }
 
-// encodeServiceInvocation 为目标 Session 构造并编码 ServiceInvocation，同时交回请求供服务延续重发；流式模式另写入增量契约。
+// encodeServiceInvocation 为目标 Session 构造并编码 ServiceInvocation，同时返回请求供服务延续重发；流式模式另写入增量契约。
 func (b *Broker) encodeServiceInvocation(destination router.Caller, service *pb.RouteDescriptor, stream *serviceStream, payload wire.Payload, invocation *router.Invocation, trusted *pb.InvocationContext) (*pb.ServiceInvocation, wire.Payload, *pb.ErrorInfo) {
 	spec := service.GetService()
 	if invocation.ProfileID != "default" {
