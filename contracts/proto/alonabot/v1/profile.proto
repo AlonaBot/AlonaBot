@@ -11,7 +11,6 @@ message ProfileSummary {
   string name = 2;
   uint64 sessions = 3;
   string preset_id = 4; // 调用方组件在该配置文件绑定的配置方案 ID，空表示使用默认方案。
-  string preset_name = 5; // 调用方组件在该配置文件绑定的配置方案名称，空表示使用默认方案。
 }
 
 // ProfileListRequest 承载配置文件服务的输入。
@@ -47,10 +46,14 @@ message ProfileSetRequest {
   string value_json = 2;
 }
 
-// ProfileSetResponse 承载配置文件服务的结果。
+// ProfileSetResponse 返回字段写入结果与受影响的配置方案及配置文件范围。
 message ProfileSetResponse {
   ProfileSummary profile = 1;
   bool reloading = 2;
+  string preset_id = 3;
+  string preset_name = 4;
+  repeated string affected_profile_ids = 5;
+  uint64 affected_sessions = 6;
 }
 
 // ProfileSetOverridesRequest 承载配置文件服务的输入。

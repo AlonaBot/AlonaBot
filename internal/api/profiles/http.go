@@ -108,8 +108,12 @@ func (s *HTTPHandler) Register(mux *http.ServeMux) {
 
 // pluginPresetRoutes 注册组件级独立配置方案的增删改查与失效清理入口。
 func (s *HTTPHandler) pluginPresetRoutes(register func(string, func(*profile.Service, http.ResponseWriter, *http.Request))) {
+	register("GET "+httpapi.Prefix+"/presets", func(p *profile.Service, w http.ResponseWriter, _ *http.Request) {
+		reply.Respond(w, p.AllPresets(), nil)
+	})
+
 	register("GET "+httpapi.Prefix+"/plugins/{plugin_id}/presets", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
-		result, err := p.Presets(r.Context(), r.PathValue("plugin_id"))
+		result, err := p.Presets(r.PathValue("plugin_id"))
 		reply.Respond(w, result, err)
 	})
 

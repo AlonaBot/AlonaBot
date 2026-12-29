@@ -17,11 +17,11 @@ import (
 
 // ConfigUpdate builds a field-level configuration patch applied by [ConfigUpdate.Apply].
 type ConfigUpdate struct {
-	plugin    *Plugin
-	profileID string
-	ctx       context.Context
-	ops       []configUpdateOp
-	err       error
+	plugin   *Plugin
+	presetID string
+	ctx      context.Context
+	ops      []configUpdateOp
+	err      error
 }
 
 type configUpdateOp struct {
@@ -64,12 +64,12 @@ func (p *Plugin) UpdateConfig(target ...any) *ConfigUpdate {
 	switch v := target[0].(type) {
 	case nil:
 	case string:
-		u.profileID = v
+		u.presetID = v
 	case context.Context:
 		if v != nil {
 			u.ctx = v
 			if bound, ok := v.Value(profileContextKey{}).(profileContextValue); ok {
-				u.profileID = bound.presetID
+				u.presetID = bound.presetID
 			}
 		}
 	default:
@@ -157,7 +157,7 @@ func (u *ConfigUpdate) Apply() error {
 	request := &pb.ConfigPatchRequest{
 		BaseRevision: current.revision,
 		PatchJson:    raw,
-		ProfileId:    u.profileID,
+		PresetId:     u.presetID,
 	}
 	response, err := registry.CallProtoOn[*pb.ConfigPatchRequest, *pb.ConfigPatchResponse](callCtx, session, wire.ServiceConfigPatch, request, true)
 	if err != nil && response.GetRevision() != 0 {

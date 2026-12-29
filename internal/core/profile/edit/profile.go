@@ -53,7 +53,7 @@ func (s *Editor) ProfileSchema(ctx context.Context, id string) (*configschema.Sc
 	})
 }
 
-// ProfileSummary 按 ID 查询配置文件及其当前会话数；指定 pluginID 时附带该组件绑定的配置方案。
+// ProfileSummary 按 ID 查询配置文件及其当前会话数；指定 pluginID 时附带该组件绑定的配置方案 ID。
 func ProfileSummary(ctx context.Context, profiles *profile.Service, selectedID, pluginID string) (*pb.ProfileSummary, error) {
 	all, err := profiles.List(ctx)
 	if err != nil {
@@ -64,11 +64,6 @@ func ProfileSummary(ctx context.Context, profiles *profile.Service, selectedID, 
 			summary := &pb.ProfileSummary{Id: p.ID, Name: p.Name, Sessions: uint64(p.Sessions)}
 			if pluginID != "" {
 				summary.PresetId = profiles.PluginPresetID(p.ID, pluginID)
-				if summary.PresetId != "" {
-					if preset, err := profiles.PresetByID(pluginID, summary.PresetId); err == nil {
-						summary.PresetName = preset.Name
-					}
-				}
 			}
 			return summary, nil
 		}
@@ -98,15 +93,17 @@ func (s *Editor) SetServiceProfileField(ctx context.Context, profiles *profile.S
 	// 2. 确定目标组件当前绑定的配置方案：使用默认方案时写入 Pending 并重载，使用命名方案时直接更新该共享方案。
 	presetID := profiles.PluginPresetID(selectedID, pluginID)
 	reloading := presetID == ""
+	var presetName string
+	var affectedProfileIDs []string
+	var affectedSessions uint64
 	if reloading {
 		if all, err := profiles.List(ctx); err == nil {
-			var total uint64
 			for _, item := range all {
 				if profiles.PluginPresetID(item.ID, pluginID) == "" {
-					total += uint64(item.Sessions)
+					affectedProfileIDs = append(affectedProfileIDs, item.ID)
+					affectedSessions += uint64(item.Sessions)
 				}
 			}
-			current.Sessions = total
 		}
 		if err := s.Config.ReconcileBeforeWrite(ctx, pluginID); err != nil {
 			return nil, nil, err
@@ -159,20 +156,14 @@ func (s *Editor) SetServiceProfileField(ctx context.Context, profiles *profile.S
 		})
 	} else {
 		if preset, err := profiles.PresetByID(pluginID, presetID); err == nil {
-			refIDs := profiles.PresetProfileIDs(pluginID, presetID)
+			presetName = preset.Name
+			affectedProfileIDs = profiles.PresetProfileIDs(pluginID, presetID)
 			if all, err := profiles.List(ctx); err == nil {
-				var total uint64
 				for _, item := range all {
-					if slices.Contains(refIDs, item.ID) {
-						total += uint64(item.Sessions)
+					if slices.Contains(affectedProfileIDs, item.ID) {
+						affectedSessions += uint64(item.Sessions)
 					}
 				}
-				current.Sessions = total
-			}
-			current.PresetId = presetID
-			current.PresetName = preset.Name
-			if len(refIDs) > 1 {
-				current.Name = preset.Name
 			}
 		}
 		partialErr = s.ChangeProfileOverrides(ctx, profiles, pluginID, func() error {
@@ -183,7 +174,14 @@ func (s *Editor) SetServiceProfileField(ctx context.Context, profiles *profile.S
 			return nil, nil, partialErr
 		}
 	}
-	return &pb.ProfileSetResponse{Profile: current, Reloading: reloading}, partialErr, nil
+	return &pb.ProfileSetResponse{
+		Profile:            current,
+		Reloading:          reloading,
+		PresetId:           presetID,
+		PresetName:         presetName,
+		AffectedProfileIds: affectedProfileIDs,
+		AffectedSessions:   affectedSessions,
+	}, partialErr, nil
 }
 
 // ReplaceServiceProfileField 替换配置文件、Pending 与基础配置中的匹配值。

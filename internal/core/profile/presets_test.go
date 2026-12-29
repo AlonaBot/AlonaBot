@@ -47,7 +47,7 @@ func TestPresetLifecycleAndSharing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if list, err := svc.Presets(ctx, "websearch"); err != nil || len(list) != 0 {
+	if list, err := svc.Presets("websearch"); err != nil || len(list) != 0 {
 		t.Fatalf("initial presets = %+v, %v; want empty", list, err)
 	}
 
@@ -66,16 +66,20 @@ func TestPresetLifecycleAndSharing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 3. 验证共用计数、有效覆盖和复制方案。
+	// 3. 验证纯绑定关系、方案级 profile_ids 引用、全量方案列表与复制方案。
 	pluginsP1, err := svc.Plugins(p1.ID)
 	if err != nil || len(pluginsP1) != 1 {
 		t.Fatalf("plugins p1 = %+v, %v", pluginsP1, err)
 	}
-	if pluginsP1[0].PresetID != fastID || pluginsP1[0].PresetName != "新闻高速" || pluginsP1[0].PresetSharedCount != 2 {
-		t.Fatalf("unexpected preset metadata: %+v", pluginsP1[0])
+	if pluginsP1[0].PresetID != fastID || !pluginsP1[0].Enabled {
+		t.Fatalf("unexpected plugin binding: %+v", pluginsP1[0])
 	}
-	if string(pluginsP1[0].Overrides["provider"]) != `"serper"` {
-		t.Fatalf("overrides = %+v", pluginsP1[0].Overrides)
+	fastPreset, err := svc.PresetByID("websearch", fastID)
+	if err != nil || fastPreset.Name != "新闻高速" || len(fastPreset.ProfileIDs) != 2 || string(fastPreset.Overrides["provider"]) != `"serper"` {
+		t.Fatalf("unexpected preset projection: %+v, %v", fastPreset, err)
+	}
+	if all := svc.AllPresets(); len(all) != 1 || all[0].ID != fastID {
+		t.Fatalf("all presets = %+v, want [%s]", all, fastID)
 	}
 	overridesByPreset := svc.Overrides("websearch")
 	if len(overridesByPreset) != 1 || string(overridesByPreset[fastID]["provider"]) != `"serper"` {
@@ -89,7 +93,7 @@ func TestPresetLifecycleAndSharing(t *testing.T) {
 		t.Fatalf("copied preset = %+v, %v", got, err)
 	}
 
-	// 4. 更新共享方案后两个配置文件同时可见，删除字段覆盖恢复跟随默认。
+	// 4. 更新共享方案后从方案视图可见最新值，删除字段覆盖恢复跟随默认。
 	newName := "深度检索"
 	if err := svc.UpdatePreset(ctx, "websearch", fastID, PresetPatch{
 		Name:      &newName,
@@ -97,9 +101,9 @@ func TestPresetLifecycleAndSharing(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	pluginsP2, err := svc.Plugins(p2.ID)
-	if err != nil || pluginsP2[0].PresetName != "深度检索" || string(pluginsP2[0].Overrides["provider"]) != `"exa"` {
-		t.Fatalf("shared preset update not reflected on p2: %+v, %v", pluginsP2, err)
+	updatedFast, err := svc.PresetByID("websearch", fastID)
+	if err != nil || updatedFast.Name != "深度检索" || string(updatedFast.Overrides["provider"]) != `"exa"` {
+		t.Fatalf("shared preset update not reflected: %+v, %v", updatedFast, err)
 	}
 	if err := svc.UpdatePreset(ctx, "websearch", fastID, PresetPatch{
 		Overrides: map[string]json.RawMessage{"provider": json.RawMessage(`null`)},
@@ -117,7 +121,7 @@ func TestPresetLifecycleAndSharing(t *testing.T) {
 	if svc.PluginPresetID(p1.ID, "websearch") != "" || svc.PluginPresetID(p2.ID, "websearch") != "" {
 		t.Fatalf("profiles did not fallback to default: p1=%q p2=%q", svc.PluginPresetID(p1.ID, "websearch"), svc.PluginPresetID(p2.ID, "websearch"))
 	}
-	list, err := svc.Presets(ctx, "websearch")
+	list, err := svc.Presets("websearch")
 	if err != nil || len(list) != 1 || list[0].ID != copied.ID {
 		t.Fatalf("remaining presets = %+v, %v", list, err)
 	}

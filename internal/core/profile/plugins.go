@@ -1,7 +1,6 @@
 package profile
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,16 +21,11 @@ type Invalid struct {
 	Reason string `json:"reason"`
 }
 
-// Plugin 返回配置文件内的插件开关、绑定的配置方案、允许覆盖的字段与当前方案的公开覆盖。
+// Plugin 返回配置文件内的组件启停状态与绑定的配置方案 ID。
 type Plugin struct {
-	PluginID          string                     `json:"plugin_id"`
-	Enabled           bool                       `json:"enabled"`
-	PresetID          string                     `json:"preset_id"`
-	PresetName        string                     `json:"preset_name"`
-	PresetSharedCount int                        `json:"preset_shared_count"`
-	Fields            []string                   `json:"fields"`
-	Overrides         map[string]json.RawMessage `json:"overrides"`
-	Invalid           []Invalid                  `json:"invalid"`
+	PluginID string `json:"plugin_id"`
+	Enabled  bool   `json:"enabled"`
+	PresetID string `json:"preset_id"`
 }
 
 // PluginPatch 同时编辑插件开关、所选配置方案及兼容性的直接字段覆盖；JSON null 删除覆盖。
@@ -113,7 +107,7 @@ func (s *Service) PluginEnabled(id, pluginID string) bool {
 	return true
 }
 
-// Plugins 列出已安装插件与 Agent 的启停、所选配置方案及方案覆盖摘要；秘密及 schema 不可用时的原值不公开。
+// Plugins 列出已安装插件与 Agent 在该配置文件下的启停状态与方案绑定。
 func (s *Service) Plugins(id string) ([]Plugin, error) {
 	if _, err := s.find(id); err != nil {
 		return nil, err
@@ -124,38 +118,11 @@ func (s *Service) Plugins(id string) ([]Plugin, error) {
 		if in.Uninstalled || in.Role != component.RolePlugin && in.Role != component.RoleAgent {
 			continue
 		}
-		plugin := Plugin{
-			PluginID:  in.PluginID,
-			Enabled:   s.PluginEnabled(id, in.PluginID),
-			Fields:    []string{},
-			Overrides: map[string]json.RawMessage{},
-			Invalid:   []Invalid{},
-		}
-		if schema := s.schemas[in.PluginID]; schema != nil {
-			plugin.Fields = schema.ProfilePaths()
-		}
-
-		if presetID := s.PluginPresetID(id, in.PluginID); presetID != "" {
-			plugin.PresetID = presetID
-			if row, err := s.findPreset(in.PluginID, presetID); err == nil {
-				plugin.PresetName = row.Name
-			}
-			plugin.PresetSharedCount = len(s.PresetProfileIDs(in.PluginID, presetID))
-			for _, ov := range s.snapshot.PresetOverrides {
-				if ov.PluginID == in.PluginID && ov.PresetID == presetID {
-					value := json.RawMessage(ov.Value)
-					if s.publicOverride(in.PluginID, ov.Path) {
-						plugin.Overrides[ov.Path] = value
-					}
-					if reason := invalidReason(s.schemas[in.PluginID], ov.Path, value); reason != "" {
-						plugin.Invalid = append(plugin.Invalid, Invalid{ov.Path, reason})
-					}
-				}
-			}
-		}
-
-		slices.SortFunc(plugin.Invalid, func(a, b Invalid) int { return cmp.Compare(a.Path, b.Path) })
-		result = append(result, plugin)
+		result = append(result, Plugin{
+			PluginID: in.PluginID,
+			Enabled:  s.PluginEnabled(id, in.PluginID),
+			PresetID: s.PluginPresetID(id, in.PluginID),
+		})
 	}
 	return result, nil
 }

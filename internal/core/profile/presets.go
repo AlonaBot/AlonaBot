@@ -14,22 +14,14 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 )
 
-// PresetRef 描述正在引用某个组件配置方案的会话配置文件摘要。
-type PresetRef struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Color    string `json:"color"`
-	Sessions int    `json:"sessions"`
-}
-
-// Preset 描述组件级独立配置方案及其公开覆盖、失效项与引用方列表。
+// Preset 描述组件级独立配置方案及其公开覆盖、失效项与引用它的配置文件 ID 列表。
 type Preset struct {
-	ID        string                     `json:"id"`
-	PluginID  string                     `json:"plugin_id"`
-	Name      string                     `json:"name"`
-	Overrides map[string]json.RawMessage `json:"overrides"`
-	Invalid   []Invalid                  `json:"invalid"`
-	Profiles  []PresetRef                `json:"profiles"`
+	ID         string                     `json:"id"`
+	PluginID   string                     `json:"plugin_id"`
+	Name       string                     `json:"name"`
+	Overrides  map[string]json.RawMessage `json:"overrides"`
+	Invalid    []Invalid                  `json:"invalid"`
+	ProfileIDs []string                   `json:"profile_ids"`
 }
 
 // PresetPatch 描述对组件配置方案的重命名与局部覆盖更新；JSON null 删除对应字段覆盖。
@@ -105,7 +97,7 @@ func (s *Service) PresetProfileIDs(pluginID, presetID string) []string {
 	return ids
 }
 
-// PresetByID 读取单个配置方案的公开视图（不含实时会话数）。
+// PresetByID 读取单个配置方案的公开视图。
 func (s *Service) PresetByID(pluginID, presetID string) (Preset, error) {
 	if _, err := s.plugin(pluginID); err != nil {
 		return Preset{}, err
@@ -114,42 +106,55 @@ func (s *Service) PresetByID(pluginID, presetID string) (Preset, error) {
 	if err != nil {
 		return Preset{}, err
 	}
-	return s.projectPreset(row, nil), nil
+	return s.projectPreset(row), nil
 }
 
-// Presets 按创建顺序列出指定组件的全部配置方案，包含公开覆盖、失效项和引用它的配置文件及会话数。
-func (s *Service) Presets(ctx context.Context, pluginID string) ([]Preset, error) {
+// Presets 按创建顺序列出指定组件的全部配置方案，包含公开覆盖、失效项与引用的配置文件 ID。
+func (s *Service) Presets(pluginID string) ([]Preset, error) {
 	if _, err := s.plugin(pluginID); err != nil {
 		return nil, err
 	}
-	summaries, err := s.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	byID := make(map[string]Summary, len(summaries))
-	for _, item := range summaries {
-		byID[item.ID] = item
-	}
-
 	result := []Preset{}
 	for _, row := range s.snapshot.Presets {
 		if row.PluginID != pluginID {
 			continue
 		}
-		result = append(result, s.projectPreset(row, byID))
+		result = append(result, s.projectPreset(row))
 	}
 	return result, nil
 }
 
-// projectPreset 将持久化方案行投影为含公开覆盖、失效项与引用方的视图。
-func (s *Service) projectPreset(row profile.Preset, summaries map[string]Summary) Preset {
+// AllPresets 列出全部已安装组件的命名配置方案，供批量查询使用。
+func (s *Service) AllPresets() []Preset {
+	installed := make(map[string]bool, len(s.installs))
+	for _, in := range s.installs {
+		if !in.Uninstalled {
+			installed[in.PluginID] = true
+		}
+	}
+	result := []Preset{}
+	for _, row := range s.snapshot.Presets {
+		if !installed[row.PluginID] {
+			continue
+		}
+		result = append(result, s.projectPreset(row))
+	}
+	return result
+}
+
+// projectPreset 将持久化方案行投影为含公开覆盖、失效项与引用配置文件 ID 的视图。
+func (s *Service) projectPreset(row profile.Preset) Preset {
+	profileIDs := s.PresetProfileIDs(row.PluginID, row.ID)
+	if profileIDs == nil {
+		profileIDs = []string{}
+	}
 	preset := Preset{
-		ID:        row.ID,
-		PluginID:  row.PluginID,
-		Name:      row.Name,
-		Overrides: map[string]json.RawMessage{},
-		Invalid:   []Invalid{},
-		Profiles:  []PresetRef{},
+		ID:         row.ID,
+		PluginID:   row.PluginID,
+		Name:       row.Name,
+		Overrides:  map[string]json.RawMessage{},
+		Invalid:    []Invalid{},
+		ProfileIDs: profileIDs,
 	}
 	for _, ov := range s.snapshot.PresetOverrides {
 		if ov.PluginID == row.PluginID && ov.PresetID == row.ID {
@@ -163,17 +168,6 @@ func (s *Service) projectPreset(row profile.Preset, summaries map[string]Summary
 		}
 	}
 	slices.SortFunc(preset.Invalid, func(a, b Invalid) int { return cmp.Compare(a.Path, b.Path) })
-	for _, profileID := range s.PresetProfileIDs(row.PluginID, row.ID) {
-		if item, ok := summaries[profileID]; ok {
-			preset.Profiles = append(preset.Profiles, PresetRef{
-				ID: item.ID, Name: item.Name, Color: item.Color, Sessions: item.Sessions,
-			})
-		} else if p, err := s.find(profileID); err == nil {
-			preset.Profiles = append(preset.Profiles, PresetRef{
-				ID: p.ID, Name: p.Name, Color: p.Color,
-			})
-		}
-	}
 	return preset
 }
 
@@ -229,7 +223,7 @@ func (s *Service) CreatePreset(ctx context.Context, pluginID, name, copyFrom str
 		return Preset{}, err
 	}
 	refreshErr := s.refreshAfterCommit(ctx)
-	return Preset{ID: row.ID, PluginID: row.PluginID, Name: row.Name, Overrides: map[string]json.RawMessage{}, Invalid: []Invalid{}, Profiles: []PresetRef{}}, refreshErr
+	return Preset{ID: row.ID, PluginID: row.PluginID, Name: row.Name, Overrides: map[string]json.RawMessage{}, Invalid: []Invalid{}, ProfileIDs: []string{}}, refreshErr
 }
 
 // UpdatePreset 重命名指定配置方案和/或局部更新其字段覆盖。

@@ -22,7 +22,7 @@ func TestConfigUpdateFieldNumbers(t *testing.T) {
 		message proto.Message
 		names   []protoreflect.Name
 	}{
-		{&pb.ConfigPatchRequest{}, []protoreflect.Name{"base_revision", "patch_json", "profile_id"}},
+		{&pb.ConfigPatchRequest{}, []protoreflect.Name{"base_revision", "patch_json", "preset_id"}},
 		{&pb.ConfigPatchResponse{}, []protoreflect.Name{"revision", "changed_paths"}},
 		{&pb.ConfigUpdateRequest{}, []protoreflect.Name{"operation_id", "base_revision", "revision", "config_json"}},
 		{&pb.ConfigUpdateResponse{}, []protoreflect.Name{"state", "mode", "config_json", "changed_paths", "error_message", "revision", "corrections"}},
@@ -1147,7 +1147,7 @@ func TestProfileFieldNumbers(t *testing.T) {
 		kinds   []protoreflect.Kind
 	}{
 		{&pb.InvocationContext{}, []protoreflect.Name{"actor", "default_target", "scopes", "plugin_chain", "send_forbidden", "command_consumed", "profile_id", "chat_type", "config_preset_id"}, []protoreflect.Kind{protoreflect.MessageKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.BoolKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind}},
-		{&pb.ProfileSummary{}, []protoreflect.Name{"id", "name", "sessions", "preset_id", "preset_name"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.Uint64Kind, protoreflect.StringKind, protoreflect.StringKind}},
+		{&pb.ProfileSummary{}, []protoreflect.Name{"id", "name", "sessions", "preset_id"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.Uint64Kind, protoreflect.StringKind}},
 		{&pb.ProfileListRequest{}, nil, nil},
 		{&pb.ProfileListResponse{}, []protoreflect.Name{"profiles"}, []protoreflect.Kind{protoreflect.MessageKind}},
 		{&pb.ProfileCurrentRequest{}, nil, nil},
@@ -1155,7 +1155,7 @@ func TestProfileFieldNumbers(t *testing.T) {
 		{&pb.ProfileAssignRequest{}, []protoreflect.Name{"profile_id"}, []protoreflect.Kind{protoreflect.StringKind}},
 		{&pb.ProfileAssignResponse{}, nil, nil},
 		{&pb.ProfileSetRequest{}, []protoreflect.Name{"path", "value_json"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind}},
-		{&pb.ProfileSetResponse{}, []protoreflect.Name{"profile", "reloading"}, []protoreflect.Kind{protoreflect.MessageKind, protoreflect.BoolKind}},
+		{&pb.ProfileSetResponse{}, []protoreflect.Name{"profile", "reloading", "preset_id", "preset_name", "affected_profile_ids", "affected_sessions"}, []protoreflect.Kind{protoreflect.MessageKind, protoreflect.BoolKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.Uint64Kind}},
 		{&pb.ProfileSetOverridesRequest{}, []protoreflect.Name{"profile_overrides_json"}, []protoreflect.Kind{protoreflect.StringKind}},
 		{&pb.ProfileSetOverridesResponse{}, nil, nil},
 		{&pb.ProfileReplaceFieldRequest{}, []protoreflect.Name{"path", "old_value_json", "new_value_json", "admin_grant"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind}},

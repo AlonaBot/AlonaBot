@@ -24,11 +24,11 @@ message ConfigUpdateResponse {
 }
 
 // ConfigPatchRequest 由当前 Session 提交配置的局部变更，身份由 Core 绑定。
-// profile_id 为空或 "default" 时写入默认配置；为其他配置文件 ID 时按 Schema 自动分流。
+// preset_id 为空或 "default" 时写入默认配置；为其他配置方案 ID 时按 Schema 自动分流。
 message ConfigPatchRequest {
   uint64 base_revision = 1;
   bytes patch_json = 2;
-  string profile_id = 3;
+  string preset_id = 3;
 }
 
 // ConfigPatchResponse 只返回已提交的修订与变更路径，省略配置值。

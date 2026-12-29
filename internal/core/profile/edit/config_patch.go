@@ -18,18 +18,18 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
-// PatchOwnConfig 按目标 Profile 应用插件自身的配置补丁。
-// profileID 为空或 "default" 时直接修改默认配置；为其他配置文件 ID 时按 Schema 自动分流：
-// 标有 profile 的非密钥字段写入该配置文件覆盖并即时推送，其余全局字段路由到默认配置。
+// PatchOwnConfig 按目标配置方案应用插件自身的配置补丁。
+// presetID 为空或 "default" 时直接修改默认配置；为其他配置方案 ID 时按 Schema 自动分流：
+// 标有 profile 的非密钥字段写入该配置方案覆盖并即时推送，其余全局字段路由到默认配置。
 func (s *Editor) PatchOwnConfig(
 	ctx context.Context,
 	catalogLock, instanceLock *sync.Mutex,
 	caller router.Caller,
 	baseRevision uint64,
-	profileID string,
+	presetID string,
 	raw []byte,
 ) (apply.Result, error) {
-	if profileID == "" || profileID == profile.Default {
+	if presetID == "" || presetID == profile.Default {
 		if baseRevision == 0 {
 			return apply.Result{}, problem.Invalid("base_revision is required")
 		}
@@ -67,7 +67,7 @@ func (s *Editor) PatchOwnConfig(
 	}
 	defer unlock()
 
-	// 3. 核对调用方身份、代码配置限制与目标配置文件存在性。
+	// 3. 核对调用方身份、代码配置限制与目标配置方案存在性。
 	if s.Projection.CodeConfig(caller.PluginID) != nil {
 		return apply.Result{}, apply.ErrCodeComponentConfig
 	}
@@ -93,7 +93,7 @@ func (s *Editor) PatchOwnConfig(
 	if err != nil {
 		return apply.Result{}, err
 	}
-	if _, err := profiles.PresetByID(caller.PluginID, profileID); err != nil {
+	if _, err := profiles.PresetByID(caller.PluginID, presetID); err != nil {
 		return apply.Result{}, err
 	}
 
@@ -113,7 +113,7 @@ func (s *Editor) PatchOwnConfig(
 	if err := json.Unmarshal([]byte(activeRaw), &activeObj); err != nil {
 		return apply.Result{}, err
 	}
-	existingOverrides := profiles.Overrides(caller.PluginID)[profileID]
+	existingOverrides := profiles.Overrides(caller.PluginID)[presetID]
 	profileOverrides := map[string]json.RawMessage{}
 	defaultPatch := map[string]any{}
 	if err := splitPatchBySchema(schema, schema.Fields(), "", fields, activeObj, existingOverrides, profileOverrides, defaultPatch); err != nil {
@@ -139,7 +139,7 @@ func (s *Editor) PatchOwnConfig(
 	// 6. 原子写入并立即推送目标配置方案的覆盖变更。
 	if len(profileOverrides) > 0 {
 		err := s.ChangeProfileOverrides(ctx, profiles, caller.PluginID, func() error {
-			return profiles.UpdatePreset(ctx, caller.PluginID, profileID, profile.PresetPatch{Overrides: profileOverrides})
+			return profiles.UpdatePreset(ctx, caller.PluginID, presetID, profile.PresetPatch{Overrides: profileOverrides})
 		})
 		if err != nil {
 			var committed *profile.CommittedError

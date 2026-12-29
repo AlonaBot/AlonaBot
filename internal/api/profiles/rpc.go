@@ -112,11 +112,6 @@ func (s *RPCHandler) callProfile(ctx context.Context, caller router.Caller, in *
 			summary := &pb.ProfileSummary{Id: p.ID, Name: p.Name, Sessions: uint64(p.Sessions)}
 			if caller.PluginID != "" {
 				summary.PresetId = profiles.PluginPresetID(p.ID, caller.PluginID)
-				if summary.PresetId != "" {
-					if preset, err := profiles.PresetByID(caller.PluginID, summary.PresetId); err == nil {
-						summary.PresetName = preset.Name
-					}
-				}
 			}
 			result.Profiles = append(result.Profiles, summary)
 		}
