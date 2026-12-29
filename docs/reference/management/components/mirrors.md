@@ -1,17 +1,9 @@
 # 组件下载镜像
 
-本页说明 GitHub API 基址与归档下载前缀的设置、摘要校验、最新版本查询与下载限制，面向在受限网络中安装组件的管理员。
+本页说明 GitHub API 基址与归档下载前缀的设置、摘要校验、最新版本查询与下载限制，面向管理客户端作者与维护下载流程的贡献者。
 更新时机：镜像设置字段、校验规则、发布查询或下载限制变化时。
 
-GitHub 的访问地址保存在 `core_config.json` 中，WebUI 的「设置 → 组件下载」读写同一份设置。保存后从下一次安装或更新开始生效。
-
-```json
-{
-  "github_api_base": "",
-  "github_download_prefix": "https://proxy.example/",
-  "github_token": "${GITHUB_TOKEN}"
-}
-```
+GitHub 的访问地址保存在 `core_config.json` 中。保存后从下一次安装或更新开始生效。
 
 ## 镜像地址
 
@@ -39,18 +31,9 @@ GitHub 的访问地址保存在 `core_config.json` 中，WebUI 的「设置 → 
 
 Release 归档下载不会自动重试，也不会换用其他地址。从源码安装的校验方式不同，见[源码构建](source-build.md#源码下载)。
 
-## CLI 单次覆盖
+## 单次覆盖
 
-CLI 可以只为本次操作指定地址，不修改设置：
-
-```fish
-alonabot plugin install --source AlonaBot/alonabot-agent --github-api-base https://api-mirror.example --github-download-prefix https://proxy.example/ --yes
-alonabot plugin update alonabot-agent-official --github-api-base https://api-mirror.example --github-download-prefix https://proxy.example/ --yes
-# 本次直接下载归档，API 仍使用已保存的设置
-alonabot plugin update alonabot-agent-official --github-download-prefix '' --yes
-```
-
-管理 API 的安装请求也可以带 `github_api_base` 和 `github_download_prefix`，更新请求把它们放在 `install` 对象中。省略时使用已保存的设置，空串表示官方地址。
+安装请求可以带 `github_api_base` 和 `github_download_prefix`，只用于本次操作，不修改设置；更新请求把它们放在 `install` 对象中。省略时使用已保存的设置，空串表示官方地址。
 
 ## 设置端点
 

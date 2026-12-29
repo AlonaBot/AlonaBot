@@ -1,6 +1,6 @@
 # Adapter 实例
 
-本页说明 Adapter 实例的创建、启停、配置与删除，以及插件能访问哪些实例，面向管理员与管理客户端作者。
+本页说明 Adapter 实例的创建、启停、配置与删除，以及插件能访问哪些实例，面向管理客户端作者与维护实例管理的贡献者。
 更新时机：实例端点、实例状态、实例配置规则或删除清理范围变化时。
 
 一个实例对应一个平台账号。实例 ID 在所有 Adapter 中唯一，Core 根据它查出所属平台和组件。
@@ -46,7 +46,7 @@
 
 - 实例 ID 已存在时返回 409。
 - Adapter 处于停用状态时，创建实例会启用它。
-- 同一平台换用另一个 Adapter 组件时，先返回 409 与受影响的实例。带 `confirm: true` 重试会清除原来的实例配置与缺省实例，命令行用 `--yes` 确认。
+- 同一平台换用另一个 Adapter 组件时，先返回 409 与受影响的实例。带 `confirm: true` 重试会清除原来的实例配置与缺省实例。
 
 ## 实例配置
 
@@ -76,13 +76,3 @@
 - 缺省为 `{"all":true,"instances":[]}`，允许访问全部实例。
 - 限制作用于插件主动发送的消息、平台动作、实例发现和命令菜单。
 - 处理事件时，在原会话回复、对触发事件的实例执行平台动作不受限制。
-
-## 命令行
-
-```fish
-alonabot adapter instance list
-alonabot adapter instance create alonabot-adapter-telegram tg1 --config ./tg1.json
-alonabot adapter instance start tg1
-alonabot adapter instance stop tg1
-alonabot adapter instance delete tg1
-```

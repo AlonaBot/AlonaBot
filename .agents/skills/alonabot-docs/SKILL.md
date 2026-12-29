@@ -22,7 +22,7 @@ description: 修改 AlonaBot 文档、AGENTS/CLAUDE 或仓库技能时使用；�
 - 审查时先看什么、哪些意见不用提：[REVIEW.md](../../../REVIEW.md)，编码规则仍写在规范页。
 - 贡献流程：[CONTRIBUTING](../../../CONTRIBUTING.zh-CN.md)；版本变化：[changelog](../../../changelog/README.zh-CN.md)。
 - 代理入口：根 [AGENTS.md](../../../AGENTS.md) 只放路由与必要红线，`CLAUDE.md` 保留薄引用；重复的项目流程写成 `.agents/skills/alonabot-*/SKILL.md`。
-- 安装、使用和日常运维由文档站 [AlonaBot/alonabot.github.io](https://github.com/AlonaBot/alonabot.github.io) 维护，本仓库只链接。
+- 安装、使用和日常运维由文档站 [AlonaBot/alonabot.github.io](https://github.com/AlonaBot/alonabot.github.io) 维护，本仓库只链接。写之前先查文档站：教人写组件、填设置或用命令行操作的内容放那边，参考页只写接口契约与 Core 的行为。
 - ADR、spec、goal 与计划等个人维护资料在本机维护区维护，CI 拒绝它们进入 main；main 的公共文档保持自包含。
 
 ## 保持说明可用

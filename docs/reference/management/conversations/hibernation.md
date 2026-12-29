@@ -1,11 +1,11 @@
 # 插件休眠
 
-本页说明哪些插件与 Agent 可以休眠、什么会唤醒它们，以及休眠策略、手动休眠与唤醒的管理端点，面向部署 Core 的运维者与管理客户端作者。
+本页说明哪些插件与 Agent 可以休眠、什么会唤醒它们，以及休眠策略、手动休眠与唤醒的管理端点，面向管理客户端作者与维护休眠功能的贡献者。
 更新时机：休眠资格、唤醒规则、休眠策略或相关端点变化时。
 
 空闲的插件与 Agent 可以停止进程以节省内存，收到新的工作时再由 Core 唤醒。休眠不改变代次、配置和数据。
 
-实现方式见[唤醒与休眠控制](../../../architecture/runtime/hibernation.md)，SDK 的 `OnSleep` 回调见[生命周期回调](https://alonabot.github.io/docs/advanced/hooks#lifecycle-callbacks)。
+实现方式见[唤醒与休眠控制](../../../architecture/runtime/hibernation.md)，使用方法见文档站的[节省内存](https://alonabot.github.io/docs/usage/settings#节省内存)。
 
 ## 自动休眠
 
@@ -76,20 +76,6 @@
 | `route_snapshot_unavailable` | 没有已提交的路由快照，例如安装后从未启用。只出现在 `suspension` 中 | 是 |
 
 资格不反映组件此刻是否忙碌，运行状态由 `/runtime` 提供。
-
-### 命令行
-
-命令行使用相同的端点，`auto` 删除逐组件策略：
-
-```fish
-alonabot plugin sleep
-alonabot plugin sleep my-plugin
-alonabot plugin sleep my-plugin never
-alonabot plugin sleep my-plugin 15m
-alonabot plugin sleep my-plugin auto
-```
-
-不带参数时返回全局设置与全部插件、Agent 的策略和运行状态。
 
 ## 手动休眠
 
