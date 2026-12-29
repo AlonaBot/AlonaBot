@@ -85,7 +85,7 @@ func ParentInvocation(in *wire.Inbound) (*Invocation, bool) {
 // ServiceFunc 接收固定 Caller 与经过 Session 校验的插件请求。
 type ServiceFunc func(ctx context.Context, c Caller, in *wire.Inbound) wire.Response
 
-// ServiceHandler 交回固定服务的 Wire 响应及仅供 Core 消费的业务结果。
+// ServiceHandler 返回固定服务的 Wire 响应及仅供 Core 消费的业务结果。
 type ServiceHandler func(ctx context.Context, c Caller, in *wire.Inbound) ServiceResult
 
 // Mux 并发安全地保存固定服务注册；服务函数在锁外执行。

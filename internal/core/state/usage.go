@@ -25,7 +25,7 @@ type ModelUsage struct {
 	ProfileID         string `gorm:"column:profile_id"`
 	StartedAtMS       int64  `gorm:"column:started_at_ms"`
 	DurationMS        int64  `gorm:"column:duration_ms"`
-	Status            string `gorm:"column:status"`
+	Status            string `gorm:"column:status"` // 组件上报的请求结果，succeeded 计为成功。
 	ErrorCode         string `gorm:"column:error_code"`
 	execution.Attempt `gorm:"embedded"`
 }

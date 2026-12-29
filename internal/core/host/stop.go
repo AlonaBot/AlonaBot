@@ -27,7 +27,7 @@ type Tree interface {
 	Exited() <-chan struct{}
 	// WaitTree 等待树内全部进程退出直到 deadline，到期仍有进程时返回 false。
 	WaitTree(deadline time.Time) (bool, error)
-	// KillTree 终止整棵树，确认全部进程消失后才返回 nil。
+	// KillTree 终止整棵进程树，确认全部进程消失后才返回 nil。
 	KillTree() error
 }
 
@@ -101,7 +101,7 @@ func (in *Instance) Stop(t0 time.Time, reason pb.StopReason, tree Tree, timing S
 		}
 	}
 
-	// 4. 运行端与余留进程共用总截止；退出判定同时等待整棵树消失和领头进程回收。
+	// 4. 运行端与余留进程共用总截止；退出判定同时等待整棵进程树消失和领头进程回收。
 	empty, err := tree.WaitTree(t0.Add(timing.Total))
 	if err == nil && !empty {
 		res.Killed, err = true, tree.KillTree()

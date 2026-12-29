@@ -1,4 +1,12 @@
 // Package slots 串行裁决组件的启动、重载、退出与停机，维护每个代次的资源所有权。
+//
+// 包的组成：
+//   - [Controller] 启动、停止、重载和休眠组件；[Controller.Loop] 是执行这些操作的运行队列循环。
+//   - [Queue] 接纳操作，[Queue.Do] 等待操作执行完；[Registry] 提供运行槽的只读视图。
+//   - [Bindings] 把组件 Session 接到 Router、Bus、HTTP、调度等业务入口，[Instances] 管理 Adapter 实例。
+//   - [Controller.EnsureActive] 唤醒组件，[Controller.Suspend] 手动休眠，[Controller.ApplySleep] 应用新的休眠设置。
+//
+// 休眠与唤醒的完整流程见 docs/agent/architecture/runtime/hibernation.md。
 package slots
 
 import (
@@ -60,7 +68,7 @@ type Instances struct {
 	stoppedInstances map[[2]string]bool
 }
 
-// Queue 接纳组件操作，调用方等待资源交还后才能退出。
+// Queue 是组件操作的运行队列，操作由 [Controller.Loop] 逐个执行。
 type Queue struct {
 	operations chan operation
 	stopping   <-chan struct{}
@@ -181,7 +189,7 @@ func (c *Registry) startGate(id string) error {
 	return nil
 }
 
-// reserve 登记本次取得的资源；调用方已通过门禁或由 Journal 确认旧槽交回。
+// reserve 登记本次取得的资源；调用方已通过启动检查，或由 Journal 确认旧运行槽已归还。
 func (c *Registry) reserve(r *runningComponent) {
 	c.failures.Delete(r.id)
 	c.publish(r)

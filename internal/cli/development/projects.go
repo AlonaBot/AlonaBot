@@ -222,7 +222,7 @@ func (p *Projects) HasProjects() bool {
 	return len(p.projects) != 0
 }
 
-// Startup 交回可以直接装配的组件描述和开发 WebUI 文件系统。
+// Startup 返回可以直接装配的组件描述和开发 WebUI 文件系统。
 func (p *Projects) Startup() (components []launch.DevelopmentSource, webUIs []fs.FS) {
 	for _, entry := range p.projects {
 		if entry.assets != "" {

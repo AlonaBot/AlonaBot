@@ -343,7 +343,7 @@ func readCorrectedMapping(root, defaults *node, fields map[string]configenv.Fiel
 		if err := readValue(field.value, name, s); err != nil {
 			*s = before
 			if name == "adapters" || name == "github_api_base" || name == "github_download_prefix" {
-				return err // 实例目录和下载地址的错误交回调用方。
+				return err // 实例目录和下载地址的错误返回给调用方。
 			}
 			resetCoreNode(field.value, defaults, name, s)
 		}

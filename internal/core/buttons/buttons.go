@@ -110,7 +110,7 @@ func (s *Service) InterceptConfirm(ctx context.Context, ev *pb.Event) bool {
 	}
 	record, err := s.store.Get(ctx, ev.GetEventPayload().GetButtonClicked().GetValue())
 	if err != nil || record.Purpose != confirmPurpose {
-		return false // 交回原解析路径处理未知 token 或存储错误。
+		return false // 未知 token 或存储错误留给原解析路径处理。
 	}
 	if _, _, err := s.Resolve(ctx, ev); err != nil {
 		slog.Info(fmt.Sprintf("Discarded an invalid confirmation click: %v", err), "error", err)

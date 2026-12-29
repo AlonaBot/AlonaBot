@@ -20,7 +20,7 @@ type Job struct {
 type scheduledJob struct {
 	PluginID string        `gorm:"column:plugin_id;primaryKey"`
 	JobID    string        `gorm:"column:job_id;primaryKey"`
-	Anchor   int64         `gorm:"column:anchor"`
+	Anchor   int64         `gorm:"column:anchor"` // interval 的计时起点，Unix 纳秒；cron 为 0。
 	Interval time.Duration `gorm:"column:interval"`
 	Paused   bool          `gorm:"column:paused"`
 }

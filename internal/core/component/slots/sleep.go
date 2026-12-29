@@ -11,8 +11,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
-// RestoreSuspended 校验并水合休眠组件的路由、文案、操作与调度；当前策略要求常驻时返回 false。
-// 失败时撤销定位和调度并持久记录 FAILED，调用方负责记录恢复错误。
+// RestoreSuspended 在 Core 重启后让组件继续休眠，不启动进程：校验安装包和路由快照，再恢复路由、文案、操作目录和定时任务。
+// 当前设置不允许自动休眠时返回 false，由调用方按普通流程启动组件。
+// 失败时撤销已恢复的路由和定时任务，并把组件记为 FAILED；调用方负责记录返回的错误。
 func (c *Controller) RestoreSuspended(ctx context.Context, in component.Install) (kept bool, err error) {
 	defer func() {
 		if err != nil {
@@ -44,7 +45,7 @@ func (c *Controller) RestoreSuspended(ctx context.Context, in component.Install)
 		return false, fmt.Errorf("installed message catalog: %v", problems)
 	}
 
-	// 2. 当前设置要求常驻时交回普通恢复，休眠时先完整读取动态操作。
+	// 2. 当前设置要求常驻时返回 false，由调用方按普通流程启动；允许休眠时先完整读取动态操作。
 	if !policy.Eligible {
 		return false, nil
 	}

@@ -16,9 +16,9 @@ type Profile struct {
 	Name                  string `gorm:"column:name"`
 	Color                 string `gorm:"column:color"`
 	Sequence              int64  `gorm:"column:profile_seq"`
-	PlatformSettings      string `gorm:"column:platform_settings;default:{}"`
-	SessionAccessMode     string `gorm:"column:session_access_mode;default:all"`
-	SessionAccessSessions string `gorm:"column:session_access_sessions;default:[]"`
+	PlatformSettings      string `gorm:"column:platform_settings;default:{}"`       // 平台设置的覆盖 JSON；{} 或字段为 null 表示继承；default 的平台值取自 core_config.json。
+	SessionAccessMode     string `gorm:"column:session_access_mode;default:all"`    // all、allow 或 deny。
+	SessionAccessSessions string `gorm:"column:session_access_sessions;default:[]"` // [Session] 的 JSON 数组；allow 模式下空数组拒绝全部会话。
 }
 
 // TableName 指定配置文件表。

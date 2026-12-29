@@ -168,7 +168,7 @@ func observe(ctx context.Context, core *coreProcess, condition func() (bool, err
 
 // stop 停止 Core 并等待进程返回退出结果。
 func (c *coreProcess) stop() error {
-	select { // 已退出的进程直接交回原始退出结果。
+	select { // 已退出的进程直接返回原始退出结果。
 	case <-c.done:
 		return c.err
 	default:

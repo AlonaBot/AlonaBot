@@ -42,7 +42,7 @@ type runningComponent struct {
 	bound          bool         // 已发布的业务绑定由本槽直接撤销。
 	stopping       bool         // 显式停止已经接纳。
 	stopReason     pb.StopReason
-	committed      bool // 本次 Journal 已提交，即使同步编辑快照失败也交回本代次。
+	committed      bool // 本次 Journal 已提交；即使随后同步编辑快照失败，也保留本代次继续运行。
 	view           atomic.Pointer[projection]
 	failure        error // 提交后激活或装配错误。
 	cleanupErr     error

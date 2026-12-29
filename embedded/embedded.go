@@ -227,7 +227,7 @@ func (b *builder) Admin(identity string) *builder {
 // Core 持有一次嵌入运行，取消 Start 的 context 后调用 Wait 取得停止结果。
 type Core struct{ core *app.Core }
 
-// Start 激活全部开发组件后交回 Core。取消 ctx 开始停止。
+// Start 激活全部开发组件后返回 Core。取消 ctx 开始停止。
 //
 //	core, err := bot.Start(ctx)
 //
