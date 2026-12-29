@@ -19,7 +19,7 @@ import (
 // RegisterAccess 注册组件的 Adapter 实例访问权限读取与更新入口。
 func (s *Handler) RegisterAccess(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+httpapi.Prefix+"/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
-		access, err := s.Commands.InstanceAccess(r.Context(), r.PathValue("id"))
+		access, err := s.InstanceAccess.Access(r.Context(), r.PathValue("id"))
 		response.Respond(w, access, err)
 	})
 
@@ -29,7 +29,7 @@ func (s *Handler) RegisterAccess(mux *http.ServeMux) {
 			response.Respond(w, nil, err)
 			return
 		}
-		err := s.Commands.SetInstanceAccess(r.Context(), r.PathValue("id"), request)
+		err := s.InstanceAccess.SetAccess(r.Context(), r.PathValue("id"), request)
 		response.Respond(w, struct{}{}, err)
 	})
 }
@@ -227,7 +227,7 @@ func (s *Handler) commandRoutes(ctx context.Context, id string) ([]*pb.RouteDesc
 func (s *Handler) readAllPolicies(ctx context.Context) (map[string]pluginPolicies, error) {
 	// 先取路由快照和策略覆盖，最后按安装列表过滤，避免卸载清理后仍返回空组件。
 	index := s.Router.Commands()
-	pluginIDs, overrides, err := s.Commands.InstalledCommandOverrides(ctx)
+	pluginIDs, overrides, err := s.Policy.InstalledCommandOverrides(ctx)
 	if err != nil {
 		return nil, err
 	}

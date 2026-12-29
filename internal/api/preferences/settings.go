@@ -8,7 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
-// Register 注册 Core 设置、下载来源与全局拒绝名单的管理入口。
+// Register 注册 Core 设置、下载来源与渲染服务的管理入口。
 func (s *Handler) Register(mux *http.ServeMux) {
 	s.githubRoutes(mux)
 	s.renderRoutes(mux)
@@ -49,19 +49,4 @@ func (s *Handler) Register(mux *http.ServeMux) {
 		}
 		response.Respond(w, struct{}{}, s.Service.UpdateDownloads(request))
 	})
-
-	mux.HandleFunc("GET "+httpapi.Prefix+"/core/denies", func(w http.ResponseWriter, r *http.Request) {
-		denies, err := s.Service.Denies(r.Context())
-		response.Respond(w, denies, err)
-	})
-	for _, method := range []string{"PUT", "DELETE"} {
-		mux.HandleFunc(method+" "+httpapi.Prefix+"/core/denies", func(w http.ResponseWriter, r *http.Request) {
-			var request coreprefs.GlobalDenies
-			if err := response.Decode(r, &request); err != nil {
-				response.Respond(w, nil, err)
-				return
-			}
-			response.Respond(w, struct{}{}, s.Service.UpdateDenies(r.Context(), request, method == "DELETE"))
-		})
-	}
 }

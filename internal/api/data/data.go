@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
-	coredata "github.com/AlonaBot/AlonaBot/internal/core/data"
+	"github.com/AlonaBot/AlonaBot/internal/core/plugindata"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
@@ -72,16 +72,16 @@ func (s *Handler) DataKVRequest(w http.ResponseWriter, r *http.Request, requestP
 }
 
 // dataTarget 从 HTTP 请求提取目标组件标识与可选代次。
-func dataTarget(r *http.Request) coredata.Target {
-	return coredata.Target{
+func dataTarget(r *http.Request) plugindata.Target {
+	return plugindata.Target{
 		PluginID:   r.PathValue("id"),
 		Generation: r.URL.Query().Get("generation"),
 	}
 }
 
 // parsePage 解析数据查询的偏移量和页长，省略时交由领域服务使用缺省值。
-func parsePage(query url.Values) (coredata.Page, error) {
-	var page coredata.Page
+func parsePage(query url.Values) (plugindata.Page, error) {
+	var page plugindata.Page
 	for _, name := range []string{"offset", "limit"} {
 		raw := query.Get(name)
 		if raw == "" {
@@ -89,7 +89,7 @@ func parsePage(query url.Values) (coredata.Page, error) {
 		}
 		value, err := strconv.Atoi(raw)
 		if err != nil || value < 0 || (name == "limit" && value == 0) {
-			return coredata.Page{}, problem.Invalid("invalid " + name)
+			return plugindata.Page{}, problem.Invalid("invalid " + name)
 		}
 		if name == "offset" {
 			page.Offset = value
@@ -101,7 +101,7 @@ func parsePage(query url.Values) (coredata.Page, error) {
 }
 
 // serveDownload 发送文件下载响应，结束后关闭文件并释放归档临时资源或组件锁。
-func serveDownload(w http.ResponseWriter, r *http.Request, download *coredata.Download) {
+func serveDownload(w http.ResponseWriter, r *http.Request, download *plugindata.Download) {
 	defer func() {
 		if err := download.Close(); err != nil {
 			slog.Error("close plugin data download failed", "error", err)
@@ -215,7 +215,7 @@ func (s *Handler) dataKV(w http.ResponseWriter, r *http.Request) {
 		result, err := s.Service.GetKV(r.Context(), target, key)
 		response.Respond(w, result, err)
 	case http.MethodPut:
-		var request coredata.KVWrite
+		var request plugindata.KVWrite
 		if err := response.Decode(r, &request); err != nil {
 			response.Respond(w, nil, err)
 			return
@@ -252,7 +252,7 @@ func (s *Handler) dataRows(w http.ResponseWriter, r *http.Request) {
 				where[column] = values
 			}
 		}
-		result, err := s.Service.ListRows(r.Context(), target, table, coredata.RowQuery{
+		result, err := s.Service.ListRows(r.Context(), target, table, plugindata.RowQuery{
 			Where: where,
 			Order: query.Get("order"),
 			Desc:  query.Get("desc") == "1",

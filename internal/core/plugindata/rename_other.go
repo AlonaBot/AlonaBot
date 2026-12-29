@@ -1,6 +1,6 @@
 //go:build !linux && !darwin && !windows
 
-package data
+package plugindata
 
 import (
 	"fmt"

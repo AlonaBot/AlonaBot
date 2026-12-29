@@ -130,6 +130,25 @@ func (p *Policy) AllCommandOverrides(ctx context.Context) (map[string]CommandOve
 	return overrides, nil
 }
 
+// InstalledCommandOverrides 先读取全量命令覆盖，再按当前未卸载组件过滤，避免卸载清理后仍返回空组件。
+func (p *Policy) InstalledCommandOverrides(ctx context.Context) ([]string, map[string]CommandOverrides, error) {
+	overrides, err := p.AllCommandOverrides(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	installs, err := p.store.Component.Installs(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	pluginIDs := make([]string, 0, len(installs))
+	for _, in := range installs {
+		if !in.Uninstalled {
+			pluginIDs = append(pluginIDs, in.PluginID)
+		}
+	}
+	return pluginIDs, overrides, nil
+}
+
 // List 按作用域层级排序返回显式覆盖，作用域损坏时返回错误与已解析的条目。
 func (o CommandOverrides) List() ([]ScopedOverride, error) {
 	var overrides []ScopedOverride

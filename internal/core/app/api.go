@@ -27,19 +27,20 @@ import (
 	taskapi "github.com/AlonaBot/AlonaBot/internal/api/tasks"
 	toolapi "github.com/AlonaBot/AlonaBot/internal/api/tools"
 	usageapi "github.com/AlonaBot/AlonaBot/internal/api/usage"
+	"github.com/AlonaBot/AlonaBot/internal/core/agenttask"
 	corechangelog "github.com/AlonaBot/AlonaBot/internal/core/changelog"
 	corechat "github.com/AlonaBot/AlonaBot/internal/core/chat"
 	componentops "github.com/AlonaBot/AlonaBot/internal/core/component"
 	adapterconfig "github.com/AlonaBot/AlonaBot/internal/core/component/instances"
 	"github.com/AlonaBot/AlonaBot/internal/core/config/apply"
-	coredata "github.com/AlonaBot/AlonaBot/internal/core/data"
 	corediagnostics "github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
-	coreexec "github.com/AlonaBot/AlonaBot/internal/core/execution"
 	logadmin "github.com/AlonaBot/AlonaBot/internal/core/logging/admin"
+	"github.com/AlonaBot/AlonaBot/internal/core/plugindata"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy/operators"
 	coreprefs "github.com/AlonaBot/AlonaBot/internal/core/preferences"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile/edit"
+	"github.com/AlonaBot/AlonaBot/internal/core/render"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/selfupdate"
 	"github.com/AlonaBot/AlonaBot/internal/core/tasks"
@@ -56,7 +57,6 @@ func (s *startup) httpRoutes(installer *componentops.Installer, editor *apply.Ed
 	reader, locks, gate := installer.Catalog, installer.Locks, installer.Gate
 	builder, managedSettings := installer.Builder, installer.Settings
 	downloads, limits, packageDir := builder.GitHub, builder.Limits, reader.PackageDir
-	var adminLock sync.Mutex
 	version := Version()
 	coreInfo := func() (string, string, time.Time) { return version, c.ListenAddr(), c.startedAt }
 	c.telemetry = telemetry.New(telemetry.Options{
@@ -78,7 +78,7 @@ func (s *startup) httpRoutes(installer *componentops.Installer, editor *apply.Ed
 		Components: installer.Lifecycle, Projection: control.Registry, InstanceControl: control.Instances,
 	}
 	roster := &operators.Roster{
-		Policy: c.assembly.policy, AdminLock: &adminLock, Settings: managedSettings,
+		Policy: c.assembly.policy, AdminLock: new(sync.Mutex), Settings: managedSettings,
 	}
 	toolPolicies := &policies.Editor{
 		Tools: c.assembly.tools, Store: c.store, Locks: locks,
@@ -90,7 +90,7 @@ func (s *startup) httpRoutes(installer *componentops.Installer, editor *apply.Ed
 		Gate: gate, Limits: limits,
 		Installer: installer, Inventory: installer.Inventory, Lifecycle: installer.Lifecycle, Sleep: sleep, Reload: editor.Reload,
 	}
-	var liveTrace coreexec.TraceStore
+	var liveTrace agenttask.TraceStore
 	if c.trace != nil {
 		liveTrace = c.trace
 	}
@@ -104,8 +104,9 @@ func (s *startup) httpRoutes(installer *componentops.Installer, editor *apply.Ed
 		Access: &accessapi.Handler{
 			Router: c.assembly.router, Locks: locks,
 			Policy: c.assembly.policy, Catalog: reader,
-			Commands: &policy.CommandBatch{Policy: c.assembly.policy, Catalog: reader, CatalogLock: installer.CatalogLock, Locks: locks},
-			Admins:   roster,
+			Commands:       &policy.CommandBatch{Policy: c.assembly.policy, Catalog: reader, CatalogLock: installer.CatalogLock, Locks: locks},
+			Admins:         roster,
+			InstanceAccess: &policy.InstanceAccessEditor{Policy: c.assembly.policy, Catalog: reader, Locks: locks},
 		},
 		Build: &buildapi.Handler{
 			Builder: builder,
@@ -126,7 +127,7 @@ func (s *startup) httpRoutes(installer *componentops.Installer, editor *apply.Ed
 			Projection: control.Registry,
 		},
 		Data: &dataapi.Handler{
-			Service: &coredata.Service{
+			Service: &plugindata.Service{
 				Store: c.store, Locks: locks, PackageDir: packageDir,
 				Catalog: reader,
 			},
@@ -146,7 +147,7 @@ func (s *startup) httpRoutes(installer *componentops.Installer, editor *apply.Ed
 			Scheduler: c.assembly.scheduler, Locks: locks, Catalog: reader,
 		},
 		Live: &liveapi.Handler{
-			Service: &coreexec.Service{
+			Service: &agenttask.Service{
 				Store: c.store.Component, Router: c.assembly.router, Tools: c.assembly.tools,
 				Trace: liveTrace, Settings: managedSettings,
 			},
@@ -162,9 +163,10 @@ func (s *startup) httpRoutes(installer *componentops.Installer, editor *apply.Ed
 		},
 		Packages: packageRoutes,
 		Preferences: &preferences.Handler{
+			Render: &render.Service{Settings: managedSettings, HTTPClient: downloads.HTTPClient},
 			Service: &coreprefs.Service{
-				Settings: managedSettings, Store: c.store.Component, HTTPClient: downloads.HTTPClient,
-				Policy: c.assembly.policy, AdminLock: &adminLock, GitHub: downloads,
+				Settings: managedSettings, Store: c.store.Component,
+				Admins: roster, GitHub: downloads,
 			},
 		},
 		Profiles: &profileapi.HTTPHandler{

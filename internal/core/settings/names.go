@@ -5,11 +5,15 @@ import (
 	"regexp"
 )
 
-// 实例名的字符集和长度在设置边界校验，名称跨 Adapter 唯一。
 const maxInstanceNameBytes = 64
 
-// 各名称入口先检查长度，避免编译展开有界重复。
+// 长度单独检查，避免编译展开有界重复。
 var instanceName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// ValidInstanceName 检查 Adapter 实例名的字符集和长度；唯一性由设置整体校验。
+func ValidInstanceName(name string) bool {
+	return len(name) <= maxInstanceNameBytes && instanceName.MatchString(name)
+}
 
 // HasInstance 检查设置快照中是否登记了指定实例，实例可以处于停止状态。
 func (s Settings) HasInstance(instance string) bool {
@@ -28,7 +32,7 @@ func validateNames(s Settings, locations map[string]*node) error {
 		path := "adapters." + id
 		for name := range adapter.Instances {
 			key := path + ".instances." + name
-			if len(name) > maxInstanceNameBytes || !instanceName.MatchString(name) {
+			if !ValidInstanceName(name) {
 				return at(locations, key, errors.New("invalid adapter instance name"))
 			}
 			if seen[name] {

@@ -26,6 +26,11 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/core/component/` | `Installer` 处理安装、更新与回滚，`Lifecycle` 负责启停和卸载，`Inventory` 查询清单，`Sleep` 协调休眠与唤醒 | HTTP 解析、进程树监督 |
 | `internal/core/config/apply/` | `Editor` 维护 Pending 与发布操作，按阶段和事件决定转移，按原 Session 或已提交修订恢复 | HTTP 响应、路由注册 |
 | `internal/core/build/`、`internal/core/github/`、`internal/core/tasks/` | 分别拥有源码构建和工具链、下载及发行查询、后台任务结果与取消 | 组件代次切换 |
+| `internal/core/policy/` | 命令策略、全局拒绝名单与实例许可的判定和写入。`operators` 在同一把锁内更新管理员名单与全局拒绝名单，并把设置文件中的管理员发布到策略 | 请求解析、命令派发（归 `router`） |
+| `internal/core/preferences/`、`internal/core/render/` | 分别管理缺省语言、下载来源与 GitHub 设置，以及渲染服务的连接设置、状态检查和试渲染 | 设置文件的读写与校验（归 `settings`）、组件内的渲染请求（归 `sdk/render`） |
+| `internal/core/plugindata/` | 在组件锁内按代次读写组件的数据库、KV 与数据文件，生成导出归档 | Core 状态库、数据迁移与代次切换 |
+| `internal/core/agenttask/` | 列出和取消在线 Agent 的运行任务，转发工具确认并记录管理操作 | 任务执行（归 Agent）、后台任务（归 `tasks`） |
+| `internal/core/usage/` | 按时间和维度汇总模型用量，供管理接口与组件查询共用 | 用量明细的写入和扫描（归 `state`） |
 | `internal/core/component/launch/`、`internal/core/component/session/` | 准备清单、资源和 Bootstrap，绑定 Session 分发入口 | 当前运行槽的所有权 |
 | `internal/core/tracing/`、`internal/core/logging/` | 执行入口登记所属 Core、调用和当前步骤，日志出口恢复关联并统一写入。步骤采集和日志持久化随文件开关启用 | 业务结果由入口从原始返回值读取，组件日志由 SDK 提供调用身份 |
 | `internal/core/diagnostics/` | 诊断数据收集、脱敏与 zip 写入，见[诊断包采集](observability.md#诊断包采集) | 认证、HTTP 响应与 CLI 输出替换（归各入口） |

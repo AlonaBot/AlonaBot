@@ -129,7 +129,7 @@ func prepareInstances(document *Document, adapterID string, schema *configschema
 	// 2. 独立校正和验证实例，把可启动配置与带完整路径的诊断分别收集。
 	for _, instance := range group.members[index].value.members {
 		path := fmt.Sprintf("$.adapters[%q].instances[%q]", adapterID, instance.key)
-		if len(instance.key) > maxInstanceNameBytes || !instanceName.MatchString(instance.key) {
+		if !ValidInstanceName(instance.key) {
 			prepared.problems = append(prepared.problems, InstanceProblem{InstanceID: instance.key, Path: path, Reason: "invalid adapter instance name"})
 			continue
 		}

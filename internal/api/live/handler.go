@@ -1,10 +1,10 @@
 package live
 
 import (
-	coreexec "github.com/AlonaBot/AlonaBot/internal/core/execution"
+	"github.com/AlonaBot/AlonaBot/internal/core/agenttask"
 )
 
 // Handler 列出在途调用并按执行身份取消任务。
 type Handler struct {
-	Service *coreexec.Service
+	Service *agenttask.Service
 }
