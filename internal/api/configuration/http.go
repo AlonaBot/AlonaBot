@@ -17,9 +17,10 @@ import (
 	"golang.org/x/text/language"
 )
 
-// Register 注册配置读取、编辑和应用入口。
+// Register 注册配置读取、编辑、应用和秘密原值读取入口。
 func (s *HTTPHandler) Register(mux *http.ServeMux) {
 	s.configApplyRoutes(mux)
+	s.secretRoutes(mux)
 
 	mux.HandleFunc("GET "+httpapi.Prefix+"/plugins/{id}/config", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.Config.ReadConfig(r.Context(), r.PathValue("id"))

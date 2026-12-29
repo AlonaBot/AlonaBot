@@ -138,8 +138,8 @@ func (a *Auth) Valid(sessionID string) bool {
 	return ok && err == nil
 }
 
-// Reauthenticate 在请求具备有效管理认证时再校验当前管理 token，供查看 secret 前使用。
-func (a *Auth) Reauthenticate(r *http.Request, token string) bool {
+// reauthenticate 在轮换令牌的锁内再次核对管理身份与当前令牌。
+func (a *Auth) reauthenticate(r *http.Request, token string) bool {
 	credential, err := a.credential(r.Context())
 	if err != nil {
 		a.lookupError(err)

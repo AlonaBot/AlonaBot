@@ -38,6 +38,7 @@ Stop Core and back up its data directory before upgrading. The first start migra
 
 ### Removed
 
+- **Admin access change**: Core removed the direct secret reveal setting and `/api/v1/core/secret-reveal`. Every signed-in admin session can read saved secrets, even if `direct_secret_reveal` was `false`. Management clients should call the existing `POST` reveal endpoints with an empty body. Users no longer need to enter the admin token again.
 - Core no longer accepts routes registered with `Plugin.Raw()` or `SubPlugin.Raw()`. Older plugins that register these routes fail to start. Update the SDK, switch to `OnMessage()`, set permissions and priority on the event route, and rebuild the plugin. Add `.Rule(rule.NotCommand())` to skip consumed commands and text matches. ([#591](https://github.com/AlonaBot/AlonaBot/pull/591))
 
 ### Fixed

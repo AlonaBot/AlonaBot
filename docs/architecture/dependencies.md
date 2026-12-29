@@ -166,7 +166,7 @@
 | Core 包 | 使用者 | 用途 |
 | --- | --- | --- |
 | `tracing` | `internal/api/{debug,logs}` | 为调试调用生成调用标识，查询调用追踪 |
-| `auth` | `internal/api`、`internal/api/{configuration,packages}` | 登录与管理会话、页面请求授权 |
+| `auth` | `internal/api`、`internal/api/packages` | 登录与管理会话、页面请求授权 |
 | `webhost` | `internal/api/packages` | 组件页面使用同一份沙箱 CSP |
 
 ## SDK

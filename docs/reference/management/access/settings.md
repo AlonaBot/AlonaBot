@@ -12,7 +12,6 @@ Core 的设置都保存在 `<data_dir>/core_config.json` 这一个 JSON 对象�
 | `listen`、`base_url`、`trusted_proxies` | [HTTP 入口与路由](http-entry.md) |
 | `proxy` | [出站代理](outbound-proxy.md) |
 | `render` | [渲染服务](render.md) |
-| `direct_secret_reveal` | [查看已保存的秘密](secrets.md) |
 | `admins` | [Core 管理员](../api.md#core-管理员) |
 | `github_api_base`、`github_download_prefix`、`github_token` | [组件下载镜像](../components/mirrors.md) |
 | `go_download_base`、`goproxy` | [Go 下载与模块代理](../components/source-build.md#go-下载与模块代理) |

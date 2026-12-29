@@ -31,7 +31,7 @@ func (a *Auth) rotateToken(w http.ResponseWriter, r *http.Request) {
 	// 2. 再认证与替换共用一把锁，并发请求必须核对轮换后的当前令牌。
 	a.credentials.Lock()
 	defer a.credentials.Unlock()
-	if !a.Reauthenticate(r, input.Token) {
+	if !a.reauthenticate(r, input.Token) {
 		rotationError(w, http.StatusForbidden, "PERMISSION_DENIED", "admin token reauthentication failed")
 		return
 	}
