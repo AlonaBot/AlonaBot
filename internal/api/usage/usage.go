@@ -1,4 +1,4 @@
-// Package usage 提供资源用量的管理入口。
+// Package usage 提供资源用量的通用多维度统计管理入口。
 package usage
 
 import (
@@ -11,9 +11,9 @@ import (
 	coreusage "github.com/AlonaBot/AlonaBot/internal/core/usage"
 )
 
-// Summary 一次返回统计页需要的全部图表数据；数据来自状态库，不依赖文件日志和追踪库。
+// Summary 按请求声明的筛选条件、可选趋势桶与分组维度返回资源用量统计。
 func (s *Handler) Summary(w http.ResponseWriter, r *http.Request) {
-	// 1. 解析范围、粒度与时区，时区缺省取 Core 本地时区。
+	// 1. 解析时间范围、可选趋势开关、时间粒度、时区与分组维度。
 	q := r.URL.Query()
 	from, fromErr := strconv.ParseInt(q.Get("from"), 10, 64)
 	to, toErr := strconv.ParseInt(q.Get("to"), 10, 64)
@@ -22,9 +22,20 @@ func (s *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bucket := q.Get("bucket")
-	if bucket != "hour" && bucket != "day" && bucket != "month" {
-		response.Respond(w, nil, problem.Invalid("bucket must be hour, day or month"))
-		return
+	includeTrend := bucket != ""
+	if rawTrend := q.Get("trend"); rawTrend != "" {
+		parsed, err := strconv.ParseBool(rawTrend)
+		if err != nil {
+			response.Respond(w, nil, problem.Invalid("trend must be true or false"))
+			return
+		}
+		includeTrend = parsed
+	}
+	if includeTrend || bucket != "" {
+		if bucket != "hour" && bucket != "day" && bucket != "month" {
+			response.Respond(w, nil, problem.Invalid("bucket must be hour, day or month"))
+			return
+		}
 	}
 	zone := time.Local
 	if name := q.Get("timezone"); name != "" {
@@ -34,18 +45,28 @@ func (s *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
-	// 2. 委托领域服务按当地时间边界与筛选维度汇总图表数据。
-	filter := coreusage.Filter{
-		FromMS:     from,
-		ToMS:       to,
-		InstanceID: q.Get("instance"),
-		UserID:     q.Get("user"),
-		ChatID:     q.Get("chat"),
-		PluginID:   q.Get("plugin"),
-		Provider:   q.Get("provider"),
-		Model:      q.Get("model"),
+	dims, err := coreusage.ParseDimensions(q.Get("group_by"))
+	if err != nil {
+		response.Respond(w, nil, err)
+		return
 	}
-	out, err := s.Service.Summary(r.Context(), filter, bucket, zone)
+
+	// 2. 委托领域服务按需执行单次有序扫描与聚合。
+	out, err := s.Service.Query(r.Context(), coreusage.Query{
+		Filter: coreusage.Filter{
+			FromMS:     from,
+			ToMS:       to,
+			InstanceID: q.Get("instance"),
+			UserID:     q.Get("user"),
+			ChatID:     q.Get("chat"),
+			PluginID:   q.Get("plugin"),
+			Provider:   q.Get("provider"),
+			Model:      q.Get("model"),
+		},
+		Bucket:       bucket,
+		Zone:         zone,
+		IncludeTrend: includeTrend,
+		GroupBy:      dims,
+	})
 	response.Respond(w, out, err)
 }

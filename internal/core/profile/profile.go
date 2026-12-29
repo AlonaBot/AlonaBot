@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
@@ -135,8 +136,17 @@ func (s *Service) Resolve(instance, session string) Profile {
 	panic("profile snapshot is missing a referenced profile") // 状态库外键与初始 default 行保证引用完整。
 }
 
-// List 按创建顺序列出配置文件，default 在首位；会话数只来自聊天目录。
-func (s *Service) List(ctx context.Context) ([]Summary, error) {
+// List 按创建顺序列出配置文件基础信息，default 在首位，不扫描聊天目录。
+func (s *Service) List() []Profile {
+	result := make([]Profile, 0, len(s.snapshot.Profiles))
+	for _, p := range s.snapshot.Profiles {
+		result = append(result, Profile{p.ID, p.Name, p.Color})
+	}
+	return result
+}
+
+// ListWithSessions 按创建顺序列出配置文件并附带聊天目录中的实时会话数，供需要会话计数反馈的内部服务使用。
+func (s *Service) ListWithSessions(ctx context.Context) ([]Summary, error) {
 	chats, _, err := s.opt.Store.Chat.List(ctx, chat.Query{})
 	if err != nil {
 		return nil, err
@@ -161,13 +171,18 @@ func validName(name string) (string, error) {
 	return name, nil
 }
 
-// validColor 校验配置文件颜色是否为预设颜色名。
-func validColor(color string) error {
-	switch color {
-	case "teal", "navy", "amber", "pink", "green", "purple", "red", "gray":
-		return nil
+// validColor 校验配置文件可选颜色元数据（非空时限制为 32 个以内可打印字符，不绑死特定前端色板）。
+func validColor(color string) (string, error) {
+	color = strings.TrimSpace(color)
+	if utf8.RuneCountInString(color) > maxNameRunes {
+		return "", invalid("color must contain at most 32 Unicode code points")
 	}
-	return invalid("invalid profile color")
+	for _, r := range color {
+		if unicode.IsControl(r) {
+			return "", invalid("invalid profile color")
+		}
+	}
+	return color, nil
 }
 
 // uniqueName 检查名称是否已被其他配置文件使用。
@@ -187,7 +202,8 @@ func (s *Service) Create(ctx context.Context, name, color, copyFrom string) (Pro
 	if err != nil {
 		return Profile{}, err
 	}
-	if err := validColor(color); err != nil {
+	color, err = validColor(color)
+	if err != nil {
 		return Profile{}, err
 	}
 	if err := s.uniqueName(name, ""); err != nil {
@@ -225,9 +241,11 @@ func (s *Service) Rename(ctx context.Context, id string, name, color *string) er
 		name = &trimmed
 	}
 	if color != nil {
-		if err := validColor(*color); err != nil {
+		trimmed, err := validColor(*color)
+		if err != nil {
 			return err
 		}
+		color = &trimmed
 	}
 	if err := s.opt.Store.Profile.Update(ctx, id, name, color); err != nil {
 		return err
