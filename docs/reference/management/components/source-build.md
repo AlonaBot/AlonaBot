@@ -54,7 +54,7 @@
 
 ## 依赖下载
 
-任务日志提示依赖下载可能受阻时，在系统设置中将 `goproxy` 设为可达的镜像，例如 `https://goproxy.cn,direct`，或设置[网络代理](../access/settings.md#出站代理) `proxy` 后重启 Core。`goproxy` 修改从下一次构建生效，详见[Go 下载与模块代理](#go-下载与模块代理)。静默提示只追加日志，构建继续运行。
+任务日志提示依赖下载可能受阻时，在系统设置中将 `goproxy` 设为可达的镜像，例如 `https://goproxy.cn,direct`，或设置[网络代理](../access/outbound-proxy.md) `proxy` 后重启 Core。`goproxy` 修改从下一次构建生效，详见[Go 下载与模块代理](#go-下载与模块代理)。静默提示只追加日志，构建继续运行。
 
 ## 构建调优与限制
 

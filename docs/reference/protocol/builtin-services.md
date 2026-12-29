@@ -88,7 +88,7 @@ Core 向提供方发送 `tool.<name>` 请求，Envelope 使用 Protobuf 编码�
 
 ## 渲染设置
 
-组件经固定服务 `core.render.settings` 读取 Core 保存的渲染服务设置。管理端的设置方式见[渲染服务设置](../management/access/settings.md#渲染服务设置)。
+组件经固定服务 `core.render.settings` 读取 Core 保存的渲染服务设置。管理端的设置方式见[渲染服务](../management/access/render.md)。
 
 ### 请求与响应
 
