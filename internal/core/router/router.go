@@ -403,7 +403,7 @@ func (r *Router) candidates(ev *pb.Event) []candidate {
 	return candidates
 }
 
-// dispatch 把一个可信事件分发给插件：依次经过会话准入、预处理、多轮等待、命令、Agent、Raw 和其余事件路由，
+// dispatch 把一个可信事件分发给插件：依次经过会话准入、预处理、多轮等待、命令、Agent 和其余事件路由，
 // 任一阶段返回 STOP 或 ctx 结束时停止。
 func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 	ctx = adapter.WithDefinitions(ctx, event.definitions)
@@ -505,17 +505,12 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 		return
 	}
 
-	// 4. 路径和文本命令优先；已识别路径继续保留对 Raw 的屏蔽。
-	var raw []commandRoute
-	if ev.GetEventType() == "message.created" {
-		var stopped bool
-		raw, stopped = r.dispatchCommands(ctx, ev, event)
-		if stopped {
-			return
-		}
+	// 4. 路径和文本命令优先。
+	if ev.GetEventType() == "message.created" && r.dispatchCommands(ctx, ev, event) {
+		return
 	}
 
-	// 5. Agent 先于 Raw 接纳对话，其 STOP 结束整条原消息分发链；
+	// 5. Agent 先于其余消息事件接纳对话，其 STOP 结束整条原消息分发链；
 	// 读取 Agent 身份失败时 agentID 为空，Agent 留在步骤 6 的普通事件顺序中，消息不丢失。
 	var agentID string
 	if ev.GetEventType() == "message.created" && r.agent != nil {
@@ -537,11 +532,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 		}
 	}
 
-	// 6. Raw 与其余消息事件继续沿用各自的权限、Rule 和传播控制。
-	if r.dispatchRaw(ctx, ev, event, raw) {
-		return
-	}
-
+	// 6. 其余消息事件继续沿用各自的权限、Rule 和传播控制。
 	if !buttonClick {
 		candidates = r.candidates(ev)
 		candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return c.pluginID == agentID })

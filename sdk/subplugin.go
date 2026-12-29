@@ -53,7 +53,7 @@ func (p *Plugin) Sub(id string) *SubPlugin {
 	return s
 }
 
-// Permission sets the default for commands, text matches, Raw, and buttons, including their continuations.
+// Permission sets the default for commands, text matches, and buttons, including their continuations.
 //
 //	action := button.New[string]("view-note")
 //	sub := p.Sub("notes").Permission(permission.Admin)
@@ -235,16 +235,6 @@ func (r *SubPlugin) EndsWith(patterns ...string) *textRoute[*MessageContext] {
 func (r *SubPlugin) FullMatch(patterns ...string) *textRoute[*MessageContext] {
 	return r.scope.fullMatch(patterns...)
 }
-
-// Raw starts registering a catch-all message route after text matches and the Agent.
-//
-//	sub.Raw().Handle(func(c *sdk.MessageContext) error {
-//		slog.Info("message reached the Raw stage")
-//		return nil
-//	})
-//
-// See [Plugin.Raw] for more examples.
-func (r *SubPlugin) Raw() *rawRoute[*MessageContext] { return r.scope.raw() }
 
 // On registers a typed conversation event in this subplugin. See [Plugin.On].
 //

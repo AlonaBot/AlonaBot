@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Send plain text or an image and the plugin echoes the text and incoming image. After a command, text match or Raw handler consumes an event, the event echo reads Core's consumption state with `rule.NotCommand()` to avoid duplicate replies.
+Send plain text or an image and the plugin echoes the text and incoming image. After a command or text match consumes an event, the event echo reads Core's consumption state with `rule.NotCommand()` to avoid duplicate replies.
 
 Check and build from the repository root:
 
@@ -38,10 +38,6 @@ Regex reads two captures through `c.Match()` and replies `Rolling 2d6.` to demon
 ### `ECHO EXAMPLE KEYWORD`
 
 A dedicated keyword with `IgnoreCase` returns one automatic reply.
-
-### `echo example raw`
-
-The Raw Go Rule accepts only this dedicated input; other plain text and images retain the existing echo behavior.
 
 ### `/ask`
 

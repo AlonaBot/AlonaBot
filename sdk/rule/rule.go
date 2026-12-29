@@ -48,8 +48,8 @@ func ToMe() sdk.Rule {
 //		return c.Reply("Hello!")
 //	})
 //
-// Core reports command consumption to event routes. Command and text routes,
-// including Raw, always pass this rule.
+// Core reports command consumption to event routes. Path commands and
+// text matches always pass this rule.
 func NotCommand() sdk.Rule { return rules.NotCommand[*sdk.RuleContext]() }
 
 // FromAdapterIDs returns a rule that matches any of the supplied Adapter IDs.

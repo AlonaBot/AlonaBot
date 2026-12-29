@@ -11,7 +11,7 @@ type commandRouteContext interface {
 	*CommandContext | *ContinuationContext
 }
 
-// messageRouteContext identifies the context selected for a text or raw match.
+// messageRouteContext identifies the context selected for a text match.
 type messageRouteContext interface {
 	*MessageContext | *ContinuationContext
 }
@@ -82,7 +82,7 @@ func (b *routeSettings[Self]) handleMatch(handler any) {
 	b.state.invalid = b.state.invalid || b.continuation != b.state.command.continuation
 }
 
-// matchSettings shares the stable route ID option among text and raw routes.
+// matchSettings shares the stable route ID option between text and regex routes.
 type matchSettings[Self any] struct{ routeSettings[Self] }
 
 // ID sets a route ID unique within the plugin. An empty value fails registration.
@@ -272,33 +272,6 @@ func (b *textRoute[C]) IgnoreCase() *textRoute[C] {
 //
 // Run reports a missing, nil, or repeated handler during registration.
 func (b *textRoute[C]) Handle[H matchHandler[C]](handler H) {
-	b.handleMatch(handler)
-}
-
-// rawRoute registers a message handler at the final command dispatch stage.
-type rawRoute[C messageRouteContext] struct{ matchSettings[*rawRoute[C]] }
-
-// newRawRoute binds the builder to its registration.
-func newRawRoute[C messageRouteContext](state *commandBuilder) *rawRoute[C] {
-	b := &rawRoute[C]{}
-	b.routeSettings = bindRouteSettings(state, b)
-	return b
-}
-
-// Continue registers the callback to run in a separate continuation.
-//
-//	p.Raw().Continue().Handle(func(c *sdk.ContinuationContext) error { return c.Reply(c.Text()) })
-func (b *rawRoute[C]) Continue() *rawRoute[*ContinuationContext] {
-	b.state.Continue()
-	return newRawRoute[*ContinuationContext](b.state)
-}
-
-// Handle registers a manual or automatic reply callback for a matching message.
-//
-//	p.Raw().Handle(func(c *sdk.MessageContext) error { return c.Reply(c.Text()) })
-//
-// Run reports a missing, nil, or repeated handler during registration.
-func (b *rawRoute[C]) Handle[H matchHandler[C]](handler H) {
 	b.handleMatch(handler)
 }
 

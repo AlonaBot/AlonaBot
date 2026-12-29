@@ -118,7 +118,7 @@ message CommandMenuReadyPayload {
   string chat_id = 4;
 }
 
-// CommandInvokedPayload 记录路径命令与文本匹配的调用结果，不携带参数与聊天内容；Raw 不产生该事件。
+// CommandInvokedPayload 记录路径命令与文本匹配的调用结果，不携带参数与聊天内容。
 message CommandInvokedPayload {
   string plugin_id = 1;
   string route_id = 2;
