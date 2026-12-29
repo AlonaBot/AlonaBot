@@ -19,7 +19,7 @@ func TestPluginHarness(t *testing.T) {
 	chat := plugintest.Private(user.ID)
 	t.Run("commands and permissions", func(t *testing.T) {
 		p := probe.New()
-		p.Raw().Handle(func(c *sdk.MessageContext) error {
+		p.Keyword("/admin").Handle(func(c *sdk.MessageContext) error {
 			_, err := c.Send(message.Text(c.Text()))
 			return err
 		})

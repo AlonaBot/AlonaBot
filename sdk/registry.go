@@ -32,14 +32,14 @@ type command struct {
 	permission   permissionapi.Permission
 	subID        string
 	rules        []Rule          // rules run in registration order before the handler
-	routeID      string          // text match or catch-all route ID, filled during collection if omitted
+	routeID      string          // text match route ID, filled during collection if omitted
 	spec         *pb.CommandSpec // command description validated for registration
 	continuation bool
 }
 
 // CommandGroup shares a command path prefix and a default permission.
 // Pass bound methods explicitly as handlers. Subgroups share the plugin's conflict index.
-// Text matches, regexes, Raw routes and events register on the [Plugin] or
+// Text matches, regexes and events register on the [Plugin] or
 // [SubPlugin] and do not inherit the group permission; set Permission on them
 // explicitly.
 type CommandGroup struct {
@@ -162,7 +162,7 @@ func (b *commandBuilder) touch() {
 	}
 }
 
-// ID sets the stable route ID for a text match or catch-all route.
+// ID sets the stable route ID for a text match route.
 func (b *commandBuilder) ID(routeID string) *commandBuilder {
 	b.touch()
 	b.command.routeID = routeID
@@ -340,7 +340,7 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 		spec.Aliases = append(spec.Aliases, &pb.CommandAlias{Path: path})
 	}
 	if spec.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH && len(c.Aliases) != 0 {
-		r.errs = append(r.errs, invalidCommand("text or raw route %q cannot declare aliases", commandRouteID(c)))
+		r.errs = append(r.errs, invalidCommand("text route %q cannot declare aliases", commandRouteID(c)))
 		return
 	}
 
@@ -366,8 +366,6 @@ func defaultCommandRouteID(spec *pb.CommandSpec) string {
 	switch spec.GetMatch() {
 	case pb.CommandMatch_COMMAND_MATCH_REGEX:
 		return "regex:" + spec.GetRegex()
-	case pb.CommandMatch_COMMAND_MATCH_RAW:
-		return "raw"
 	default:
 		category := strings.TrimPrefix(strings.ToLower(spec.GetMatch().String()), "command_match_")
 		return category + ":" + strings.Join(spec.GetPatterns(), "|")
