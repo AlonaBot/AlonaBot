@@ -1,4 +1,4 @@
-// Package operators 提供管理员名单的读取和更新。
+// Package operators 维护管理员名单与全局拒绝名单。
 package operators
 
 import (
@@ -59,18 +59,27 @@ func (s *Roster) editAdmin(ctx context.Context, user string, add bool) error {
 	} else if !add {
 		users = slices.DeleteFunc(users, func(value string) bool { return value == user })
 	}
-	err := s.Settings.Update(func(doc *settings.Document) error { return doc.Set([]string{"admins"}, users) })
+	return problem.Failure(s.updateSettings(func(doc *settings.Document) error { return doc.Set([]string{"admins"}, users) }))
+}
 
-	// 3. Rename 后的目录同步错误仍会发布设置快照，因此总是按当前有效设置更新策略，再报告写入结果。
+// UpdateSettings 在管理员锁内修改设置文件，并按发布后的名单更新策略。
+// Update 会重读磁盘，因此修改其他设置时也可能带入新的管理员名单。
+func (s *Roster) UpdateSettings(edit func(*settings.Document) error) error {
+	s.AdminLock.Lock()
+	defer s.AdminLock.Unlock()
+	return s.updateSettings(edit)
+}
+
+// updateSettings 要求调用方持有 AdminLock。Rename 后的目录同步错误仍会发布设置快照，
+// 因此总是按当前有效设置更新策略，再报告写入结果。
+func (s *Roster) updateSettings(edit func(*settings.Document) error) error {
+	err := s.Settings.Update(edit)
 	admins := make([]policy.Admin, 0)
 	for _, admin := range s.Settings.Settings().Admins {
 		admins = append(admins, policy.Admin{AdapterID: admin.AdapterID, UserID: admin.UserID})
 	}
 	s.Policy.SetAdmins(admins)
-	if err != nil {
-		return problem.Failure(err)
-	}
-	return nil
+	return err
 }
 
 // ValidAdapterID 用插件 ID 规则检查平台 ID 的字符和长度，保留实际平台 ID。

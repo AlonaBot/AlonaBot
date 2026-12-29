@@ -45,13 +45,13 @@
 | `internal/core/app`、`internal/cli/...`、`sdk/debug -> internal/shared/httpapi` | 共享 HTTP 路径和实例创建请求。路径版本与 `core/packages.AdminAPIMajor` 分别演进 |
 | `internal/core/router`、`sdk/debug -> internal/shared/debugevent -> contracts/debugapi` | 调试回复保留平台与账号身份，供 SDK 还原消息链 |
 | `internal/cli/... -> internal/core/{component,packages,lifecycle}`、`internal/core/selfupdate -> internal/core/lifecycle` | CLI 复用安装输入、卸载范围和更新进度，自更新器向生命周期门禁发布状态 |
-| `internal/core/policy -> internal/core/component/catalog` | 批量提交命令策略前，在目录锁和逐组件锁内核对安装记录 |
+| `internal/core/policy -> internal/core/component/catalog`、`-> internal/core/settings` | 更新实例许可和批量提交命令策略前，在组件锁内核对安装记录，批量提交另持目录锁；实例名沿用设置文件的校验规则 |
 | `internal/core/{router,adapter/remote,app,component/slots} -> internal/core/component/session` | 连接身份由 Session 持有，宿主注册与分流共用 Adapter 私有服务清单 |
 | `internal/core/router -> internal/core/adapter`、`internal/core/app -> internal/core/adapter/remote` | Router 按账号查询接口取用实例，宿主将事件接纳与菜单同步分别注入远程进程。Adapter 各实现不依赖 Router |
 | `internal/core/packages`、`internal/core/build/pluginkit -> internal/shared/releasenotes`；`internal/shared/releasenotes -> contracts/manifest` | 打包和安装预检共用变更日志文件校验，包结构和 SemVer 排序归 manifest |
 | `internal/core/{router,adapter/remote} -> internal/core/message/summary` | 远程实例记录账号身份和连接状态。Router 从本 Core 的设置快照读取文字显示开关并生成单行摘要。摘要只依赖协议与标准库 |
 | `internal/core/{router,adapter/remote} -> internal/core/logging` | 远程实例记录账号身份和连接状态。Core 入站及出站摘要使用 Adapter 来源标签，保留默认 slog 出口 |
-| `internal/core/app`、`internal/core/{broker,diagnostics,router,state,tool,tracing}`、`alonabot-agent -> contracts/execution` | 官方 Agent 使用固定 JSON RPC；Core 识别目标、按 Session 授权、过滤正文并分库存储。`internal/core/app`、`internal/core/{config/apply,github,tool} -> internal/core/diagnostics` 复用文本脱敏。 |
+| `internal/core/app`、`internal/core/{agenttask,broker,diagnostics,router,state,tool,tracing,usage}`、`alonabot-agent -> contracts/execution` | 官方 Agent 使用固定 JSON RPC；Core 识别目标、按 Session 授权、过滤正文并分库存储。`internal/core/app`、`internal/core/{agenttask,config/apply,github,render,tool} -> internal/core/diagnostics` 复用文本脱敏。 |
 | `internal/core/app`、`internal/core/{router,scheduler,hook,adapter/remote,continuation,tool} -> internal/core/tracing` | Core 装配存储，Mux、Plugin.Call、Core 执行起点和远程平台入口采集步骤；延续与工具确认报告等待阶段。depguard 限定直接引用的位置 |
 | `internal/core/tracing -> internal/core/logging`、`internal/core/logging -> internal/shared/inproc` | 从既有文件格式读取日志位置，同进程 SDK 共享已绑定的组件日志出口 |
 | `sdk/internal/session`、`sdk/internal/registry`、`internal/core/{logging,tracing,router,component/slots,profile/edit} -> internal/shared/logscope` | Core 在 `Record`、`Go`、不建步的 Mux 分支、运行队列执行入口、菜单 worker 的 `menuOperation.run` 和 `startProfileReload` 启动点登记。延后重载沿用原请求归属，步骤生命周期由原入口管理。SDK 在现有回调入口登记，日志出口读取登记。depguard 按文件限制引用 |

@@ -70,6 +70,7 @@ func (s *Routes) Handler(authentication *auth.Auth) http.Handler {
 	mux.HandleFunc("GET "+httpapi.Prefix+"/packages/{id}/examples/{path...}", s.Packages.Example)
 	s.Packages.Register(mux, authentication)
 	s.Access.RegisterAdmins(mux)
+	s.Access.RegisterDenies(mux)
 	s.Instances.RegisterLifecycle(mux)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -19,16 +18,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/shared/configenv"
 )
 
-// InstanceName 校验实例名称的字符集。各名称入口先检查长度，避免编译展开有界重复。
-var InstanceName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-
 // ErrCodeInstanceConfig 表示管理端只允许查看宿主登记的账号。
 var ErrCodeInstanceConfig = problem.Precondition("instance configuration is supplied by code")
 
 // CreateInstance 补全并校验实例配置，将凭证或环境变量引用原样写入 Core 设置。
 // 更换配置块的所属组件须 confirm，确认后整块丢弃旧实例与缺省选择。
 func (s *Editor) CreateInstance(ctx context.Context, adapterPackageID, instanceID string, raw json.RawMessage, confirm bool) error {
-	if len(instanceID) > validate.MaxPluginIDLen || !InstanceName.MatchString(instanceID) {
+	if !settings.ValidInstanceName(instanceID) {
 		return problem.Invalid("invalid adapter instance name")
 	}
 
