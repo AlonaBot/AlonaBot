@@ -9,7 +9,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/config/apply"
 	"github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/shared/concurrent"
 )
 
@@ -27,5 +26,4 @@ type HTTPHandler struct {
 	Options        *options.Service
 	Projection     projection
 	Settings       *settings.File
-	Store          *state.Store
 }

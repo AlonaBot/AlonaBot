@@ -519,3 +519,20 @@ func (s *Editor) ApplyPending(ctx context.Context, id string, request Request) (
 	}
 	return s.ReadResult(ctx, operation)
 }
+
+// InspectOperation 持组件锁读取并同步配置操作进度，不存在时返回 NOT_FOUND 错误。
+func (s *Editor) InspectOperation(ctx context.Context, id, operationID string) (Result, error) {
+	unlock := s.Locks.Lock(id)
+	defer unlock()
+	operation, err := s.Store.Component.ConfigOperation(ctx, id, operationID)
+	if errors.Is(err, database.ErrNotFound) {
+		return Result{}, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "config operation not found"}
+	}
+	if err == nil {
+		operation, err = s.Reconcile(ctx, operation)
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	return s.ReadResult(ctx, operation)
+}

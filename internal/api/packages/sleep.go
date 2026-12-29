@@ -2,12 +2,10 @@ package packages
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
@@ -27,21 +25,6 @@ type suspension struct {
 	Eligible bool     `json:"eligible"`
 	Reason   string   `json:"reason"`
 	Warnings []string `json:"warnings,omitempty"`
-}
-
-type sleepEvent struct {
-	Reason string `json:"reason"`
-	At     string `json:"at"`
-}
-
-type sleepRuntime struct {
-	Enabled      bool                   `json:"enabled"`
-	GenerationID string                 `json:"generation_id"`
-	State        component.RuntimeState `json:"state"`
-	Reason       string                 `json:"reason"`
-	ChangedAt    string                 `json:"changed_at"`
-	LastWake     *sleepEvent            `json:"last_wake,omitempty"`
-	LastSuspend  *sleepEvent            `json:"last_suspend,omitempty"`
 }
 
 // SleepRoutes 注册 Core 及单组件休眠设置和运行状态入口。
@@ -79,16 +62,7 @@ func (s *HTTPHandler) SleepRoutes(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("GET "+httpapi.Prefix+"/plugins/{id}/sleep-policy", func(w http.ResponseWriter, r *http.Request) {
-		in, err := s.Sleep.SleepInstall(r.Context(), r.PathValue("id"))
-		if err != nil {
-			response.Respond(w, nil, err)
-			return
-		}
-		if s.SleepPolicy == nil {
-			response.Respond(w, nil, problem.Precondition("sleep policy is unavailable"))
-			return
-		}
-		policy, err := s.SleepPolicy(r.Context(), in)
+		policy, err := s.Sleep.Policy(r.Context(), r.PathValue("id"))
 		response.Respond(w, sleepPolicy{
 			Policy: policy.Policy, EffectivePolicy: policy.EffectivePolicy, SleepCapable: policy.SleepCapable,
 			Eligible: policy.Eligible, Reason: policy.Reason, Warnings: policy.Warnings,
@@ -98,7 +72,7 @@ func (s *HTTPHandler) SleepRoutes(mux *http.ServeMux) {
 
 	for _, method := range []string{http.MethodPut, http.MethodDelete} {
 		mux.HandleFunc(method+" "+httpapi.Prefix+"/plugins/{id}/sleep-policy", func(w http.ResponseWriter, r *http.Request) {
-			in, err := s.Sleep.SleepInstall(r.Context(), r.PathValue("id"))
+			pluginID, err := s.Sleep.Target(r.Context(), r.PathValue("id"))
 			if err != nil {
 				response.Respond(w, nil, err)
 				return
@@ -120,7 +94,7 @@ func (s *HTTPHandler) SleepRoutes(mux *http.ServeMux) {
 
 			// Update 的发布者在文件锁和生命周期循环外等待恢复，此处也不持逐包锁。
 			err = s.Settings.Update(func(doc *settings.Document) error {
-				if err := doc.SetSleepPolicy(in.PluginID, request.Policy); err != nil {
+				if err := doc.SetSleepPolicy(pluginID, request.Policy); err != nil {
 					return problem.Invalid(err.Error())
 				}
 				return nil
@@ -143,33 +117,6 @@ func (s *HTTPHandler) SleepRoutes(mux *http.ServeMux) {
 
 // sleepRuntime 返回组件的启用状态、Active 代次和最近唤醒与休眠记录。
 func (s *HTTPHandler) sleepRuntime(w http.ResponseWriter, r *http.Request) {
-	in, err := s.Sleep.SleepInstall(r.Context(), r.PathValue("id"))
-	if err != nil {
-		response.Respond(w, nil, err)
-		return
-	}
-	enabled, err := s.Store.Component.Enabled(r.Context(), in.PluginID)
-	if err != nil {
-		response.Respond(w, nil, err)
-		return
-	}
-	generation, err := s.Store.Component.Active(r.Context(), in.PluginID)
-	if err != nil {
-		response.Respond(w, nil, err)
-		return
-	}
-	status, err := s.Store.Component.RuntimeStatus(r.Context(), in.PluginID)
-	if err != nil {
-		response.Respond(w, nil, err)
-		return
-	}
-
-	result := sleepRuntime{Enabled: enabled, GenerationID: generation, State: status.State, Reason: status.Reason, ChangedAt: status.ChangedAt.UTC().Format(time.RFC3339)}
-	if !status.LastWakeAt.IsZero() {
-		result.LastWake = &sleepEvent{Reason: status.LastWakeReason, At: status.LastWakeAt.UTC().Format(time.RFC3339)}
-	}
-	if !status.LastSuspendAt.IsZero() {
-		result.LastSuspend = &sleepEvent{Reason: "idle", At: status.LastSuspendAt.UTC().Format(time.RFC3339)}
-	}
-	response.Respond(w, result, nil)
+	result, err := s.Sleep.Runtime(r.Context(), r.PathValue("id"))
+	response.Respond(w, result, err)
 }

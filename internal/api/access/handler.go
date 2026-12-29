@@ -5,7 +5,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy/operators"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/shared/concurrent"
 )
 
@@ -17,5 +16,4 @@ type Handler struct {
 	Locks    *concurrent.KeyedLock[string]
 	Policy   *policy.Policy
 	Router   *router.Router
-	Store    *state.Store
 }

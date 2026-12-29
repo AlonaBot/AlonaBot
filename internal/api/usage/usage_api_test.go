@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/api/usage"
 	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	coreusage "github.com/AlonaBot/AlonaBot/internal/core/usage"
 )
 
 // TestUsageMonthlyBuckets 验证 GET /api/v1/usage 按自然月聚合、跨年与夏令时边界切分及非法粒度校验。
@@ -33,7 +34,7 @@ func TestUsageMonthlyBuckets(t *testing.T) {
 	}
 	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	endpoints := http.NewServeMux()
-	endpoints.HandleFunc("GET /api/v1/usage", (&usage.Handler{Store: store}).Summary)
+	endpoints.HandleFunc("GET /api/v1/usage", (&usage.Handler{Service: &coreusage.Service{Store: store}}).Summary)
 	handler := authentication.Require(endpoints)
 
 	zone, err := time.LoadLocation("America/New_York")

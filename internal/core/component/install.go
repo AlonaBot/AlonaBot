@@ -151,7 +151,7 @@ func (s *Installer) Install(ctx context.Context, req Installation) (result Packa
 			return result, err
 		}
 	}
-	result, err = s.Inventory.describe(ctx, m.ID, nil)
+	result, err = s.Inventory.describe(ctx, m.ID, PageOptions{})
 	result.Affected = confirmation
 	result.Warnings = staged.Warnings
 	return result, err

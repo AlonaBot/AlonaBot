@@ -76,7 +76,7 @@ func (s *HTTPHandler) Register(mux *http.ServeMux, authentication *auth.Auth) {
 	mux.HandleFunc(actionPath+"update", s.update)
 
 	mux.HandleFunc("GET "+httpapi.Prefix+"/packages", func(w http.ResponseWriter, r *http.Request) {
-		result, err := s.Inventory.ListWithPages(r.Context(), s.pages(s.pageRequest(r, authentication)))
+		result, err := s.Inventory.ListWithPages(r.Context(), s.pageOptions(r, authentication))
 		response.Respond(w, result, err)
 	})
 }

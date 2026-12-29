@@ -1,6 +1,6 @@
 //go:build ignore
 
-// changelog_generate 命令将仓库发行记录嵌入 Core 的管理 API。
+// changelog_generate 命令将仓库发行记录嵌入 Core 的发行记录服务。
 package main
 
 import (
