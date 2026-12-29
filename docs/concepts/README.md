@@ -1,30 +1,32 @@
 # AlonaBot 设计导读
 
-本目录按「组件 → 进程 → 协议 → 消息 → 状态 → 信任」的顺序说明现行设计及每个设计的原因，面向第一次阅读源码的开发者；本页同时说明 Core 与各类组件的角色。
+本目录说明 AlonaBot 由哪些部分组成、它们怎样协作，以及为什么这样设计，面向第一次阅读源码的开发者。
 更新时机：核心机制变化、新增组件角色或角色职责变化时。
 
 ## 一句话概括
 
-Core 是唯一的宿主和路由中心。平台接入（Adapter）、功能（插件）、AI（Agent）和管理界面（WebUI）都是可安装、可替换的组件，缺省各自运行在独立进程里，只通过 Core 和同一套协议通信。
+Core 是唯一的宿主和路由中心。聊天平台、功能、AI 和管理界面都是可以安装和替换的组件。组件缺省各自运行在独立进程里，只通过 Core 和同一套协议通信。
 
 ## 组件与角色
 
-| 角色 | 做什么 | 官方实现 | 进程 |
-| --- | --- | --- | --- |
-| Core | 启停组件、身份与权限、事件派发、发送消息、媒体、配置、调度、存储代次、管理 API | 本仓库 | 一个 |
-| Adapter | 把一个平台的多个账号接入 Core，上报事件、执行发送与平台动作 | Telegram、OneBot 11 | 每个 Adapter 组件一个，进程内承载它的全部账号实例 |
-| 插件（Plugin） | 注册命令、事件、Hook、服务、定时任务和 HTTP 路由 | echo、showcase | 每个插件一个 |
-| Agent | 提供模型接入、会话和工具调用，运行方式与插件相同 | alonabot-agent | 一个 |
-| WebUI | 管理界面的静态资源，可附带一个后台进程 | alonabot-webui | 只有静态资源时没有进程 |
+| 角色 | 做什么 | 进程 |
+| --- | --- | --- |
+| Core | 启停组件，判断身份与权限，分发事件，发送消息，管理媒体、配置、定时任务和代次，提供管理 API | 一个 |
+| Adapter | 把一个聊天平台接入 Core：上报事件，执行发送和平台动作 | 每个 Adapter 一个，承载它的全部账号实例 |
+| 插件（Plugin） | 提供命令、事件处理、Hook、服务、任务、工具和 HTTP 路由 | 每个插件一个 |
+| Agent | 提供模型接入、对话和工具调用，运行方式与插件相同 | 一个 |
+| WebUI | 提供管理界面的静态资源，可以附带一个后台进程 | 没有后台进程时不启动进程 |
 
-组件包里的 `plugin.yaml` 声明角色、身份、版本与来源；Core 只经 [`contracts/manifest`](../../contracts/manifest) 解析它。组件的 Go 代码只依赖公共 SDK（[`sdk/`](../../sdk)）和协议包，不 import Core 内部实现。
+每个角色的官方实现见[官方组件](../architecture/modules.md#官方组件)。
 
-**为什么**：平台、功能和 AI 的变化速度不同，拆成独立组件后可以单独发布、单独升级，也可以换成社区实现，Core 只需要保持协议稳定。
+组件包中的 `plugin.yaml` 声明角色、身份、版本与来源，由 [`contracts/manifest`](../../contracts/manifest) 解析。组件的 Go 代码只依赖 [`sdk/`](../../sdk) 和 `contracts/`，不导入 Core 的内部实现。
+
+**为什么拆成组件**：平台、功能和 AI 的变化速度不同。拆开后可以单独发布和升级，也可以换成社区实现，Core 只需要保持协议稳定。
 
 ## 本目录
 
 | 页面 | 内容 |
 | --- | --- |
-| [`process-model.md`](process-model.md) | 组件进程、两种传输、休眠、同进程模式、协议与 Session 及信任边界 |
-| [`events-routing.md`](events-routing.md) | 身份、分发顺序、命令消费、Hook 边界与插件间通信 |
-| [`state-generations.md`](state-generations.md) | 状态归属、代次与候选更新流程 |
+| [`process-model.md`](process-model.md) | 组件进程、连接方式、休眠、同进程模式与信任边界 |
+| [`events-routing.md`](events-routing.md) | 事件身份、一条消息的处理顺序、Hook 与插件间通信 |
+| [`state-generations.md`](state-generations.md) | 状态由谁保存、代次怎样更新和恢复 |

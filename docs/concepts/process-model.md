@@ -1,43 +1,45 @@
 # 进程模型
 
-本页解释组件进程、传输方式、休眠与同进程模式、协议与 Session，以及插件、页面、平台用户与管理入口的信任边界及其设计原因，面向第一次阅读源码的开发者。
-更新时机：进程隔离、传输、休眠准入、握手与注册方式或信任边界变化时。
+本页说明组件为什么运行在独立进程里、怎样与 Core 连接，以及 Core 信任谁，面向第一次阅读源码的开发者。
+更新时机：进程隔离、连接方式、休眠、注册方式或信任边界变化时。
 
 ## 一个组件一个进程
 
-Core 启动组件进程、完成握手，并持续监控。组件崩溃不影响 Core 和其他组件。异常退出后自动重启；`RESTART_WINDOW` 内异常退出达到 `RESTART_MAX_CRASHES` 次后停用该组件，缺省值见[调优参数](../reference/management/access/tuning.md)。Core 不自动重试业务调用。实现见 [`internal/core/supervisor`](../../internal/core/supervisor)。
+Core 启动组件进程，完成握手，然后持续监控它。一个组件崩溃时，Core 和其他组件继续运行。
 
-## 两种传输
+组件异常退出后，Core 自动重启它。`RESTART_WINDOW` 内异常退出达到 `RESTART_MAX_CRASHES` 次后，Core 停用这个组件。两个参数见[调优参数](../reference/management/access/tuning.md)。
 
-缺省是 Core 持有的回环 TCP 监听，也可以用 stdio。每次启动都会创建新的 Session，并下发一次性 secret，组件凭它认证，见[认证与凭据](../reference/protocol/session.md#认证与凭据)。
+Core 只重启进程，不重试中断的业务调用，因为无法知道它是否已经产生效果。
 
-## 休眠
-
-`sleep.mode` 缺省为 `component_idle`，空闲的插件会退出，在有命令、事件、服务调用、HTTP 请求或定时任务时由唯一的 Waker 原样唤醒，同一代次复用配置和数据库。
-
-自动策略下，声明了 Hook、HTTP、Bus 订阅等常驻路由的插件不休眠；为单个插件显式设置空闲时长可以覆盖这一限制。频繁冷启动时插件会被固定常驻一段时间。准入规则见 [`internal/core/idle`](../../internal/core/idle) 与[插件休眠](../reference/management/conversations/hibernation.md#插件休眠)。
-
-## 同进程模式
-
-Core 和组件也可以编进同一个 Go 程序（库模式），装配代码与独立进程共用 [`internal/core/app`](../../internal/core/app)。[`plugintest`](../../plugintest) 用它在 `go test` 中启动真实 Core。同进程时组件崩溃会带走整个程序，只适合测试、调试和嵌入。
-
-## 为什么隔离进程
-
-插件是任意 Go 代码，进程隔离让一个插件的崩溃、内存泄漏或依赖版本冲突不扩散；按进程也能直接看出谁占了内存。代价是跨进程通信的开销，以及需要一套握手和调用协议。
+**为什么隔离**：插件可以运行任意 Go 代码。放在独立进程里，崩溃、内存泄漏和依赖版本冲突都不会扩散，也能直接看出每个组件占用多少内存。代价是跨进程通信的开销，以及一套握手和调用协议。
 
 ## 协议与 Session
 
-协议定义在 [`contracts/proto/alonabot/v1`](../../contracts/proto/alonabot/v1)，Core 和 SDK 共用 [`internal/shared/wire`](../../internal/shared/wire) 实现。
+组件与 Core 通过一条连接交换 Protobuf 帧。每次启动都建立新的 Session，组件用一次性的 secret 认证。
 
-组件与 Core 在一条连接上交换长度前缀的 Protobuf 帧；组件经固定的握手与注册顺序进入可用状态，之后双方按调用编号收发带期限、可取消、可返回部分结果的调用。版本与能力协商见[协议版本](../reference/protocol/versioning.md)，帧格式见[分帧](../reference/protocol/session.md#分帧)，握手顺序与调用规则见[Session 与调用](../reference/protocol/session.md)。
+连接缺省使用 Core 监听的本机 TCP 端口，也可以使用 stdio。帧格式在 TCP、stdio 和同进程模式中相同，所以 SDK 不需要区分运行方式。
+
+协议定义在 [`contracts/proto/alonabot/v1`](../../contracts/proto/alonabot/v1)，实现是 Core 与 SDK 共用的 [`internal/shared/wire`](../../internal/shared/wire)。握手、调用和取消的规则见[Session 与调用](../reference/protocol/session.md)，版本协商见[协议版本](../reference/protocol/versioning.md)。
 
 ### 为什么在启动时固定注册
 
-注册在启动时一次性固定，权限和启用状态由 Core 在运行时动态决定，这样 Core 能在派发前就知道每个组件声明了什么。同一套帧格式同时用于 TCP、stdio 和同进程模式，SDK 不需要区分运行方式。
+组件在启动时一次提交全部路由，运行期间不再增减。Core 因此在分发之前就知道每个组件能处理什么。启用状态和权限由 Core 在运行时判断，修改它们不需要组件重新注册。
+
+## 休眠
+
+空闲的插件和 Agent 会退出进程以节省内存。有新的工作需要它们时，Core 再启动进程。休眠前后使用同一代次、配置和数据库。
+
+需要持续接收请求或事件的组件缺省不休眠，例如注册了 Hook 或 HTTP 路由的插件。规则见[插件休眠](../reference/management/conversations/hibernation.md)，实现见[唤醒与休眠控制](../architecture/runtime/hibernation.md)。
+
+## 同进程模式
+
+Core 与组件也可以编进同一个 Go 程序。[`embedded`](../../embedded) 用它把机器人嵌入已有应用，[`plugintest`](../../plugintest) 用它在 `go test` 中启动真实的 Core。装配代码与独立进程模式共用 [`internal/core/app`](../../internal/core/app)。
+
+同进程的组件没有隔离，未捕获的 panic 会结束整个程序。
 
 ## 信任边界
 
-- **插件是受信代码**：它和 Core 以同一个系统用户运行，能做这个用户能做的任何事。进程隔离只用来限制故障，不是安全沙箱，所以只安装信任的组件。
-- **插件页面不受信**：插件的 HTTP 响应被强制加上沙箱 CSP，Core 会清除插件设置的 Cookie，转发前去掉管理凭据。
-- **平台用户不受信**：身份和权限只来自 Adapter 的可信元数据与 Core 设置。
-- **管理入口**：管理 API 只在 `base_url` 的主机名下提供，使用管理 token、Cookie 加 CSRF；监听非回环地址时，`base_url` 必须是 https，或者配置可信反向代理。见[管理认证](../reference/management/access/authentication.md)与[HTTP 入口与路由](../reference/management/access/http-entry.md#监听与-host)。
+- **组件是受信代码。** 它与 Core 以同一个系统用户运行，能做这个用户能做的任何事。进程隔离只限制故障，不是安全沙箱，所以只安装信任的组件。
+- **插件页面不受信。** Core 给插件的 HTTP 响应加上沙箱 CSP，清除其中的 Cookie，转发请求前移除管理凭据，见[插件响应头](../reference/management/access/http-entry.md#插件响应头)。
+- **平台用户不受信。** 用户的身份和权限只来自 Adapter 的可信元数据与 Core 设置。
+- **管理入口需要认证。** 只接受 `base_url` 主机名下的请求，见[管理认证](../reference/management/access/authentication.md)与[监听与 Host](../reference/management/access/http-entry.md#监听与-host)。
