@@ -353,8 +353,11 @@ func (s *Builder) CleanBuildCache() (freed int64, remaining int64, err error) {
 		removeErr = errors.Join(removeErr, removeBuildDirectory(dir))
 	}
 	after, statErr := s.CacheAndStagingBytes()
+	if statErr != nil {
+		return 0, 0, errors.Join(removeErr, statErr)
+	}
 	freed = max(int64(0), before-after)
-	return freed, after, errors.Join(removeErr, statErr)
+	return freed, after, removeErr
 }
 
 // removeBuildDirectory 删除 root。Go 切换版本时下载的工具链目录是只读的，因此先恢复目录的写权限；不跟随符号链接。

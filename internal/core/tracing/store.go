@@ -65,7 +65,7 @@ type Store struct {
 	writeGap     atomic.Bool
 	report       func(error)
 	queue        chan mutation
-	clear        chan clearRequest
+	clear        chan *clearRequest
 	wake         chan struct{}
 	stop         chan struct{}
 	done         chan struct{}
@@ -122,7 +122,7 @@ func Open(options logging.FileOptions, retention func() Retention, report func(e
 		connection, _ := db.DB()
 		return nil, errors.Join(fmt.Errorf("open read-only trace database: %w", err), connection.Close())
 	}
-	s := &Store{options: options, settings: retention, logRoot: root, db: db, reader: reader, changed: make(chan struct{}), held: make(map[*Span][]mutation), report: report, queue: make(chan mutation, queueCapacity), clear: make(chan clearRequest), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	s := &Store{options: options, settings: retention, logRoot: root, db: db, reader: reader, changed: make(chan struct{}), held: make(map[*Span][]mutation), report: report, queue: make(chan mutation, queueCapacity), clear: make(chan *clearRequest), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	if err := s.begin(replaced); err != nil {
 		connection, _ := db.DB()
 		readConnection, _ := reader.DB()
@@ -432,9 +432,18 @@ func (s *Store) run() {
 		select {
 		case first := <-s.queue:
 			batch = append(batch[:0], first)
-			batch = s.drain(batch)
+			batch = s.drain(batch, batchCapacity)
 		case req := <-s.clear:
-			req.done <- s.handleClear(req)
+			err := s.handleClear(req, batch)
+			req.done <- err
+			if corrupt(err) {
+				s.accepting.Store(false)
+				s.failure = err
+				return
+			}
+			if s.repair.Load() {
+				s.Wake()
+			}
 			continue
 		case <-s.wake:
 			scan = true
@@ -514,8 +523,8 @@ func (s *Store) run() {
 }
 
 // drain 批量读取当前就绪变更，空队列时立即提交。
-func (s *Store) drain(batch []mutation) []mutation {
-	for len(batch) < batchCapacity {
+func (s *Store) drain(batch []mutation, limit int) []mutation {
+	for len(batch) < limit {
 		select {
 		case next := <-s.queue:
 			batch = append(batch, next)
@@ -526,16 +535,11 @@ func (s *Store) drain(batch []mutation) []mutation {
 	return batch
 }
 
-// seal 在生产者停止后排空队列、补齐文件尾并封存启动标记。
-func (s *Store) seal(batch []mutation) error {
-	// 1. 写入队列中剩余的变更，保留故障。库损坏时停止写入。
-	s.sealing = true
+// flushPending 由唯一的消费者分批提交此刻已接收的变更，后续提交留到清理后处理。
+func (s *Store) flushPending(batch []mutation) error {
 	var result error
-	for {
-		batch = s.drain(batch[:0])
-		if len(batch) == 0 {
-			break
-		}
+	for pending := len(s.queue); pending > 0; pending -= len(batch) {
+		batch = s.drain(batch[:0], min(pending, batchCapacity))
 		ready := s.hold(batch)
 		if len(ready) == 0 {
 			continue
@@ -546,6 +550,17 @@ func (s *Store) seal(batch []mutation) error {
 				return result
 			}
 		}
+	}
+	return result
+}
+
+// seal 在生产者停止后排空队列、补齐文件尾并封存启动标记。
+func (s *Store) seal(batch []mutation) error {
+	// 1. 写入队列中剩余的变更，保留故障。库损坏时停止写入。
+	s.sealing = true
+	result := s.flushPending(batch)
+	if corrupt(result) {
+		return result
 	}
 
 	// 2. 补写已有持久化开始记录的 Span 的丢失终态，再索引剩余日志并处理暂存的周期作业。

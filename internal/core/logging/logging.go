@@ -158,7 +158,7 @@ func (o *Output) EnableFile(opt FileOptions) error {
 // FileStats 返回日志目录中轮转日志文件的当前占用大小与文件数。
 func (o *Output) FileStats() (FileStats, error) { return o.file.stats() }
 
-// ClearFiles 清空日志目录中的全部轮转日志文件并重新打开当天空文件，返回释放的字节数。
+// ClearFiles 切换到新卷并删除旧日志，返回已释放的字节数。启用索引时由索引写入协程调用。
 func (o *Output) ClearFiles() (int64, error) { return o.file.clear() }
 
 // Close 关闭当前日志文件；之后的记录只写 stderr。

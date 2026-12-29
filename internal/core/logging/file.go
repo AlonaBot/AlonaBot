@@ -280,32 +280,48 @@ func (w *fileWriter) stats() (FileStats, error) {
 	return FileStats{Bytes: total, Files: len(files)}, nil
 }
 
-// clear 在文件写锁内清空全部日志文件，并重新打开当天的空日志文件。
+// clear 在写锁内先切到新卷，再删除旧卷。仍在读取旧索引的查询只能打开对应的旧文件。
 func (w *fileWriter) clear() (int64, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.opt.Dir == "" {
 		return 0, nil
 	}
+
+	// 1. 独占创建当天的新卷，创建失败时保留原写入句柄与全部日志。
 	files, err := w.list()
-	if errors.Is(err, os.ErrNotExist) {
-		return 0, nil
-	}
 	if err != nil {
 		return 0, err
 	}
-	w.closeCurrent()
+	day := w.now().Format(dateLayout)
+	index := 0
+	for _, file := range files {
+		if file.day == day {
+			index = max(index, file.index+1)
+		}
+	}
+	next, err := os.OpenFile(filepath.Join(w.opt.Dir, fileName(day, index)), os.O_WRONLY|os.O_CREATE|os.O_EXCL|os.O_APPEND, 0o600)
+	if err != nil {
+		return 0, err
+	}
+	if w.f != nil {
+		err = w.f.Close()
+	}
+	w.f, w.day, w.index, w.size, w.reported = next, day, index, 0, false
+
+	// 2. 只统计成功删除的文件。部分失败时也通知索引写入者核对分卷。
 	var freed int64
-	var removeErr error
 	for _, f := range files {
-		if err := os.Remove(filepath.Join(w.opt.Dir, f.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			removeErr = errors.Join(removeErr, err)
+		if removeErr := os.Remove(filepath.Join(w.opt.Dir, f.name)); removeErr != nil {
+			err = errors.Join(err, removeErr)
 			continue
 		}
 		freed += f.size
 	}
-	w.open(w.now().Format(dateLayout), 0)
-	return freed, removeErr
+	if w.opt.Notify != nil {
+		w.opt.Notify()
+	}
+	return freed, err
 }
 
 // close 关闭当前文件并停止写入。
