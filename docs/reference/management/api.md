@@ -32,7 +32,10 @@
 | 端点类别 | 页面 |
 | --- | --- |
 | 登录、会话与令牌 | [管理认证](access/authentication.md) |
-| Core 设置校正、网络代理与渲染服务 | [Core 设置](access/settings.md) |
+| Core 设置校正 | [Core 设置](access/settings.md) |
+| 网络代理 | [出站代理](access/outbound-proxy.md) |
+| 查看已保存的秘密 | [查看已保存的秘密](access/secrets.md) |
+| 渲染服务 | [渲染服务](access/render.md) |
 | 组件安装、启停、更新、回退与卸载 | [组件安装](components/installation.md) |
 | 源码构建、后台任务、构建环境与 Go 下载 | [源码构建](components/source-build.md) |
 | GitHub 令牌、已安装组件批量版本查询、发布预览与归档镜像 | [组件下载镜像](components/mirrors.md) |
@@ -44,7 +47,10 @@
 | 命令策略与工具策略 | [命令与工具策略](conversations/policies.md) |
 | 会话记录与插件数据 | [插件数据](conversations/plugin-data.md) |
 | 休眠策略 | [插件休眠](conversations/hibernation.md#查询和调整休眠策略) |
-| 日志 | [日志摘要与详情](observability/logs.md) |
+| 日志 | [日志](observability/logs.md) |
+| Agent 执行记录 | [Agent 执行记录](observability/executions.md) |
+| 用量统计 | [用量统计](observability/usage.md) |
+| 实时任务与确认 | [实时任务](observability/tasks.md) |
 | 调用追踪 | [追踪查询与实时更新](observability/traces.md) |
 | 调试调用与事件注入 | [调试接口](observability/debug.md) |
 | 诊断包 | [诊断包](observability/diagnostics.md) |

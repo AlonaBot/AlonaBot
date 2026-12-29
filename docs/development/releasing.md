@@ -91,7 +91,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 镜像基于 Debian 的 Node 官方镜像，使用 UID/GID 10001、独立 `/data` 卷与 init，端口只发布到 loopback。运行用户没有 root 权限，无法再装系统包，所以 Agent 常用的程序在 [Dockerfile](../../Dockerfile) 中预装：Shell、Python、Node、uv、Git，以及常用的网络、文本、数据库与压缩包处理命令。
 
-`HOME` 为 `/data`，`pip install`、`npm install -g` 和 `uv tool install` 装到 `/data/.local`，升级镜像后仍保留。Python 次版本变化后，需要重新安装 pip 包。镜像不含浏览器，网页截图由[渲染服务](../reference/management/access/settings.md)完成。
+`HOME` 为 `/data`，`pip install`、`npm install -g` 和 `uv tool install` 装到 `/data/.local`，升级镜像后仍保留。Python 次版本变化后，需要重新安装 pip 包。镜像不含浏览器，网页截图由[渲染服务](../reference/management/access/render.md)完成。
 
 ## 核对候选
 

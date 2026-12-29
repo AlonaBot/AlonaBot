@@ -7,8 +7,8 @@
 | --- | --- | --- | --- |
 | 日志 | [`logging`](../../internal/core/logging) | `<data_dir>/logs/` 中的日志文件，近期日志另存内存 | [日志](../reference/management/observability/logs.md) |
 | 调用步骤 | [`tracing`](../../internal/core/tracing) | `<data_dir>/logs/trace.sqlite` | [追踪查询](../reference/management/observability/traces.md) |
-| Agent 执行记录 | `tracing` | 同上，按执行事件单独保存 | [观测与排障](../reference/management/observability/README.md) |
-| 模型用量 | [`usage`](../../internal/core/usage) 汇总，`state` 保存 | 状态库 `model_usage` | [观测与排障](../reference/management/observability/README.md) |
+| Agent 执行记录 | `tracing` | 同上，按执行事件单独保存 | [执行记录](../reference/management/observability/executions.md) |
+| 模型用量 | [`usage`](../../internal/core/usage) 汇总，`state` 保存 | 状态库 `model_usage` | [用量统计](../reference/management/observability/usage.md) |
 | 资源用量 | [`telemetry`](../../internal/core/telemetry) | 内存 | `GET /api/v1/core/telemetry` |
 
 ## 调用追踪
