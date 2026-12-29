@@ -20,6 +20,7 @@ English · [简体中文](README.zh-CN.md)
   <a href="https://alonabot.github.io/en/">Documentation</a> ·
   <a href="https://alonabot.github.io/en/docs/tutorial/project">Plugin development</a> ·
   <a href="changelog/README.md">Changelog</a> ·
+  <a href="docs/upgrading/upgrade-v0.8.md">Upgrade to v0.8 (Chinese)</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="https://github.com/AlonaBot/AlonaBot/wiki">Wiki</a> ·
   <a href="https://github.com/AlonaBot/AlonaBot/discussions">Discussions</a> ·
