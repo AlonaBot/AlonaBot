@@ -1,6 +1,6 @@
 # 实时任务
 
-本页说明实时任务的查询、取消和工具确认的处理，以及 Agent 需要实现的服务，面向管理客户端作者与 Agent 作者。
+本页说明实时任务的查询、取消和工具确认的处理，以及 Agent 需要实现的服务，面向管理客户端作者与维护 Agent 契约的贡献者。
 更新时机：实时任务端点、确认处理规则或 Agent 任务服务契约变化时。
 
 三个端点都须通过管理认证，未认证时返回 401。
@@ -13,16 +13,12 @@
 
 ## Agent 需要实现的服务
 
-Core 从当前已安装且在线的 Agent 组件取得任务，不限定具体是哪个 Agent。Agent 用 SDK 注册两个 JSON RPC：
+Core 从当前已安装且在线的 Agent 组件取得任务，不限定具体是哪个 Agent。Agent 须注册两个 JSON RPC：
 
 | 服务 | 注册路径 | 用途 |
 | --- | --- | --- |
 | `agent.tasks.list` | `/agent.tasks.list` | 返回当前任务快照 |
 | `agent.tasks.cancel` | `/agent.tasks.cancel` | 取消指定任务 |
-
-```go
-p.RPC(rpc.JSON[In, Out]("/agent.tasks.list"))
-```
 
 请求和响应类型见 [`contracts/execution/tasks.go`](../../../../contracts/execution/tasks.go)，Schema 版本为 `1`。Core 把 JSON 放入 `pb.ServiceInvocation`，调用目标为 `svc.` 加服务名。其他组件能否调用这两个服务，由 Agent 在路由上声明的权限决定。
 

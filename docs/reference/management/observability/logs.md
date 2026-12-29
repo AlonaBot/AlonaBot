@@ -1,6 +1,6 @@
 # 日志
 
-本页说明控制台与日志文件的格式、日志级别、日志端点、消息摘要和启动日志，面向排查运行问题的运维者与维护日志代码的贡献者。
+本页说明控制台与日志文件的格式、日志级别、日志端点、消息摘要和启动日志，面向维护日志代码的贡献者与管理客户端作者。
 更新时机：日志格式、摘要规则或日志端点变化时。
 
 日志正文的写法见[日志正文](../../../standards/logging-output.md#日志正文)，一次调用的完整步骤见[调用追踪](traces.md)。
@@ -34,12 +34,7 @@
 
 级别从低到高为 `debug`、`info`、`warn`、`error`、`critical`。单个来源还可以设为 `off`（不输出）或 `inherit`（跟随全局）。
 
-| 目的 | 命令 |
-| --- | --- |
-| 只看严重故障 | `alonabot logs --level critical` |
-| 只调整本次启动的全局级别 | `alonabot run --log-level critical` |
-| 保存全局级别 | `alonabot logs level global critical` |
-| 保存某个组件的级别 | `alonabot logs level <组件 ID> critical` |
+命令行用法见 [CLI 参考](https://alonabot.github.io/docs/reference/cli#日志)。
 
 ## 日志端点
 

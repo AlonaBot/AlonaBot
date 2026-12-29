@@ -1,6 +1,6 @@
 # Agent 执行记录
 
-本页说明 Agent 执行记录的查询、上报契约、正文采集开关和保留期，面向排查 Agent 行为的管理员、管理客户端作者与上报记录的组件作者。
+本页说明 Agent 执行记录的查询、上报契约、正文采集开关和保留期，面向管理客户端作者与维护上报契约的贡献者。
 更新时机：执行记录的查询端点、上报字段、采集开关或保留规则变化时。
 
 执行记录保存一次 Agent 运行中的每个步骤，例如排队、模型请求、工具调用和投递。它保存在追踪库中，按 `trace_id` 关联[调用追踪](traces.md)。
@@ -67,11 +67,7 @@
 
 ## 组件上报
 
-组件调用固定服务 `core.agent.execution` 上报事件，使用 JSON Schema v1，成功返回 `{}`。字段定义见 [Go 契约](../../../../contracts/execution/report.go)：
-
-```go
-rpc.JSON[execution.Report, execution.Receipt](execution.Service).Call(ctx, report)
-```
+组件调用固定服务 `core.agent.execution` 上报事件，使用 JSON Schema v1，成功返回 `{}`。字段定义见 [Go 契约](../../../../contracts/execution/report.go)。
 
 ### 调用条件
 
