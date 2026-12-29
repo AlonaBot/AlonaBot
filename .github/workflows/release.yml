@@ -1,12 +1,6 @@
 # 固定源码构建公开 Core 归档与内部整合归档；双架构镜像消费整合产物。
 name: Release
 on:
-  push:
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-      - '!v0[0-9]+.[0-9]+.[0-9]+'
-      - '!v[0-9]+.0[0-9]+.[0-9]+'
-      - '!v[0-9]+.[0-9]+.0[0-9]+'
   workflow_dispatch:
     inputs:
       tag:
@@ -27,21 +21,16 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         shell: bash
         run: |
-          if [[ "$TAG" == *-dev* || "$GITHUB_REF" == refs/tags/*-dev* ]]; then
-            echo '::error::Development source tags are not eligible for release. Use a stable tag in vX.Y.Z format.'
-            exit 1
-          fi
-          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo '::error::Release requires a stable tag in vX.Y.Z format.'
-            exit 1
-          fi
+          test "$TAG" = v0.8.0
+          test "$GITHUB_REF" = refs/heads/release/080-recovery
 
   quality:
     name: Release quality gate
     needs: validate-tag
     uses: ./.github/workflows/ci.yml
     with:
-      ref: refs/tags/${{ inputs.tag || github.ref_name }}
+      # 仅恢复 v0.8.0。此提交相对发行标签只修正恢复测试的主题构造。
+      ref: 37d2f984ac3b2f6dcae0afac29eed27fc3f8bf1a
 
   archives:
     name: Release archives
@@ -57,6 +46,8 @@ jobs:
         with:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
+      - name: Verify release source
+        run: test "$(git rev-parse HEAD)" = 1cdbd89e0eb5ad1287e88bd00dc26204466b7cf9
       - uses: ./.github/actions/go-environment
         with:
           cache-dependency-path: |
@@ -88,12 +79,15 @@ jobs:
           ALONABOT_RELEASE_DIR: ${{ github.workspace }}/dist/core
         working-directory: tests
         run: go test ./e2e -run '^TestFirstRunDistribution$' -count=1
-      - name: Create release draft
+      - name: Verify existing release draft
         shell: bash
         run: |
           set -euo pipefail
-          gh release create "$TAG" --verify-tag --draft --title "$TAG" \
-            --notes-file dist/core/release-notes.md dist/core/alonabot-*.tar.gz dist/core/alonabot-*.zip
+          # 复用原工作流已验证并上传的五个归档，仅接受本次未发布的草稿。
+          gh release view "$TAG" --json databaseId,isDraft,assets,body > "$RUNNER_TEMP/draft.json"
+          jq -e '.databaseId == 502495281 and .isDraft and ([.assets[].id]|sort) == ["RA_kwDOVS1z2c45jG34","RA_kwDOVS1z2c45jG36","RA_kwDOVS1z2c45jG37","RA_kwDOVS1z2c45jG38","RA_kwDOVS1z2c45jG4E"] and all(.assets[]; .state=="uploaded" and .size>0)' "$RUNNER_TEMP/draft.json"
+          diff -u <(cd dist/core && printf '%s\n' alonabot-*.tar.gz alonabot-*.zip | sort) <(jq -r '.assets[].name' "$RUNNER_TEMP/draft.json" | sort)
+          diff -u <(sed -e 's/\r$//' -e '/^$/d' dist/core/release-notes.md) <(jq -r .body "$RUNNER_TEMP/draft.json" | sed -e 's/\r$//' -e '/^$/d')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: distribution
@@ -119,6 +113,8 @@ jobs:
         with:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
+      - name: Verify release source
+        run: test "$(git rev-parse HEAD)" = 1cdbd89e0eb5ad1287e88bd00dc26204466b7cf9
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: distribution
@@ -217,6 +213,8 @@ jobs:
         with:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
+      - name: Verify release source
+        run: test "$(git rev-parse HEAD)" = 1cdbd89e0eb5ad1287e88bd00dc26204466b7cf9
       - name: Publish multi-architecture manifest
         env:
           REGISTRY_TOKEN: ${{ github.token }}
@@ -237,4 +235,5 @@ jobs:
           for arch in arm64 amd64; do docker pull --platform "linux/$arch" "ghcr.io/alonabot/alonabot:${TAG#v}"; done
           docker run --rm "ghcr.io/alonabot/alonabot:${TAG#v}" --help
           docker compose -f docker-compose.yml config --quiet
+          gh release view "$TAG" --json databaseId,isDraft,assets | jq -e '.databaseId == 502495281 and .isDraft and ([.assets[].id]|sort) == ["RA_kwDOVS1z2c45jG34","RA_kwDOVS1z2c45jG36","RA_kwDOVS1z2c45jG37","RA_kwDOVS1z2c45jG38","RA_kwDOVS1z2c45jG4E"] and all(.assets[]; .state=="uploaded" and .size>0)'
           gh release edit "$TAG" --draft=false --latest
