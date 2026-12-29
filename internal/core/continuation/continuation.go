@@ -186,7 +186,7 @@ func (m *Registry) Finished(inv *router.Invocation, ok bool) {
 	}, func() { m.remove(inv, call) })
 }
 
-// run 在独立期限内调用已登记的 Handler，并交回实际响应和错误；期限不晚于登记时通告的保留截止时刻。
+// run 在独立期限内调用已登记的 Handler，并返回实际响应和错误；期限不晚于登记时通告的保留截止时刻。
 func (m *Registry) run(ctx context.Context, inv *router.Invocation, call *continuation) (wire.Response, error) {
 	// 执行超时按 Core 时钟计，保留截止时刻是双方约定的协议绝对时间，两者同时约束。
 	ctx, cancel := clock.WithDeadline(ctx, m.opt.Clock, m.opt.Clock.Now().Add(m.opt.Timeout))

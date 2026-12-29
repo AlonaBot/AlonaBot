@@ -15,7 +15,7 @@ func EventFromProto(e *pb.Event) *message.Event {
 	}
 
 	// 1. Copy common event fields and the optional actor and platform message for this handler.
-	out := &message.Event{ID: e.EventId, Type: e.EventType, ChatType: message.ChatType(e.ChatType), Source: message.SourceKind(e.SourceKind), OccurredAt: timestamp(e.OccurredAtUnixMs), AdapterID: e.GetAdapterId(), AdapterInstanceID: e.GetAdapterInstanceId(), AccountID: e.GetAccountId(), Session: SessionFromProto(e.Target), Capabilities: CapabilitiesFromProto(e.Capabilities), PlatformPayload: slices.Clone(e.PlatformPayload), SourceEventID: e.GetSourceEventId()}
+	out := &message.Event{ID: e.EventId, Type: e.EventType, ChatType: message.ChatType(e.ChatType), Source: message.EventSource(e.SourceKind), OccurredAt: timestamp(e.OccurredAtUnixMs), AdapterID: e.GetAdapterId(), AdapterInstanceID: e.GetAdapterInstanceId(), AccountID: e.GetAccountId(), Session: SessionFromProto(e.Target), Capabilities: CapabilitiesFromProto(e.Capabilities), PlatformPayload: slices.Clone(e.PlatformPayload), SourceEventID: e.GetSourceEventId()}
 	out.ChatTitle = e.GetChatTitle()
 	if a := e.Actor; a != nil {
 		out.Actor = &message.Actor{ExternalUserID: a.ExternalUserId, AdapterInstanceID: a.AdapterInstanceId, DisplayName: a.GetDisplayName(), Locale: a.GetLocale(), Permissions: slices.Clone(a.Permissions)}

@@ -7,17 +7,17 @@ description: 审查 AlonaBot 工作区、commit 范围或 PR 时使用；分别�
 
 本技能用于只读审查和交付前自审。跨模块大改动使用独立审阅者，可用时同时加载 `code-review-expert`；不可用时按以下项目检查，不能只凭测试通过给出认可。
 
-涉及日志时，按[日志正文](../../../docs/agent/standards/logging-output.md)核对默认单行能否识别来源、对象、结果与失败原因，检查跨层重复告警、敏感内容和正常恢复的级别。
+涉及日志时，按[日志正文](../../../docs/standards/logging-output.md)核对默认单行能否识别来源、对象、结果与失败原因，检查跨层重复告警、敏感内容和正常恢复的级别。
 
 ## 固定对象
 
-检查 `git status -sb`、范围 diff 与 stat，记录 base 和 head 的完整 SHA。PR 没有工作区 diff 不表示分支没有改动。读取原始需求或 Issue、[模块与职责](../../../docs/agent/architecture/modules.md)、[依赖方向](../../../docs/agent/architecture/dependencies.md#依赖方向)和 [AGENTS.md](../../../AGENTS.md#硬规则) 硬规则链接的规范页。未获修复授权时不改源文件。
+检查 `git status -sb`、范围 diff 与 stat，记录 base 和 head 的完整 SHA。PR 没有工作区 diff 不表示分支没有改动。先读[审查重点](../../../REVIEW.md)，按其中的顺序确定改动目标、必须追到底的地方和不用提的意见；审查 PR 时以 base 版本为准。再读取[模块与职责](../../../docs/architecture/modules.md)、[依赖方向](../../../docs/architecture/dependencies.md#依赖方向)和 [AGENTS.md](../../../AGENTS.md#硬规则) 硬规则链接的规范页。未获修复授权时不改源文件。
 
 ## 分开审查两条轴
 
-**Spec**：追踪输入到输出、提交与副作用；检查身份、代次、注册与就绪门、调用预算、取消因果、有效部分结果、进程树、锁与恢复。以需求和现行行为判断缺陷，不把需求没有承诺的能力当作遗漏。
+**Spec**：先对照目标列出漏做和多做的部分，目标来自推断时在结论中写明。追踪输入到输出、提交与副作用；检查身份、代次、注册与就绪门、调用预算、取消因果、有效部分结果、进程树、锁与恢复。以需求和现行行为判断缺陷，不把需求没有承诺的能力当作遗漏。
 
-**Standards**：以 [Go 风格基线](../../../docs/agent/standards/README.md#风格基线)（可用时加载 `go-google-style-*` 技能）与 AGENTS.md 硬规则链接的规范页为准，检查语义所有者、允许的 import 边、接口是否减少调用者负担、类型与常量是否就近、错误链和资源生命周期。按[注释技能](../alonabot-code-commenting/SKILL.md)逐文件核查包文档、命名术语、文档注释与 step 注释，以及注释能否脱离代码读懂、名词能否在[术语表](../../../docs/agent/concepts/glossary.md)或代码中找到所指；按[版本与兼容性](../../../docs/agent/standards/compatibility.md#版本与兼容性)核对已发布调用方、迁移与数据语义；按[边界校验](../../../docs/agent/standards/code-structure.md#只在边界做检查不做防御性编程)检查防御性的多余检查，并核对提交的测试是否符合[测试提交规则](../../../docs/agent/standards/tests.md#测试提交规则)。命名、注释和测试范围不因 CI 通过而自动满足，须逐项核对。判断性建议不能冒充硬规则。
+**Standards**：以 [Go 风格基线](../../../docs/standards/README.md#风格基线)（可用时加载 `go-google-style-*` 技能）与 AGENTS.md 硬规则链接的规范页为准，检查语义所有者、允许的 import 边、接口是否减少调用者负担、类型与常量是否就近、错误链和资源生命周期。按[注释技能](../alonabot-code-commenting/SKILL.md)逐文件核查包文档、命名术语、文档注释与 step 注释，以及注释能否脱离代码读懂、名词能否在[术语表](../../../CONTEXT.md)或代码中找到所指；按[版本与兼容性](../../../docs/standards/compatibility.md#版本与兼容性)核对已发布调用方、迁移与数据语义；按[边界校验](../../../docs/standards/code-structure.md#只在边界做检查不做防御性编程)检查防御性的多余检查，并核对提交的测试是否符合[测试提交规则](../../../docs/standards/tests.md#测试提交规则)。命名、注释和测试范围不因 CI 通过而自动满足，须逐项核对。判断性建议不能冒充硬规则。
 
 核对生成源、调用者、fixture 和文档是否同步。已有检查可覆盖的内容不重复索要测试；跨平台或外部环境缺失要明确写出，不能用 fixture 顶替。
 

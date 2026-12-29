@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-First follow [development run and hot deployment](../../docs/agent/development/local-run.md) (Simplified Chinese) to build the CLI, create and run a plugin project, and get the first reply; that page also covers automatic reload. The commands below use fish.
+First follow [development run and hot deployment](../../docs/development/local-run.md) (Simplified Chinese) to build the CLI, create and run a plugin project, and get the first reply; that page also covers automatic reload. The commands below use fish.
 
 With an installed CLI, run `alonabot run` from the project directory. Console chat starts automatically when stdin is a terminal and no Adapter instances are configured; `--console` forces it on (including pipes), and `--console=false` disables it.
 
@@ -16,7 +16,7 @@ For external projects with a release CLI, `init` writes the SDK version and runs
 
 The following uses the existing devbot plugin and loopback Adapter. Both are importable component projects. The CLI generates separate process entry points, while `main.go` assembles the same `New()` functions in the current process.
 
-See the [development guide](../../docs/agent/development/local-run.md#开发运行与热部署) for local development and hot reload.
+See the [development guide](../../docs/development/local-run.md#开发运行与热部署) for local development and hot reload.
 
 The component IDs are `alonabot-plugin-devbot` and `alonabot-adapter-devbot`; the platform ID is `devloop`.
 

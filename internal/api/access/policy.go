@@ -9,60 +9,27 @@ import (
 	"slices"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
-	adapterconfig "github.com/AlonaBot/AlonaBot/internal/core/component/instances"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
-type instanceAccess struct {
-	All       bool     `json:"all"`
-	Instances []string `json:"instances"`
-}
-
 // RegisterAccess 注册组件的 Adapter 实例访问权限读取与更新入口。
 func (s *Handler) RegisterAccess(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+httpapi.Prefix+"/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
-		if _, err := s.Catalog.Installed(r.Context(), id); err != nil {
-			response.Respond(w, nil, err)
-			return
-		}
-
-		all, instances, err := s.Store.Component.AdapterInstanceAccess(r.Context(), id)
-		if instances == nil {
-			instances = []string{}
-		}
-		response.Respond(w, instanceAccess{all, instances}, err)
+		access, err := s.InstanceAccess.Access(r.Context(), r.PathValue("id"))
+		response.Respond(w, access, err)
 	})
 
 	mux.HandleFunc("PUT "+httpapi.Prefix+"/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
-		request := instanceAccess{All: true}
+		request := policy.InstanceAccess{All: true}
 		if err := response.Decode(r, &request); err != nil {
 			response.Respond(w, nil, err)
 			return
 		}
-		for _, id := range request.Instances {
-			if len(id) > validate.MaxPluginIDLen || !adapterconfig.InstanceName.MatchString(id) {
-				response.Respond(w, nil, problem.Invalid("invalid adapter instance name"))
-				return
-			}
-		}
-
-		id := r.PathValue("id")
-		unlock := s.Locks.Lock(id)
-		defer unlock()
-		_, err := s.Catalog.Installed(r.Context(), id)
-		if err == nil {
-			err = s.Store.Component.SetAdapterInstanceAccess(r.Context(), id, request.All, request.Instances)
-		}
-
-		if err == nil && s.Router != nil {
-			s.Router.CommandsChanged()
-		}
+		err := s.InstanceAccess.SetAccess(r.Context(), r.PathValue("id"), request)
 		response.Respond(w, struct{}{}, err)
 	})
 }
@@ -260,25 +227,18 @@ func (s *Handler) commandRoutes(ctx context.Context, id string) ([]*pb.RouteDesc
 func (s *Handler) readAllPolicies(ctx context.Context) (map[string]pluginPolicies, error) {
 	// 先取路由快照和策略覆盖，最后按安装列表过滤，避免卸载清理后仍返回空组件。
 	index := s.Router.Commands()
-	overrides, err := s.Policy.AllCommandOverrides(ctx)
-	if err != nil {
-		return nil, err
-	}
-	installs, err := s.Store.Component.Installs(ctx)
+	pluginIDs, overrides, err := s.Policy.InstalledCommandOverrides(ctx)
 	if err != nil {
 		return nil, err
 	}
 	shadows := index.Shadows()
-	plugins := make(map[string]pluginPolicies, len(installs))
-	for _, in := range installs {
-		if in.Uninstalled {
-			continue
-		}
-		policies, err := commandPolicies(in.PluginID, overrides[in.PluginID], index, shadows)
+	plugins := make(map[string]pluginPolicies, len(pluginIDs))
+	for _, pluginID := range pluginIDs {
+		policies, err := commandPolicies(pluginID, overrides[pluginID], index, shadows)
 		if err != nil {
 			return nil, err
 		}
-		plugins[in.PluginID] = policies
+		plugins[pluginID] = policies
 	}
 	return plugins, nil
 }

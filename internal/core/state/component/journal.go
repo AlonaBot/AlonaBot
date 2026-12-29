@@ -35,10 +35,10 @@ const (
 type Journal struct {
 	OpID           string    `gorm:"column:op_id;primaryKey"`
 	PluginID       string    `gorm:"column:plugin_id"`
-	Kind           string    `gorm:"column:kind"`
+	Kind           string    `gorm:"column:kind"` // first_install、reload、update 或 rollback。
 	ExpectedOld    string    `gorm:"column:expected_old"`
 	NewGeneration  string    `gorm:"column:new_generation"`
-	Phase          string    `gorm:"column:phase"`
+	Phase          string    `gorm:"column:phase"` // 恢复依据的阶段，从 started 到 committed 或 cleaned；合法转移见 journalTransition。
 	PackageDir     string    `gorm:"column:package_dir"`
 	DatabasePath   string    `gorm:"column:database_path"` // NONE 后端为空串。
 	Entrypoint     string    `gorm:"column:entrypoint"`

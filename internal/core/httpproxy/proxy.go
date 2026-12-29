@@ -467,7 +467,7 @@ type upgradeWriter struct {
 	stopTimeout func() bool // 仅在 ReverseProxy 校验上游升级响应并成功劫持后停止请求期限传播。
 }
 
-// Unwrap 将响应控制能力交回被包装的 HTTP 响应写入器。
+// Unwrap 返回被包装的 HTTP 响应写入器，供 http.ResponseController 使用其控制能力。
 func (w *upgradeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // Hijack 接管并登记成功升级的连接。绑定已关闭时关闭被劫持的连接，成功登记后停止请求期限传播。

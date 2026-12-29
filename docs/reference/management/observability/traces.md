@@ -1,59 +1,68 @@
 # 追踪查询与实时更新
 
-本页说明调用追踪的查询端点、筛选与分页、Trace 与 Span 字段、采集状态与错误及 SSE 续传，面向日志与追踪视图的客户端作者。
+本页说明调用追踪的查询端点、筛选、响应字段、分页、错误与实时更新，面向日志与追踪视图的客户端作者。
 更新时机：追踪端点、响应字段、游标或错误语义变化时。
 
-追踪数据的采集与保留见[调用追踪](../../../agent/architecture/observability.md#调用追踪)。
+一条 Trace 记录一次入口触发的全部调用，其中每个步骤是一个 Span。数据的采集与保留见[调用追踪](../../../architecture/observability.md#调用追踪)。
 
-## 认证与格式
+| 端点 | 作用 |
+| --- | --- |
+| `GET /api/v1/logs/query` | [查询日志与 Trace 列表](#查询列表) |
+| `GET /api/v1/traces/{id}` | [读取一条 Trace](#读取-trace) |
+| `GET /api/v1/traces/{id}/spans` | [读取步骤](#读取步骤) |
+| `GET /api/v1/traces/{id}/logs` | [读取关联的日志](#读取关联日志) |
+| `GET /api/v1/traces/{id}/executions` | 读取 Agent 执行记录，见[Agent 执行记录](executions.md) |
+| `GET /api/v1/logs/stream?format=trace` | [实时更新](#实时更新) |
 
-调用以下接口须通过相同的管理认证。时间为带时区的 RFC3339，可含纳秒。响应中的 seq、snapshot_seq 是十进制字符串。结束时间未知时为 null。recent、history 和未选择 format=trace 的 stream 使用[日志端点](logs.md#日志端点)的请求和响应格式。
+以下约定适用于全部端点：
 
-## `GET /api/v1/logs/query`
+- 使用[管理认证](../access/authentication.md)，未认证时返回 401。
+- 时间为带时区的 RFC3339，可以含纳秒。结束时间未知时为 `null`。
+- `seq` 和 `snapshot_seq` 是十进制字符串。
+- Trace 与 Span 的标识是完整的 32 位十六进制，不区分大小写。
+- 未知或重复的单值参数、空值（`q` 除外）返回 400。
 
-- 参数：view、from、to、date、source、instance_id、level、q、trace_id、span_id、root_category、contains_category、hide_idle_jobs、limit、cursor。
-- 200 响应：view、rows、首屏 counts、快照与前后游标。rows 的元素各有一个 log 或 trace。
+`/logs/recent`、`/logs/history` 和不带 `format=trace` 的 `/logs/stream` 使用[日志端点](logs.md#日志端点)的格式。
 
-## `GET /api/v1/traces/{id}`
+## 查询列表
 
-- 参数：id 为完整 Trace ID。
-- 200 响应：trace、root_span、event_id、event_type、observed_at、reason、coverage、gaps、content_state 与快照。根已缺失或历史只有日志时 root_span 为 null。
+`GET /api/v1/logs/query`
 
-## `GET /api/v1/traces/{id}/spans`
+| 参数 | 缺省 | 说明 |
+| --- | --- | --- |
+| `view` | `trace` | `trace` 混排 Trace 摘要和没有归入 Trace 的日志；`raw` 只列原始日志 |
+| `from`、`to` | 无界 | 时间范围，含 `from`，不含 `to` |
+| `date` | 无 | Core 本地日期 `YYYY-MM-DD`，不能与 `from`、`to` 同用 |
+| `source` | 全部 | 日志来源，精确匹配，可重复 |
+| `instance_id` | 全部 | 平台账号，可重复 |
+| `level` | 全部 | `debug`、`info`、`warn`、`error` 或 `critical`，可重复 |
+| `q` | 无 | [关键字](#关键字搜索) |
+| `trace_id`、`span_id` | 无 | 精确定位 |
+| `root_category` | 全部 | Trace 的入口类别，可重复。指定后不返回没有归入 Trace 的日志 |
+| `contains_category` | 无 | Trace 中必须有这一类别的步骤 |
+| `hide_idle_jobs` | `false` | `trace` 视图不返回也不统计空跑的作业。新的空跑作业已不再入库，此参数用于排除旧记录 |
+| `limit` | 50 | 上限为 `OPTIONS_PAGE` 生效值的十倍 |
+| `cursor` | 无 | [分页游标](#分页) |
 
-- 参数：默认第一层。parent_span_id 列出直接孩子，接受 limit、cursor。也可只传 span_id 定位步骤。
-- 200 响应：分页模式返回 spans 与前后游标；定位模式返回 path 与 missing_parent_span_id。两种模式均返回快照与 content_state。
+### 条件怎样组合
 
-## `GET /api/v1/traces/{id}/logs`
+- 同一参数的多个值满足任一个即可，`source` 与 `instance_id` 之间也是如此。其他参数之间需要同时满足。
+- Trace 按日志命中时，必须有**同一条**关联日志满足来源、级别、关键字、时间和步骤条件。
+- 没有指定级别时，Trace 的入口来源也可以匹配 `source`，步骤的文字也可以匹配 `q`。
+- 原始日志按记录时间筛选，Trace 按入口时间筛选。
+- 自定义的日志级别归入不高于它的标准级别，原始日志保留实际的级别名。
 
-- 参数：缺省整个 Trace。span_id 选定一个步骤，scope=direct 取直接日志、scope=subtree 取该步与保留父子边可达的后代。scope 依赖 span_id，缺省 direct。接受 limit、cursor。
-- 200 响应：logs、快照及前后游标。
+### 关键字搜索
 
-## `GET /api/v1/logs/stream?format=trace`
+`q` 按字面匹配，不区分大小写。
 
-- 参数：cursor 或 Last-Event-ID。两者皆有时以后者为准，省略时从当前水位开始。
-- 200 响应：text/event-stream。事件见下。
+| 对象 | 搜索的内容 |
+| --- | --- |
+| 日志 | 正文、结构化属性、原始记录和 Trace ID |
+| Trace | 标题、ID、步骤的类别、操作名和名称 |
+| Agent 执行记录 | 阶段、名称、目标模型、实际模型，以及每份上下文中最后一条用户消息 |
 
-## Trace 与 Span 标识
-
-Trace/Span 标识是完整的 32 位十六进制，接受大小写。Trace 详情和其子端点读取完整保留范围，主列表筛选不传给详情。树的第一层显示根的孩子和断父分支；步骤定位返回从最老的可见祖先到所选步骤的 path，缺失父 ID 为 null 或实际缺失的 ID。content_state 固定 disabled。
-
-## 主列表筛选
-
-- view 默认 trace，另可选 raw。trace 视图混排 Trace 摘要和未分组日志。
-- from、to 分别默认无界，含 from、不含 to；date=YYYY-MM-DD 指 Core 本地日，与 from/to 互斥。原始日志按记录时间，Trace 按入口时间筛选。
-- source 与 instance_id 均可重复，各自及二者之间取 OR。source 精确匹配组件日志来源，instance_id 匹配平台账号标签。未指定时读取全部来源。
-- level 可重复，支持 debug、info、warn、error、critical，默认全部。ERROR 与 CRITICAL 分开。自定义 slog 级别按相邻标准级别的下界归类；原始日志保留实际级别名。
-- q 对字面子串做不区分大小写匹配，日志查正文、结构化属性、原始记录和索引中的 Trace ID，Trace 另查固定标题、ID、步骤类别、操作名和步骤名称。还查执行记录的阶段、名称、目标模型、实际模型及每份保留上下文中最后一条用户消息的文本。trace_id、span_id 按可信索引精确定位。root_category 筛入口，可重复并取 OR；指定后只返回入口类别匹配的 Trace 及其日志，不含未分组日志。contains_category 要求有对应类别的保留步骤。
-- hide_idle_jobs 默认 false，设为 true 时 trace 视图不返回 idle 为 true 的 Trace，counts.traces 也不计入。raw 视图不受影响。新的空跑作业不再入库，该参数用于排除尚未清理的旧记录。
-- 不同维度取 AND。Trace 按日志命中时，同一条关联日志须满足指定的来源、级别、关键词、时间窗及步骤条件。未指定级别时也可用固定 Trace 入口来源匹配 source、调用或步骤文字匹配 q。账号来源由关联日志证明。
-- limit 缺省 50，上限为生效的 OPTIONS_PAGE 的十倍。下一页使用 prev_cursor 或 next_cursor，重复相同筛选和有效 limit。首屏 counts 分别报告 logs、traces、logs_by_level；后续页省略 counts。
-
-## 首屏响应
-
-下面示例展示原始日志的首屏。追踪视图也有相同的 counts 和游标字段；其已分组行以 trace 替代 log。快照由 snapshot_seq、resume_cursor 和 capture 组成。
-
-Core 日志优先展示索引中的 `trace_id`。索引尚无编号时，日志行可展示文件中完整的 32 位十六进制编号，仍作为独立日志列出。文本格式历史日志的短编号保留在属性里。Trace 分组和步骤关联使用可信索引。
+### 响应
 
 ```json
 {
@@ -70,57 +79,130 @@ Core 日志优先展示索引中的 `trace_id`。索引尚无编号时，日志�
 }
 ```
 
-## Trace 摘要
+- `rows` 的每一项只有 `log` 或 `trace` 之一。
+- `counts` 只在首屏返回。
+- `snapshot_seq`、`resume_cursor` 和 `capture` 组成快照信息，其他端点也会返回。
 
-Trace 摘要带 trace_id、root_span_id、root_category、title、source、started_at、ended_at、status、categories、span_count、log_count、logs_by_level、partial_expired、incomplete、idle、seq。摘要计数始终取完整保留范围。idle 表示空跑的周期作业：状态为 running 或 succeeded，没有关联日志，处理器内也没有调用任何步骤。作业随后写日志、调用步骤或失败时变为 false。
+日志的 `trace_id` 优先取自索引。索引中还没有时，显示日志文件中完整的 32 位编号，但这条日志仍单独列出，不归入 Trace。旧文本日志中的短编号留在 `attrs` 中。
 
-历史仅日志的分组保持 root_span_id、root_category、status、ended_at 为 null。
+### Trace 摘要
 
-## Span 字段
+| 字段 | 说明 |
+| --- | --- |
+| `trace_id`、`root_span_id`、`root_category` | 标识与入口 |
+| `title`、`source`、`status` | 标题、来源与状态 |
+| `started_at`、`ended_at` | 起止时间 |
+| `categories`、`span_count` | 出现过的步骤类别与步骤数 |
+| `log_count`、`logs_by_level` | 关联日志的数量 |
+| `partial_expired` | 一部分内容已过保留期 |
+| `incomplete` | 已知采集不完整 |
+| `idle` | 空跑的周期作业：运行中或已成功，没有关联日志，处理器中也没有调用任何步骤。之后写日志、调用步骤或失败时变为 `false` |
+| `seq` | 更新序号 |
 
-Span 带 span_id、trace_id、parent_span_id、category、operation、name、source、target、started_at、observed_at、ended_at、status、reason、error_code、partial、attributes、child_count、seq。子节点数为当前保留值；错误码为公开枚举名，缺失值为 null。
+计数包括全部保留的内容，不受列表筛选影响。只由历史日志还原的 Trace，`root_span_id`、`root_category`、`status` 和 `ended_at` 为 `null`。
 
-## 采集范围与缺口
+## 读取 Trace
 
-详情的 capture.has_gaps 与摘要中的 gaps 使用相同范围，只包含当前 Trace 的缺口及与其观测时间重叠的全局缺口。详情的 coverage.spans 为 observed 或 logs_only，分别表示 Core 采集的调用和仅由历史日志还原的分组。
+`GET /api/v1/traces/{id}` 返回：
 
-## 步骤属性与缺口字段
+| 字段 | 说明 |
+| --- | --- |
+| `trace`、`root_span` | 摘要与入口步骤。入口已不存在或只有历史日志时，`root_span` 为 `null` |
+| `event_id`、`event_type`、`observed_at`、`reason` | 触发它的事件 |
+| `coverage` | `coverage.spans` 为 `observed`（Core 采集的调用）或 `logs_only`（由历史日志还原） |
+| `gaps` | 采集缺口，包含 `reason`、`from`、`to`、`count`、`scope`，可能有 `trace_id`。数量未知时 `count` 为 `null` |
+| `content_state` | 固定为 `disabled` |
 
-Span 的 attributes 按实际采集返回 phase、matched_event_id、ack_count、receipt 及 accepted、rejected、unknown、not_attempted 四类回执计数。gaps 列出 reason、from、to、count、scope，可能带 trace_id；未知计数为 null。
+`gaps` 与 `capture.has_gaps` 的范围相同：当前 Trace 的缺口，以及与它的时间重叠的全局缺口。
 
-## 排序与分页快照
+详情和下面的子端点读取全部保留的内容，不使用列表的筛选条件。
 
-原始日志沿本地日、卷号与偏移倒序，追踪视图按入口或记录时间倒序，步骤按开始时间正序。首屏水位冻结后续页的新成员和顺序，最新状态仍可读取。首屏计数和正文使用同一批已打开的日志卷，卷在快照前已轮转时会跳过。
+## 读取步骤
 
-晚到关联可使普通行并入 Trace，并在后续事件中以原 record_id 更新。文件变短后重建位置或库重建才导致 409 与流重置；常规保留清理结束已过期的页，不中断实时连接。
+`GET /api/v1/traces/{id}/spans` 有两种用法：
 
-## 分页与续传游标
+| 用法 | 参数 | 返回 |
+| --- | --- | --- |
+| 逐层展开 | `parent_span_id`，省略时为第一层。可用 `limit`、`cursor` | `spans` 与前后游标 |
+| 定位一个步骤 | 只传 `span_id` | `path`：从最早的可见祖先到该步骤；`missing_parent_span_id`：缺失的父步骤，没有时为 `null` |
 
-分页和续传游标为 Base64URL 编码的 JSON。入口校验形状、作用域、epoch 和水位，正常重启后仍可使用。格式、作用域或水位不合法时返回 400 invalid_cursor，库身份或位置代次过期时返回 409 cursor_expired。
+第一层包含入口的子步骤，以及父步骤已经缺失的分支。两种用法都返回快照信息与 `content_state`。
+
+### Span 字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `span_id`、`trace_id`、`parent_span_id` | 标识 |
+| `category`、`operation`、`name`、`source`、`target` | 步骤做了什么 |
+| `started_at`、`observed_at`、`ended_at` | 时间 |
+| `status`、`reason`、`error_code` | 结果。错误码为公开的枚举名，没有时为 `null` |
+| `partial`、`child_count`、`seq` | 是否不完整、当前保留的子步骤数与更新序号 |
+| `attributes` | 按实际采集返回 `phase`、`matched_event_id`、`ack_count`、`receipt`，以及回执计数 `accepted`、`rejected`、`unknown`、`not_attempted` |
+
+## 读取关联日志
+
+`GET /api/v1/traces/{id}/logs` 缺省返回整个 Trace 的日志，可用 `limit` 和 `cursor` 分页。
+
+用 `span_id` 只看一个步骤，此时可以用 `scope` 指定范围：`direct`（缺省）只取该步骤的日志，`subtree` 还包括它的后代。没有 `span_id` 时不能使用 `scope`。
+
+## 分页
+
+翻页时使用响应中的 `prev_cursor` 或 `next_cursor`，并重复相同的筛选条件和 `limit`。
+
+- **排序**：原始日志和 `trace` 视图从新到旧，步骤按开始时间从旧到新。
+- **成员固定**：后续页的成员和顺序以首屏为准，状态仍取最新。首屏之前已轮转的日志卷会跳过。
+- **归入 Trace**：日志可能在之后才归入某个 Trace，`record_id` 不变。
+
+游标是不透明的文本，Core 正常重启后仍可使用。追踪库重建、日志文件变短后需要重新定位时，游标过期。保留期清理只会结束已过期的页，不影响实时连接。
 
 ## 采集状态与错误
 
-| 响应 | reason 或字段 | 客户端行为 |
+以下情况仍返回 200，客户端应提示用户：
+
+| 字段 | 含义 | 客户端的处理 |
 | --- | --- | --- |
-| 200 | capture.index=catching_up | 显示快照水位内已索引的内容，收到进度后刷新。ready 表示这次快照包含扫描完成的提交。 |
-| 200 | capture.has_gaps=true 或 trace.incomplete=true | 显示已知不完整，详情 gaps 解释覆盖范围。 |
-| 200 | trace.partial_expired=true | 显示剩余保留内容。 |
-| 200 | capture.write=stopped | 静态读取最后提交的可用内容。 |
-| 400 INVALID_ARGUMENT | invalid_parameter、invalid_cursor | 修正参数或使用该查询返回的游标。 |
-| 404 NOT_FOUND | trace_not_found、span_not_found | 该对象没有保留行。 |
-| 409 FAILED_PRECONDITION | cursor_expired | 清空相关游标并取新快照。 |
-| 412 FAILED_PRECONDITION | trace_disabled | 文件日志关闭，可继续使用日志端点。 |
-| 503 UNAVAILABLE | index_catching_up、trace_store_unavailable | 等待索引追赶，或在库恢复后重试。 |
-| 500 INTERNAL | trace_read_failed | 原文或数据读取失败，可重试原请求。 |
+| `capture.index` 为 `catching_up` | 索引还在追赶 | 显示已有内容，收到进度后刷新。`ready` 表示本次快照已包含扫描完的内容 |
+| `capture.has_gaps` 或 `trace.incomplete` 为 `true` | 采集不完整 | 显示已知内容，用详情的 `gaps` 说明范围 |
+| `trace.partial_expired` 为 `true` | 一部分已过保留期 | 显示剩余内容 |
+| `capture.write` 为 `stopped` | 已停止写入 | 显示最后提交的内容 |
 
-错误 JSON 形如 {"code":"FAILED_PRECONDITION","safe_message":"cursor expired; reload the snapshot","reason":"cursor_expired"}。失败响应只含错误。管理认证失败仍为现有 401 响应。
+错误响应在通用格式之外带有 `reason`：
 
-## SSE 续传
+```json
+{"code":"FAILED_PRECONDITION","safe_message":"cursor expired; reload the snapshot","reason":"cursor_expired"}
+```
 
-先请求首屏，再用 resume_cursor 建立流。ready 给出当前已交付水位和 capture。log、trace、span 的 data 分别复用上面的对象格式，携带 seq；SSE id 是对应水位的续传游标。每个实体按稳定 ID 更新，忽略已经应用过的等序号或旧序号。中间版本可归并。
+| 状态码 | `reason` | 客户端的处理 |
+| --- | --- | --- |
+| 400 `INVALID_ARGUMENT` | `invalid_parameter`、`invalid_cursor` | 修正参数，或使用该查询返回的游标 |
+| 404 `NOT_FOUND` | `trace_not_found`、`span_not_found` | 对象没有保留的内容 |
+| 409 `FAILED_PRECONDITION` | `cursor_expired` | 清空游标，重新取快照 |
+| 412 `FAILED_PRECONDITION` | `trace_disabled` | 文件日志已关闭，可以继续使用日志端点 |
+| 500 `INTERNAL` | `trace_read_failed` | 重试原请求 |
+| 503 `UNAVAILABLE` | `index_catching_up`、`trace_store_unavailable` | 等待索引追赶或追踪库恢复后重试 |
 
-晚到关联的 log 事件沿用 record_id，并带更新后 trace_id、span_id。实时流发送全部更新，列表查询负责判断筛选匹配。
+## 实时更新
 
-capture 报告采集状态，持久缺口可带 seq 和 gap，只有内存态变化时可以没有 id。保留清理后仍保留的 Trace 用 trace 事件更新 partial_expired。reset 的 data 为 {"reason":"cursor_expired"}，随后断开；重建首屏及已打开的详情后使用新游标连接。
+先查询首屏，再用它的 `resume_cursor` 建立 SSE 连接：
 
-停写或关闭导致连接结束，客户端用最后应用的 id 重连，库停写时新连接返回 503。
+```text
+GET /api/v1/logs/stream?format=trace&cursor=<resume_cursor>
+```
+
+`cursor` 与 `Last-Event-ID` 同时存在时使用后者，都省略时从当前位置开始。
+
+| 事件 | 内容 |
+| --- | --- |
+| `ready` | 当前位置与 `capture` |
+| `log`、`trace`、`span` | 与查询相同的对象，带 `seq` |
+| `capture` | 采集状态。持久的缺口可能带 `seq` 和 `gap`，只有内存状态变化时可能没有 `id` |
+| `reset` | `{"reason":"cursor_expired"}`，随后断开 |
+
+客户端按以下规则处理：
+
+- **更新**：按对象的 ID 更新，忽略 `seq` 不大于已应用值的事件。中间的版本可能被合并。
+- **筛选**：实时流发送全部更新，是否符合当前筛选以列表查询为准。
+- **日志归入 Trace**：`log` 事件沿用原来的 `record_id`，带有新的 `trace_id` 和 `span_id`。
+- **内容过期**：仍有内容保留的 Trace 用 `trace` 事件更新 `partial_expired`。
+- **`reset`**：重新查询首屏和已打开的详情，再用新的游标连接。
+- **断开**：用最后应用的事件 `id` 重新连接。追踪库停止写入时，连接会结束，新连接返回 503。

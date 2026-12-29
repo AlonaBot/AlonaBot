@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-先按[开发运行与热部署](../../docs/agent/development/local-run.md)构建 CLI，创建并运行插件工程，得到第一条回复；自动重载也在该页说明。以下命令使用 fish。
+先按[开发运行与热部署](../../docs/development/local-run.md)构建 CLI，创建并运行插件工程，得到第一条回复；自动重载也在该页说明。以下命令使用 fish。
 
 已安装 CLI 时，在工程目录直接执行 `alonabot run` 即可。终端输入且设置中没有任何 Adapter 实例时，自动启用终端对话；`--console` 强制启用（支持管道），`--console=false` 关闭。终端用户 `console:local` 在当前运行中具有 Core Admin 权限，实例与管理员保持在内存中。
 
@@ -14,7 +14,7 @@
 
 下面使用已有 devbot 插件和回环 Adapter。两者都是可导入的组件工程；CLI 为它们生成独立进程入口，`main.go` 将同一组 `New()` 装配到当前进程。
 
-开发运行与热部署见[开发指南](../../docs/agent/development/local-run.md#开发运行与热部署)。
+开发运行与热部署见[开发指南](../../docs/development/local-run.md#开发运行与热部署)。
 
 本例的组件 ID 为 `alonabot-plugin-devbot` 和 `alonabot-adapter-devbot`，平台 ID 为 `devloop`。
 

@@ -35,7 +35,7 @@ type Prepared struct {
 	snapshotRoutes bool
 	running        *Running // HTTP 和调度开始绑定后，与 Waker 共用同一个运行实例。
 	released       bool     // 进程资源已释放或已移交 Running。
-	treeExited     bool     // 领头进程与整棵树均已退出。
+	treeExited     bool     // 领头进程与整棵进程树均已退出。
 	cleanupErr     error
 	releaseErr     error
 	runtime        *runtimeRecord
@@ -209,8 +209,8 @@ func (p *Prepared) makeRunning(in *host.Instance) *Running {
 		scheduler: spec.Scheduler, http: spec.HTTP, onDetach: spec.Detach, runtime: p.runtime, waker: spec.Waker}
 }
 
-// Close 关闭准备连接，按停止总预算等待合作退出，到期终止整棵树；确认清空后释放句柄。
-// 树清空失败时保留所有权，允许调用方再次清理。
+// Close 关闭准备连接，按停止总预算等待合作退出，到期终止整棵进程树；确认清空后释放句柄。
+// 进程树清空失败时保留所有权，允许调用方再次清理。
 func (p *Prepared) Close() error {
 	unlock := p.store.LockPlugin(p.spec.PluginID)
 	defer unlock()
@@ -247,7 +247,7 @@ func (p *Prepared) Process() *process.Process { return p.process }
 // CleanupError 返回未能归还准备资源的原因；调用方在当前运行操作内读取。
 func (p *Prepared) CleanupError() error { return p.cleanupErr }
 
-// close 关闭准备连接并核对退出；仅在资源交回后放弃准备句柄。
+// close 关闭准备连接并核对退出；仅在资源归还后放弃准备句柄。
 func (p *Prepared) close(deadline time.Time) error {
 	if p.released || p.releaseErr != nil {
 		return p.releaseErr

@@ -81,7 +81,7 @@ type Core struct {
 	background    sync.WaitGroup     // 停机时等待其后台任务结束后再停止组件与关闭状态库。
 	startedAt     time.Time          // Core 启动的 UTC 墙钟时刻。
 	telemetry     *telemetry.Sampler // 后台周期采样 Core 与各组件进程树的资源开销。
-	monitors      sync.WaitGroup     // 停止后等待退出观察者交还清理权，再关闭共享资源。
+	monitors      sync.WaitGroup     // 后台遥测采样；停机时等它退出，再关闭共享资源。
 	done          chan struct{}      // err 写入后关闭，允许多个 Wait 读取同一结果。
 	err           error
 

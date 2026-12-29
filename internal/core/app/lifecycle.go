@@ -98,7 +98,7 @@ func (c *Core) shutdown() error {
 		}
 	}
 
-	// 2. 只有运行槽和公共资源均交回后才开放原地重启。
+	// 2. 只有运行槽和公共资源均归还后才开放原地重启。
 	if pending && c.embedded {
 		released, err := c.assembly.slots.FinishShutdown()
 		result = errors.Join(result, err)

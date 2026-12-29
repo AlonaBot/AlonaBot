@@ -791,7 +791,8 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 
 type handlerAdmission struct{}
 
-// IsHandlerAdmission 标识尚未交付的根事件，子调用不得等待正在排空自身的重载。
+// IsHandlerAdmission 报告 ctx 是否属于 Router 正要派发的根事件。只有根事件可以等待重载结束；
+// Handler 发起的调用如果也等待，重载又在等这个 Handler 返回，两者会互相卡住。
 func IsHandlerAdmission(ctx context.Context) bool { return ctx.Value(handlerAdmission{}) == true }
 
 // refreshWokenCandidate 仅在当前 Session、已提交快照与生效命令名都认可原路由时更新候选。

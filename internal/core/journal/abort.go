@@ -54,7 +54,7 @@ func (o *Orchestrator) Abort(ctx context.Context, r *PreparedCandidate, cause er
 		return errors.Join(cause, err)
 	}
 
-	// 2. 停止失败的旧树仍须交给原 Stop 路径确认；取锁失败保留全部恢复材料。
+	// 2. 停止失败的旧进程树仍须由原 Stop 路径确认退出；取不到 runtime.lock 时直接返回，保留候选的代次和程序包。
 	if r.stopAttempted && !r.oldStopped {
 		if err := o.opt.Stop(ctx, r.record.PluginID, stopReason(OperationType(r.record.Kind))); err != nil {
 			return errors.Join(cause, err)
@@ -80,7 +80,7 @@ func (o *Orchestrator) Abort(ctx context.Context, r *PreparedCandidate, cause er
 	if cleanupErr == nil {
 		cleanupErr = o.discardPackage(ctx, r)
 	}
-	// 旧版恢复即使遇到文件清理失败也继续；此时两棵树和系统锁均已核对。
+	// 文件清理失败也继续恢复旧版本；此时新旧进程树的退出和系统锁均已核对。
 	var resumeErr error
 	if r.oldStopped && r.record.WasRunning && !r.resumed && r.record.Kind != component.JournalFirstInstall {
 		resumeErr = o.opt.Resume(ctx, r.record.PluginID)

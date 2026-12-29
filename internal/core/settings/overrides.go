@@ -65,7 +65,7 @@ func (o Overrides) ValidateInstances(file Settings) error {
 	}
 	for _, instance := range o.Instances {
 		switch {
-		case len(instance.ID) > maxInstanceNameBytes || !instanceName.MatchString(instance.ID):
+		case !ValidInstanceName(instance.ID):
 			problems = append(problems, fmt.Errorf("invalid adapter instance name %q", instance.ID))
 		case seen[instance.ID]:
 			problems = append(problems, fmt.Errorf("duplicate adapter instance name %q", instance.ID))

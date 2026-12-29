@@ -52,7 +52,8 @@ func (c *Controller) SleepPolicy(ctx context.Context, in component.Install, slee
 	return c.resolveSleep(ctx, in, sleep, parsed.Manifest)
 }
 
-// InspectSleep 返回组件的自动休眠准入与手动休眠资格。
+// InspectSleep 返回组件的自动休眠准入与手动休眠资格，供管理查询使用；不启动组件，也接受开发组件。
+// 缺少有效路由快照时返回错误；全局 always_on 下不需要快照，改为在手动休眠资格中标明 route_snapshot_unavailable。
 func (c *Controller) InspectSleep(ctx context.Context, in component.Install) (idle.Policy, error) {
 	var m *manifest.Manifest
 	if entry, ok := c.Registry.Development(in.PluginID); ok {
@@ -103,7 +104,8 @@ func (c *Controller) resolveSleep(ctx context.Context, in component.Install, sle
 	return idle.Resolve(sleep, m, c.IdleMode(in), snapshot.Routes), snapshot, nil
 }
 
-// checkIdle 与管理操作共用运行循环；StopIdle 再在逐插件锁和活动门禁内复核。
+// checkIdle 检查全部已安装的插件和 Agent，停止空闲时长已达标的组件。
+// 单个组件出错不影响其他组件，错误合并返回。只能在运行队列的操作或循环中调用。
 func (c *Controller) checkIdle(ctx context.Context, now time.Time) error {
 	installs, err := c.Registry.store.Component.Installs(ctx)
 	if err != nil {
@@ -122,7 +124,7 @@ func (c *Controller) checkIdle(ctx context.Context, now time.Time) error {
 	return result
 }
 
-// idleComponent 计算一次休眠资格，再用当前槽复核 Session 与代次。
+// idleComponent 判断一个组件此刻能否因空闲停止，能停止时发起停止。
 func (c *Controller) idleComponent(ctx context.Context, in component.Install, sleep settings.Sleep, now time.Time) error {
 	// 1. 获取当前运行状态、活动快照以及适用的休眠策略。
 	runtime, err := c.Registry.store.Component.RuntimeStatus(ctx, in.PluginID)
@@ -132,7 +134,7 @@ func (c *Controller) idleComponent(ctx context.Context, in component.Install, sl
 	activity := c.Bindings.waker.Activity(in.PluginID)
 	policy, snapshot := idle.Policy{}, component.RouteSnapshot{}
 
-	// 常驻、停用和已休眠插件也消费启动记录，避免无人参与空闲停止时积累历史。
+	// 常驻、停用和已休眠的插件跳过策略读取，但仍执行第 2 步，否则冷启动记录会一直增长。
 	if !in.Uninstalled && sleep.Mode != "always_on" && activity.Ready {
 		enabled, err := c.Registry.store.Component.Enabled(ctx, in.PluginID)
 		if err != nil {
@@ -146,7 +148,7 @@ func (c *Controller) idleComponent(ctx context.Context, in component.Install, sl
 		}
 	}
 
-	// 2. 消费冷启动记录并计算是否允许停止。
+	// 2. 计入新的冷启动并判断能否停止，再让 Waker 删除已计入的记录。
 	canStop := c.idle.CanStop(in.PluginID, policy, runtime, activity, now)
 	c.Bindings.waker.AcknowledgeColdStarts(in.PluginID, activity.ColdStartSequence)
 	if !canStop {
@@ -158,7 +160,7 @@ func (c *Controller) idleComponent(ctx context.Context, in component.Install, sl
 }
 
 // stopIdle 按活动快照发起休眠停止；运行槽、Session、代次或活动已变化时保留原 Session 并返回 nil。
-// 调用方持有运行操作，且已确认 activity 就绪；需要区分取消时读取持久运行状态。
+// 只能在运行队列的操作或循环中调用，且 activity 须已就绪。返回 nil 不代表已经停止，需要确认时读取持久运行状态。
 func (c *Controller) stopIdle(id string, activity supervisor.ActivityStatus, generationID string) error {
 	running := c.Registry.current(id)
 	if running != nil && running.activity && running.instance.Session == activity.Session && generationID == running.instance.GenerationID {
@@ -229,7 +231,7 @@ func (c *Controller) Suspend(ctx context.Context, id string) (warnings []string,
 			return refuse(fmt.Sprintf("is busy with %d active operations; try again after they finish", activity.References))
 		}
 
-		// 3. 停止被活动门禁取消时没有错误，以持久状态确认是否真正休眠；请求取消不影响确认。
+		// 3. 停止前若又有新活动，停止会取消且不返回错误，因此读取持久状态确认是否真正休眠；请求取消不影响确认。
 		if err := c.stopIdle(id, activity, snapshot.GenerationID); err != nil {
 			return err
 		}
@@ -245,8 +247,9 @@ func (c *Controller) Suspend(ctx context.Context, id string) (warnings []string,
 	return warnings, err
 }
 
-// ApplySleep 在运行循环中读取生效策略和运行状态，在循环外逐个等待原代次唤醒。
-// 保存成功后的部分唤醒失败一并返回，已保存设置继续生效。
+// ApplySleep 应用已保存的休眠设置：唤醒正在休眠、但按新设置不该自动休眠的组件。
+// 它先进入运行队列找出这些组件，再到队列外逐个等待唤醒，因为唤醒本身要使用队列；不能在运行队列的操作中调用。
+// 部分组件失败时合并返回错误，其余组件照常唤醒，已保存的设置不回滚。
 func (c *Controller) ApplySleep(ctx context.Context) error {
 	// 1. 在运行循环内确定受新设置影响且需要唤醒的组件，保留逐项检查失败。
 	var wake []string
@@ -284,7 +287,7 @@ func (c *Controller) ApplySleep(ctx context.Context) error {
 	return err
 }
 
-// sleepNeedsWake 判断已休眠实例是否因新策略需要恢复。
+// sleepNeedsWake 判断正在休眠的组件按新设置是否需要唤醒；无法读取其策略时把组件记为 FAILED 并返回错误。
 func (c *Controller) sleepNeedsWake(ctx context.Context, in component.Install, sleep settings.Sleep) (bool, error) {
 	enabled, err := c.Registry.store.Component.Enabled(ctx, in.PluginID)
 	if err != nil || !enabled {

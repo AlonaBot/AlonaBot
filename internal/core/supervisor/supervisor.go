@@ -6,6 +6,11 @@
 //
 // Prepare 返回的候选由 Prepared 持有，Activate 后移交 Running，Close 确认树退出后释放。
 // 正式候选的 Journal 与恢复编排由调用方负责。
+//
+// 包的组成：
+//   - [Launch] 启动插件；[Prepare] 只做到可以激活为止，返回 [Prepared]。
+//   - [Running] 是已提交的插件进程，[Running.Stop] 停用它，[Running.StopIdle] 因空闲停止它，[Running.WaitExit] 等待它退出。
+//   - [Waker] 记录当前 Session 的活动引用，唤醒休眠的插件，并防止停止正在工作的插件。
 package supervisor
 
 import (
@@ -122,7 +127,7 @@ type Running struct {
 	stopResult         host.StopResult
 	stopping           bool  // 显式停止已接纳，迟到的断链不触发重启。
 	degraded           bool  // 激活或绑定失败需保留管理诊断。
-	treeExited         bool  // 已取得 cmd.Wait 与整棵树退出的证据。
+	treeExited         bool  // 已取得 cmd.Wait 与整棵进程树退出的证据。
 	releaseErr         error // 已完成进程树核验后发生的句柄释放错误。
 	detached           bool
 }
@@ -541,8 +546,11 @@ func (r *Running) Stop(t0 time.Time, reason pb.StopReason) host.StopResult {
 	return r.stop(t0, reason, nil)
 }
 
-// StopIdle 在逐插件锁和活动门禁内复核空闲快照，再执行同一正常停止流程。
-// 活动、Session 或就绪状态已变化时返回 Cancelled，并保留原 Session 与绑定。
+// StopIdle 因空闲停止插件，停止前再核对一次调用方的判断是否仍然成立。
+// 先在逐插件锁内核对：插件仍启用且正在运行，当前代次没有变化。
+// 再在 Waker.mu 内核对：Session 已就绪、没有活动引用，最后一次活动仍结束于 lastActivityAt。
+// 新活动登记引用时也要取得 Waker.mu，所以核对通过后不会有新活动进入这个 Session。
+// 任何一项不成立都返回 Cancelled，原 Session 继续工作；读取状态失败时通过 Err 返回，同样不停止。
 func (r *Running) StopIdle(t0 time.Time, lastActivityAt time.Time) host.StopResult {
 	unlock := r.store.LockPlugin(r.pluginID)
 	defer unlock()
@@ -587,7 +595,7 @@ func (r *Running) stop(t0 time.Time, reason pb.StopReason, lastActivityAt *time.
 		r.scheduler.Suspend(r.pluginID)
 	}
 
-	// 1. 仅在活动门禁允许时冻结业务并沿用 Session 停止预算。
+	// 1. 停止已被接纳，冻结业务入口；期限沿用 Session 停止预算。
 	ctx := context.Background()
 	var runtimeErr error
 	res := r.Instance.Stop(t0, reason, r.Process, r.timing, host.StopHooks{
@@ -607,7 +615,7 @@ func (r *Running) stop(t0 time.Time, reason pb.StopReason, lastActivityAt *time.
 		},
 	})
 
-	// 2. 先确认退出并交回进程资源，再发布可唤醒的持久状态。
+	// 2. 先确认退出并归还进程资源，再发布可唤醒的持久状态。
 	r.treeExited, r.cleanupErr = res.Exited, res.CleanupErr
 	r.release(t0.Add(r.timing.Total))
 	res.CleanupErr = r.cleanupErr
@@ -633,7 +641,7 @@ func (r *Running) stop(t0 time.Time, reason pb.StopReason, lastActivityAt *time.
 	return res
 }
 
-// ExitResult 区分进程退出状态、资源交回和持久状态错误。
+// ExitResult 区分进程退出状态、资源归还错误和持久状态错误。
 type ExitResult struct {
 	Abnormal   bool
 	State      string
@@ -652,7 +660,7 @@ func (r *Running) WaitExit() (abnormal bool, exitState string, err error) {
 	return result.Abnormal, result.State, errors.Join(result.CleanupErr, result.StateErr)
 }
 
-// ObserveExit 撤销断开的 Session，确认领头进程和整棵树退出后归还资源。
+// ObserveExit 撤销断开的 Session，确认领头进程和整棵进程树退出后归还资源。
 // onDetach 可由调用方在运行队列内先执行；此时传 nil。
 func (r *Running) ObserveExit(onDetach func()) ExitResult {
 	total := time.Now().Add(r.timing.Total)
@@ -663,7 +671,7 @@ func (r *Running) ObserveExit(onDetach func()) ExitResult {
 	}
 	r.degraded = r.degraded || r.Instance.State() == host.StateDegraded
 
-	// 1. 使当前 Session 立即失效，保留运行槽直至树与句柄都已交回。
+	// 1. 使当前 Session 立即失效，进程树退出且句柄归还前保留运行槽。
 	_ = r.Instance.Session.Close()
 	r.Instance.ObserveExit(false)
 	if r.waker != nil {
@@ -716,7 +724,7 @@ func (r *Running) publishRelease(err error) {
 	}
 }
 
-// detach 撤销本实例的注册；由 Stop 或 WaitExit 中取得清理权的一方调用。
+// detach 撤销本实例的注册；Stop 与 ObserveExit 在逐插件锁内调用，只有第一次生效。
 func (r *Running) detach(onDetach func()) {
 	if r.detached {
 		return

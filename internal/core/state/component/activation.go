@@ -31,7 +31,7 @@ type pluginState struct {
 	PluginID                   string         `gorm:"column:plugin_id;primaryKey"`
 	ActiveGeneration           sql.NullString `gorm:"column:active_generation"`
 	Enabled                    bool           `gorm:"column:enabled"`
-	AdapterInstancesRestricted bool           `gorm:"column:adapter_instances_restricted"`
+	AdapterInstancesRestricted bool           `gorm:"column:adapter_instances_restricted"` // false 允许全部 Adapter 实例；true 只允许 plugin_adapter_permission 所列实例，空名单拒绝全部。
 }
 
 // TableName 返回组件启用标记和活跃代次指针的表名。

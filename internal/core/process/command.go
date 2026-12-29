@@ -61,7 +61,7 @@ func RunCommand(ctx context.Context, cmd *exec.Cmd, onStart func()) (err error) 
 		err = errors.Join(err, <-cancelled)
 	}
 
-	// 4. 先回收后代，再收完输出；终止失败时关闭读端，让复制错误也能交回调用方。
+	// 4. 先回收后代，再收完输出；终止失败时关闭读端，让复制错误也能返回给调用方。
 	treeErr := owned.KillTree()
 	if treeErr != nil {
 		err = errors.Join(err, treeErr, outRead.Close(), errRead.Close())

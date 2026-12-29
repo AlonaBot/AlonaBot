@@ -1,47 +1,179 @@
 # 组件配置更新
 
-本页说明插件配置的读取、Pending 编辑、校正清理、应用方式与操作状态，面向管理客户端作者与维护配置流程的贡献者。
+本页说明管理端如何读取、编辑、校正和应用组件配置，以及操作状态的含义，面向管理客户端作者与维护配置流程的贡献者。
 更新时机：配置端点、编辑基线、重载判定或应用状态变化时。
 
-普通配置页先保存 Pending，再应用；模型页保存后自动应用。开发来源的新客户端保存时自动走同一应用流程，响应的 `operation` 提供应用结果。
+组件的配置有两份：
 
-## 插件写回自身配置
+- **Active**：当前生效的配置。每次变化都会得到新的修订号。
+- **Pending**：保存后尚未生效的草稿。
 
-插件激活后，在命令或 HTTP 入口检查操作者权限，再调用 `p.UpdateConfig(cfg)` 保存基础配置。例如关闭全局自动解析时，只声明要修改的字段。
+普通配置页先保存 Pending，再应用。模型页保存后自动应用。插件、Agent、Adapter 与带后台进程的 WebUI 使用同一套规则。
 
-```go
-var cfg struct{ AutoParse bool }
-if err := p.Config().Bind(&cfg); err != nil {
-    return err
-}
-cfg.AutoParse = false
-return p.UpdateConfig(cfg)
+由库模式的宿主用代码提供的配置只能查看，不能编辑。
+
+## 端点一览
+
+路径都以 `/api/v1/plugins/{id}` 开头：
+
+| 端点 | 作用 |
+| --- | --- |
+| `GET /config` | [读取配置](#读取配置) |
+| `PUT /config/pending`、`PATCH /config/pending` | [保存 Pending](#编辑-pending) |
+| `DELETE /config/pending` | 丢弃 Pending |
+| `POST /config/import` | 把编辑文件 `config.json` 导入 Pending |
+| `POST /config/prune` | [清理无效的键](#配置校正与清理) |
+| `POST /config/apply` | [应用配置](#应用配置) |
+| `GET /config/operations/{operation_id}` | 查询一次应用的实际结果 |
+| `POST /reload` | 用 Pending 建立新[代次](installation.md#代次)并提交。没有 Pending 时读取编辑文件 `config.json` |
+| `GET /config/options`、`POST /config/options/resolve` | [读取字段的候选项](#字段候选项) |
+| `GET /i18n` | [读取翻译](#组件翻译) |
+
+`GET /api/v1/plugins/resources` 一次读取[全部组件的表单与翻译](#批量读取翻译与表单)。
+
+## 读取配置
+
+`GET /config` 的响应：
+
+| 字段 | 说明 |
+| --- | --- |
+| `active`、`active_generation`、`active_revision` | 生效配置，以及它的代次和修订号 |
+| `pending` | 草稿，包含 `base_generation`、`base_revision` 与 `config`；没有草稿时为 `null` |
+| `schema` | 配置表单的声明 |
+| `corrections` | 对生效配置做过的[校正](#配置校正与清理) |
+| `unknown` | 生效配置中没有声明的键，只列出路径 |
+
+- **秘密**只显示是否已设置，写作 `{"$secret_set":true}`。涉及秘密的校正记录不含 `original`。读取原值见[查看已保存的秘密](../access/secrets.md)。
+- **首次启用之前** `active_generation` 为空，`active` 与 `pending` 返回补齐缺省值后的配置。
+- **缓存**：响应带强 `ETag` 和 `Cache-Control: private, no-cache`。用 `If-None-Match` 再次读取，内容未变时返回 304。
+
+## 编辑 Pending
+
+```json
+{"base_generation": "…", "base_revision": 7, "config": {"auto_parse": false}}
 ```
 
-结构体和结构体指针沿用 `Bind` 的字段名规则。传入的字段全部参与写入，包括 `false`、`0` 和空字符串。用 `p.Config()` 读取基础值，避免把 `c.Config()` 中的会话覆盖写回全局。普通结构体没有读取时的版本信息，长时间持有后整份提交可能覆盖期间的其他修改。
+- `PUT` 用 `config` 提交完整配置。`PATCH` 用 `patch` 提交 RFC 7396 补丁，合并到现有的 Pending；没有 Pending 时合并到生效配置。
+- 两者都要带上读取时得到的基线：`base_generation` 填 `active_generation`，`base_revision` 填 `active_revision`。基线已过期时返回 409。
+- 旧客户端可以省略 `base_revision`，此时只检查代次。
+- 从未启用过的组件使用空的 `base_generation` 和修订号 0，首次启用时采用这份 Pending。没有 Pending 时读取编辑文件 `config.json`，文件也不存在时使用空配置。
 
-SDK 通过插件实例所属的 Session 发送 [core.config.patch](../../../../contracts/proto/alonabot/v1/config.proto)，使用调用开始时的基础修订号。Core 校验调用方和修订号，执行热更新并持久化。写入跟随插件会话的生命周期，原命令或 HTTP 请求取消后仍可完成。
+### 秘密字段
 
-- 对象按字段合并，列表整表替换。对绑定的 `[]config.Template`，用 `row.WithString("key", "")` 清除密钥，将返回的行赋回列表再保存。SDK 拒绝来自旧快照或其他插件的模板行。直接提交 JSON 对象时，省略的密钥按原位置和模板名保留，重排时需显式传入对应密钥。
-- 成功返回 `nil`。用 `errors.As` 判断 `*config.SyncError`，这表示配置已生效，文件同步失败。实际变化路径可在 `OnConfigChanged` 的 `change.ChangedPaths` 中读取。
-- `errcode.Of(err)` 返回 `InvalidArgument` 时检查字段值和秘密标记。过期修订、已有 Pending、管理操作占用或需要重启的改动会返回 `FailedPrecondition`。
-- `OnConfigLoad` 和 `OnConfigChanged` 在调用返回前运行，回调内再次写回会立即失败。调用前释放回调需要的业务锁。当前 handler 的 `c.Config()` 保留派发时的视图，读取新基础值用 `p.Config()`。
+- 只在需要修改的位置提交新的明文，不要提交 `{"$secret_set":true}` 或 Core 的秘密引用，否则返回 400。
+- 省略的秘密沿用同一位置的旧值，`null` 表示删除。
+- `template` 与 `template_list` 的同一位置换成其他模板时，不沿用旧模板的秘密。
 
-Core 收到热更新成功确认后，即使调用方取消请求，也会继续提交修订并同步文件。保存草稿和应用新变更前，Core 先核对未完成操作，再读取当前修订。同一 Session 仍有未决操作时，写入会被拒绝。调用方若未收到结果，应重新读取快照再决定是否写入。
+### 开发组件
 
-SDK 在操作应用、拒绝或丢弃后释放候选配置和校正原值，保留输入摘要和操作结果供同一 Session 查询与重试。同一操作 ID 搭配不同输入会被拒绝。SDK 记录加载回调错误和 panic 时会遮盖候选及旧配置中的字符串值。插件自行记录日志时也应避免输出配置内容。
+开发组件保存 Pending 时立即应用，响应的 `operation` 是应用结果。不带 `base_revision` 的旧客户端则直接写入编辑文件并重启组件。
 
-## 配置端点
+## 应用配置
 
-### Active 配置
+`POST /config/apply`：
 
-`GET /api/v1/plugins/{id}/config` 返回配置快照、`schema`、`active_revision`、`corrections` 与 `unknown`。`active` 和 `pending.config` 中的秘密只显示设置状态，涉及秘密的校正记录省略 `original`，`unknown` 只列路径。
+```json
+{"operation_id": "唯一标识", "base_generation": "…", "base_revision": 7}
+```
 
-成功响应带强 `ETag` 和 `Cache-Control: private, no-cache`。再次读取时用 `If-None-Match` 验证，正文未变时返回 `304`，变更后返回 `200`、新正文和新 `ETag`。
+响应字段：
 
-### 批量读取翻译与表单
+| 字段 | 说明 |
+| --- | --- |
+| `operation_id`、`revision` | 操作标识与生效后的修订号 |
+| `state` | [操作状态](#应用状态与结果核对) |
+| `mode` | `none` 没有变化，`hot` 热更新，`restart` 经重启生效 |
+| `changed_paths` | 发生变化的字段路径 |
+| `error_message` | 失败原因，已脱敏 |
 
-管理页面可用一次 `GET /api/v1/plugins/resources` 取得全部未卸载组件的资源，包括 Adapter、Agent 和 WebUI。`plugins` 按组件 ID 索引。例如，下面的组件只有英文配置译文，中文消息也只提供了一个键。
+### 热更新还是重启
+
+配置 Schema 中的字段可以声明 `"reload":"hot"` 或 `"reload":"restart"`，缺省为 `restart`。Core 比较的是经过 `OnConfigLoad`、补缺省值和校正之后的有效值：秘密解析后比较，对象忽略键的顺序，数字按数值比较，数组保留顺序。
+
+| 变化 | 结果 |
+| --- | --- |
+| 没有变化 | `none`，修订号与进程都不变 |
+| 全部是 `hot` 字段 | `hot`，在当前 Session 内一次发布新配置，执行一次回调。处理中的调用继续使用原来的配置 |
+| 含有 `restart` 字段或未声明的键 | `restart`，重启后全部变化一起生效 |
+
+- 普通对象按发生变化的子字段判断。
+- 列表、字典与模板的选择发生变化时，按整个字段的声明判断。
+
+### 组件不在运行时
+
+| 组件状态 | 应用的行为 |
+| --- | --- |
+| 休眠 | 先唤醒原代次，再应用 |
+| 已启用，但已停止或启动失败 | 提交修订并尝试启动。启动失败时返回 `failed`，修订保留，修改 Pending 后可以再次应用 |
+| 已停用 | 提交修订，保持停止，返回 `state=applied`、`mode=none`，下次启用时使用 |
+| 正在启动、重载、唤醒或退出 | 返回 412，等操作完成后再应用 |
+
+### 不支持热更新的旧组件
+
+组件的 SDK 没有配置准备服务时，Core 改用重启的方式生效，返回 `mode=restart` 和实际生效的修订号，并记录一条 INFO 日志说明原因。操作从 `preparing` 直接进入 `restarting`。准备阶段的其他错误仍判为失败。
+
+## 应用状态与结果核对
+
+```text
+preparing → prepared → applying 或 restarting → applied
+```
+
+| 状态 | 含义 |
+| --- | --- |
+| `applied` | 已生效 |
+| `failed` | 确定没有生效，或启动失败 |
+| `unknown` | 没有收到组件的确认，需要核对 |
+
+- **重试**：用同一个 `operation_id` 重复提交，返回原操作的结果。同一标识搭配不同的基线返回 412。
+- **没有收到响应**：用 `GET /config/operations/{operation_id}` 查询。Core 会向原来的 Session 核对；原 Session 已经结束时，结果保持 `unknown`。组件从已确认的修订恢复后，可以提交新的应用。
+- **同一 Session 还有未完成的操作**：保存草稿和新的应用会被拒绝，返回 412。Core 每次写入前都会先核对这些操作。
+- **请求被取消**：组件已确认热更新时，Core 继续提交修订并同步文件。
+- **错误详情**：响应中的原因已脱敏，完整错误保存在操作记录中，确定失败时还会写入 WARN 日志。
+
+开发组件提交时同步编辑文件。文件同步失败会保留错误，并阻止用旧文件启动。
+
+## 组件写回自己的配置
+
+SDK 的 [`UpdateConfig`](https://alonabot.github.io/docs/advanced/config#update-config) 通过组件的 Session 调用 [`core.config.patch`](../../../../contracts/proto/alonabot/v1/config.proto)，提交补丁和调用开始时的修订号。Core 从 Session 取得组件身份，因此组件只能修改自己的基础配置。
+
+- **只支持热更新**：改动含有 `restart` 字段时拒绝。
+- **不等待其他操作**：修订号已过期、已有 Pending，或组件正在执行管理操作时，返回 `FAILED_PRECONDITION`。
+- **部分成功**：已生效但同步编辑文件失败时，响应同时带有新的修订号和错误。
+- **与原请求无关**：写入属于组件的 Session，触发它的命令或 HTTP 请求取消后仍可能完成。
+
+## 修订与回滚
+
+配置的修订号独立于程序代次。普通重启、重新启用、休眠唤醒和 Core 恢复都使用当前确认的修订，不会使用 Pending。
+
+回滚恢复目标代次**最初提交**的配置与数据。例如代次 G1 首次使用配置 A，热更新为 B，再被 G2 替换；回滚到 G1 会恢复 A。
+
+[配置文件](../conversations/profiles.md)的覆盖保存后立即生效。基础配置变化时重新合并全部有效覆盖，处理中的调用继续使用原来的配置。
+
+## 配置校正与清理
+
+组件启动或应用配置时，SDK 先执行 `OnConfigLoad(ctx, raw)`，再补缺省值，并把无效的值校正为有效值。校正记录在 `corrections` 中，没有声明的键在 `unknown` 中。准备阶段的期限见[Session 与调用](../../protocol/session.md#阶段预算)。
+
+`POST /config/prune` 从生效配置中删除没有声明的键，**用结果替换现有的 Pending**。随后调用 `/config/apply` 生效，或用 `/reload` 创建新代次。
+
+开发组件的清理顺序相同：重载时更新编辑文件，启动成功后清除 Pending，之后的重启保持清理结果。
+
+## 字段候选项
+
+声明了 `options_from` 的字段由 Core 提供候选项。
+
+| 端点 | 作用 |
+| --- | --- |
+| `GET /api/v1/plugins/{id}/config/options?path=&q=` | 按关键字查询组件配置字段的候选项 |
+| `GET /api/v1/instances/{id}/options?path=&q=` | 同上，用于 Adapter 实例配置 |
+| `GET /api/v1/core/options/{source}?q=&filter[<键>]=` | 直接查询内置来源 |
+
+- 响应为 `{"options":[{"value","label","description"}],"more":false}`，`more` 表示还有更多结果。每页数量由 `OPTIONS_PAGE` 决定。
+- 在路径后加 `/resolve` 并用 `POST` 发送 `{"path":"…","values":["…"]}`，可以查询已保存的值对应的名称。
+- 内置来源有 `core.adapter_instances`（可按 `adapter_id` 筛选）和 `core.chats`（可按 `chat_type`、`adapter_id` 筛选）。其他来源由组件提供，组件未运行时返回 503。
+
+## 批量读取翻译与表单
+
+`GET /api/v1/plugins/resources` 返回全部未卸载组件的表单与翻译，不含配置值、秘密和运行状态。`plugins` 按组件 ID 索引：
 
 ```json
 {
@@ -56,84 +188,24 @@ SDK 在操作应用、拒绝或丢弃后释放候选配置和校正原值，保�
 }
 ```
 
-`i18n` 和 `messages` 分别按语言标签保留各语言文件的 `config` 和 `messages` 原文，缺少对应字段的语言不出现在该映射中。没有翻译时两个映射均为 `{}`。客户端自行选择语言并用英文补齐缺项。响应与 `Accept-Language` 无关。
+| 字段 | 说明 |
+| --- | --- |
+| `i18n`、`messages` | 各语言文件中 `config` 与 `messages` 的原文。缺少对应内容的语言不会出现，没有翻译时为 `{}` |
+| `config_schema` | 与[读取配置](#读取配置)的 `schema` 相同，没有配置时为 `null` |
+| `instance_schema` | Adapter 的[实例配置](../conversations/adapter-instances.md#实例配置)表单，其他组件为 `null` |
+| `error` | 读取这个组件失败的原因，已脱敏。此时两个映射为 `{}`，两个表单为 `null` |
 
-`config_schema` 与组件配置接口的 `schema` 相同，无配置时为 `null`。Adapter 的 `instance_schema` 与[实例配置接口](../conversations/adapter-instances.md#实例配置)相同，其他组件为 `null`。响应只包含表单和翻译，不含配置值、秘密或运行状态。
+客户端自行选择语言，并用英文补齐缺少的内容，响应与 `Accept-Language` 无关。单个组件失败不影响其他组件。缓存方式与[读取配置](#读取配置)相同。
 
-单个组件读取失败时，该条目包含脱敏的 `error`，`i18n` 和 `messages` 均为 `{}`，`config_schema` 和 `instance_schema` 均为 `null`，其他组件仍可使用。响应带强 `ETag` 和 `Cache-Control: private, no-cache`。用 `If-None-Match` 重新验证时，命中返回 `304`，客户端可复用缓存正文。
+## 组件翻译
 
-### 组件翻译
-
-管理客户端按需请求 `GET /api/v1/plugins/{id}/i18n`。例如，发送 `Accept-Language: zh-CN` 可得到以下响应。
+`GET /api/v1/plugins/{id}/i18n` 按 `Accept-Language` 返回一种语言。发送 `Accept-Language: zh-CN` 时：
 
 ```json
 {"locale":"zh-CN","config":{"name":{"hint":"显示名称"}},"messages":{"hello":"你好，{name}！"}}
 ```
 
-Core 按 `Accept-Language` 的偏好顺序匹配完整标签或同语种，未匹配时使用 `en-US`。`locale` 表示选中的语言。`messages` 缺少的键由 `en-US` 逐个补齐。只有选中语言缺少整个 `config` 时才使用英文配置译文。
-
-静态 WebUI 也可读取翻译。没有翻译资源时返回 `200` 和 `{"locale":"en-US","config":{},"messages":{}}`，组件不存在时返回 `404`。响应带强 `ETag`、`Cache-Control: private, no-cache` 和 `Vary: Accept-Language`。再次请求时用 `If-None-Match` 发送已缓存的标签，命中时返回 `304`，沿用缓存正文。
-
-### 编辑 Pending
-
-`PUT`/`PATCH /api/v1/plugins/{id}/config/pending`，带 `base_generation`、新客户端的 `base_revision` 和完整 `config` 或 RFC 7396 `patch`；`DELETE` 丢弃 Pending。
-
-Pending 编辑要求当前 `base_generation`，陈旧编辑为 409。读取时秘密用 `{"$secret_set":true}` 遮盖；只在需要修改处提交新明文，勿提交掩码或 Core 秘密引用。读取原值见[查看已保存的秘密](../access/settings.md#查看已保存的秘密)。
-
-尚未启用过的组件以空 `base_generation` 和修订号 0 编辑，首次启用时使用这份 Pending。没有 Pending 时读取编辑文件 `config.json`。
-
-省略的秘密按位置沿用旧值。`template` 与 `template_list` 的同一位置换成其他模板时，不沿用旧模板的秘密。
-
-### 导入与应用
-
-`POST /api/v1/plugins/{id}/config/import` 将编辑文件导入 Pending。
-
-`POST /api/v1/plugins/{id}/reload` 准备并提交，代次行为见[组件安装](installation.md#代次)。
-
-### 配置应用
-
-`POST /api/v1/plugins/{id}/config/apply`，带唯一 `operation_id`、`base_generation`、`base_revision`；返回 `state`、`mode`、`revision`、`changed_paths` 与可选 `error_message`
-
-### 配置操作查询
-
-`GET /api/v1/plugins/{id}/config/operations/{operation_id}`，核对原操作的实际结果。
-
-## 配置校正与清理
-
-插件由 SDK 先执行 `OnConfigLoad(ctx, raw)`，再补值与校正；`GET /api/v1/plugins/{id}/config` 返回 Active 的 `corrections` 和 `unknown`。准备阶段的期限见[Session 与调用](../../protocol/session.md#阶段预算)。
-
-`POST /api/v1/plugins/{id}/config/prune` 从 Active 删除无效键并保存为 Pending，随后调用配置 apply 生效，或显式 reload 创建新代次。
-
-开发组件也按此顺序清理：reload 时原子更新其编辑文件，成功启动后清除 Pending；之后的 restart 保持清理结果。
-
-## 编辑基线
-
-配置读取中的 `active` 来自当前确认的生效配置。组件首次启用前 `active_generation` 为空，`active` 与 `pending` 返回补齐缺省值的配置，此时保存 Pending 即可，首次启用会使用它；新编辑同时携带读取到的 `active_generation` 与 `active_revision`，陈旧值返回 409。只带 `base_generation` 的入口按代次检查。
-
-## 字段比较与重载方式
-
-`plugin_config_schema.json` 的字段可声明 `"reload":"hot"` 或 `"reload":"restart"`，缺省为 `restart`。比较对象是 `OnConfigLoad`、补值与校正后的有效值；Secret 解析后比较，对象忽略键顺序、数字按数值比较、数组保留顺序。
-
-普通对象按变化的子字段判断，列表、字典与模板选择变化按整个字段策略判断，未知键变化要求重启。
-
-无变化返回 `mode=none` 并保持修订与进程；全部变化为 hot 时在当前 Session 内一次发布基础配置、Profile 视图和基础修订并执行一次回调，在途 Context 保留原快照；混合变化通过既有候选流程重启，完整新配置共同生效。
-
-## 不支持配置准备的 SDK
-
-组件 SDK 的 `sdk.config.prepare` 返回 `ERROR_CODE_NOT_FOUND` 时，Core 保存待应用配置并沿用既有重载流程重启组件；新 Session 启动时加载并校正配置，成功后返回 `state=applied`、`mode=restart` 和实际生效修订。
-
-此次操作从 `preparing` 直接进入 `restarting`，Core 记录 INFO 日志说明回退原因；prepare 的其他错误继续判为失败，配置应用确定失败时记录 WARN 日志。
-
-## 生效修订与回滚
-
-生效配置的修订号独立于程序代次。普通 restart、休眠唤醒及 Core 恢复使用当前确认的配置；回滚恢复目标代次最初提交的配置与数据：G1 首次使用 A、热更新为 B、再由 G2 替换后，回滚 G1 恢复 A。Profile 保存后即时覆盖，基础配置变更时重建全部有效覆盖视图，在途调用继续使用冻结的配置与基础修订。
-
-## 应用状态与结果核对
-
-运行中的组件按原流程应用，休眠中的组件会先按原代次唤醒。已启用但没有运行槽、已经停止或启动失败的组件，apply 会将 Pending 提交为当前修订并尝试启动。启动成功返回 `applied`，启动失败返回 `failed` 并保留这次修订，后续可以修改 Pending 后再次 apply。已停用的组件提交当前修订后保持停止，返回 `state=applied`、`mode=none`，下次启用使用这份修订。
-
-正在启动、重载、唤醒或退出的组件会返回状态冲突，等待生命周期操作完成后再 apply。普通 restart、重新启用、休眠唤醒和 Core 恢复使用当前确认修订，Pending 由显式 apply 或首次启用流程消费。
-
-操作状态为 `preparing → prepared → applying/restarting → applied`；确定失败为 `failed`，待核对为 `unknown`。重复提交同一 `operation_id` 返回原操作结果，该 ID 的基线保持固定。启动错误会在管理响应中返回脱敏后的原因，完整错误保存在操作记录中。ACK 丢失后查询原 Session，原 Session 结束后未知结果继续保留。新 Session 从确认修订恢复后可接受新的应用。显式 `/reload` 继续按原条件创建候选代次。
-
-开发来源的组件在提交时同步编辑文件。启动失败时已提交的修订仍作为下一次编辑基线，文件同步失败会保留错误并阻止使用旧文件启动。Adapter 与 WebUI 遵循同一套 Pending、修订和操作状态规则。
+- Core 按偏好顺序匹配完整标签或同一语种，都不匹配时使用 `en-US`。`locale` 是实际选中的语言。
+- `messages` 缺少的键用 `en-US` 逐个补齐。`config` 只有在整个缺失时才换用英文。
+- 静态 WebUI 也可以读取。没有翻译时返回 `{"locale":"en-US","config":{},"messages":{}}`，组件不存在时返回 404。
+- 缓存方式与[读取配置](#读取配置)相同，另带 `Vary: Accept-Language`。

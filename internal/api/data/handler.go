@@ -1,15 +1,10 @@
 package data
 
 import (
-	"github.com/AlonaBot/AlonaBot/internal/core/component/catalog"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
-	"github.com/AlonaBot/AlonaBot/internal/shared/concurrent"
+	"github.com/AlonaBot/AlonaBot/internal/core/plugindata"
 )
 
-// Handler 在组件锁内定位指定代次的数据库和数据文件。
+// Handler 提供组件受管数据库、KV 与数据文件的 HTTP 入口。
 type Handler struct {
-	Locks      *concurrent.KeyedLock[string]
-	PackageDir string
-	Catalog    *catalog.Reader
-	Store      *state.Store
+	Service *plugindata.Service
 }

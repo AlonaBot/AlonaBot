@@ -100,7 +100,7 @@ func (c *Registry) Descriptor(id string) *pb.AdapterDescriptor {
 	return nil
 }
 
-// target 读取当前资源，即使其 Session 已断开仍报告尚待交回的实例。
+// target 读取当前资源，Session 已断开但资源尚未归还的实例也会报告。
 func (v *projection) target(id string) telemetry.Target {
 	return telemetry.Target{ID: id, Role: v.role, State: v.state(), Process: v.process,
 		InProcess: v.process == nil, StartedAt: v.startedAt, Running: true}

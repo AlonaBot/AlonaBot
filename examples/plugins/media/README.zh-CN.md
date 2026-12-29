@@ -6,7 +6,7 @@
 
 ## Telegram 配置
 
-开发运行与热部署见[开发指南](../../../docs/agent/development/local-run.md#开发运行与热部署)。
+开发运行与热部署见[开发指南](../../../docs/development/local-run.md#开发运行与热部署)。
 
 先在仓库根创建新数据目录，将下面内容保存为 `<data_dir>/core_config.json`。配置键 `telegram` 是平台 ID，`package` 是组件 ID：
 
@@ -69,4 +69,4 @@ go run ./cmd/alonabot build examples/plugins/media --out /tmp/alonabot-media
 
 ## 把文字渲染成卡片
 
-配置 [Core 渲染服务](../../../docs/reference/management/access/settings.md#渲染服务设置) 后，发送 `/render 你好`。插件用 `html/template` 转义输入，将 `embed.FS` 中的样式和图片交给渲染服务，然后回复卡片图片。没有配置渲染服务或 token 不对时，命令会提示检查 Core 设置。
+配置 [Core 渲染服务](../../../docs/reference/management/access/render.md) 后，发送 `/render 你好`。插件用 `html/template` 转义输入，将 `embed.FS` 中的样式和图片交给渲染服务，然后回复卡片图片。没有配置渲染服务或 token 不对时，命令会提示检查 Core 设置。

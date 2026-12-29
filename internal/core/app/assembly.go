@@ -358,7 +358,7 @@ func (s *startup) assembleSlots(lifetime context.Context, a *assembly, profiles 
 func (a *assembly) bindPluginRPC(installer *componentops.Installer, config *apply.Editor, profiles *edit.Editor) {
 	(&configuration.RPCHandler{PatchOwn: config.PatchOwn}).Register(a.mux)
 	(&packageapi.RPCHandler{
-		Catalog: installer.Catalog, Installer: installer, Locks: installer.Locks, Policy: a.policy, Store: a.store.Component,
+		Installer: installer, Inventory: installer.Inventory, Policy: a.policy,
 	}).Register(a.mux)
 	(&profileapi.RPCHandler{
 		Editor: profiles, CatalogLock: installer.CatalogLock, InstanceLock: installer.InstanceLock,

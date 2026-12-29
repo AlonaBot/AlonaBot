@@ -44,9 +44,8 @@ func (s *HTTPHandler) Register(mux *http.ServeMux) {
 		})
 	}
 
-	register("GET "+httpapi.Prefix+"/profiles", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
-		result, err := p.List(r.Context())
-		reply.Respond(w, result, err)
+	register("GET "+httpapi.Prefix+"/profiles", func(p *profile.Service, w http.ResponseWriter, _ *http.Request) {
+		reply.Respond(w, p.List(), nil)
 	})
 
 	register("POST "+httpapi.Prefix+"/profiles", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {

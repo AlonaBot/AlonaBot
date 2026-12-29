@@ -55,7 +55,7 @@ func (s *Editor) ProfileSchema(ctx context.Context, id string) (*configschema.Sc
 
 // ProfileSummary 按 ID 查询配置文件及其当前会话数。
 func ProfileSummary(ctx context.Context, profiles *profile.Service, selectedID string) (*pb.ProfileSummary, error) {
-	all, err := profiles.List(ctx)
+	all, err := profiles.ListWithSessions(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +193,7 @@ func (s *Editor) ReplaceServiceProfileField(ctx context.Context, profiles *profi
 		snapshot.Pending = pending
 		previous = &snapshot
 	}
-	all, err := profiles.List(ctx)
+	all, err := profiles.ListWithSessions(ctx)
 	if err != nil {
 		return nil, nil, err
 	}

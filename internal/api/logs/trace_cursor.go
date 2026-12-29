@@ -11,6 +11,7 @@ import (
 	"time"
 
 	input "github.com/AlonaBot/AlonaBot/internal/api/internal/request"
+	logadmin "github.com/AlonaBot/AlonaBot/internal/core/logging/admin"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 )
@@ -182,7 +183,7 @@ func (s *Handler) parseTraceLogQuery(query url.Values) (tracing.LogQuery, error)
 		}
 	}
 	for _, name := range canonicalStrings(query["level"]) {
-		level, err := parseLogLevel(name, false)
+		level, err := logadmin.ParseLevel(name, false)
 		if err != nil {
 			return filter, err
 		}

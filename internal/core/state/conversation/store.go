@@ -1,6 +1,6 @@
 // Package conversation 持久化组件的会话条目和读取历史摘要。
 //
-// 会话服务提供可信插件身份和会话键，本包原样保存提交的 JSON。状态库读写遵循 docs/agent/standards/state-store.md。
+// 会话服务提供可信插件身份和会话键，本包原样保存提交的 JSON。状态库读写遵循 docs/standards/state-store.md。
 //
 // # 包的组成
 //

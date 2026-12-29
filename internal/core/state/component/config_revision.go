@@ -40,7 +40,7 @@ type ConfigRevision struct {
 	PluginID    string `gorm:"column:plugin_id;primaryKey"`
 	Revision    uint64 `gorm:"column:revision"`
 	ConfigJSON  string `gorm:"column:config_json"`
-	SecretPaths string `gorm:"column:secret_paths"`
+	SecretPaths string `gorm:"column:secret_paths"` // 秘密字段路径的 JSON 数组。
 	Corrections string `gorm:"column:corrections"`
 }
 
@@ -60,12 +60,12 @@ type ConfigOperation struct {
 	BaseRevision       uint64 `gorm:"column:base_revision"`
 	Revision           uint64 `gorm:"column:revision"`
 	SessionID          string `gorm:"column:session_id"`
-	State              string `gorm:"column:state"`
-	Mode               string `gorm:"column:mode"`
-	ConfigJSON         string `gorm:"column:config_json"`
-	SecretPaths        string `gorm:"column:secret_paths"`
+	State              string `gorm:"column:state"`        // preparing、prepared、applying、restarting、unknown，或终态 applied、failed；转移规则见 config/apply。
+	Mode               string `gorm:"column:mode"`         // none、hot 或 restart，见 configschema.ReloadMode；尚未确定时为空串。
+	ConfigJSON         string `gorm:"column:config_json"`  // 候选的完整配置，秘密值保存为引用。
+	SecretPaths        string `gorm:"column:secret_paths"` // 秘密字段路径的 JSON 数组。
 	Corrections        string `gorm:"column:corrections"`
-	ChangedPaths       string `gorm:"column:changed_paths"`
+	ChangedPaths       string `gorm:"column:changed_paths"` // 本次变化的字段路径，JSON 数组。
 	ErrorMessage       string `gorm:"column:error_message"`
 	PublicErrorMessage string `gorm:"column:public_error_message"` // 操作发生时脱敏，后续回收秘密仍可安全查询。
 }

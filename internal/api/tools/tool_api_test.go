@@ -396,7 +396,7 @@ func TestBatchCommandPolicies(t *testing.T) {
 	reader := &records.Reader{Records: store.Component}
 	locks := &concurrent.KeyedLock[string]{}
 	batch := &corepolicy.CommandBatch{Catalog: reader, Locks: locks, CatalogLock: new(sync.Mutex), Policy: policies}
-	(&access.Handler{Store: store, Policy: policies, Router: routes, Catalog: reader, Locks: locks, Commands: batch}).RegisterPolicies(endpoints)
+	(&access.Handler{Policy: policies, Router: routes, Catalog: reader, Locks: locks, Commands: batch}).RegisterPolicies(endpoints)
 	handler := authentication.Require(endpoints)
 	call := func(method, path, body string, status int) []byte {
 		t.Helper()

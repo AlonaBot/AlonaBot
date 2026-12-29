@@ -1,77 +1,61 @@
 # Agent API
 
-本目录说明 Agent 组件的模型服务、Run、主动对话、钩子、会话上下文契约，以及各项接口的可用状态和服务目标，面向编写 Agent 以及调用 Agent 能力的组件作者。
-更新时机：新增、改名或删除本目录的页面，或 Agent 接口的实现状态、会话上下文与模型服务契约、服务目标变化时。
+本目录说明 Core、SDK 与 Agent 组件之间的服务契约，包括模型服务、Run、主动对话、钩子和会话上下文，面向实现 Agent 组件与维护 SDK 的贡献者。
+更新时机：新增、改名或删除本目录的页面，或模型服务、会话上下文、服务目标或错误规则变化时。
+
+插件如何调用这些能力，见文档站的[调用大模型](https://alonabot.github.io/docs/advanced/llm)、[Agent SDK](https://alonabot.github.io/docs/advanced/agent-sdk)与 [AI Hook](https://alonabot.github.io/docs/advanced/agent-hooks)。请求与响应的字段见 [`sdk/ai`](https://pkg.go.dev/github.com/AlonaBot/AlonaBot/sdk/ai) 和 [`sdk/agent`](https://pkg.go.dev/github.com/AlonaBot/AlonaBot/sdk/agent) 的 go doc。
 
 | 页面 | 内容 |
 | --- | --- |
-| [`generate-run.md`](generate-run.md) | llm.Generate 与 agent.Run 的请求、结果与流式模式 |
-| [`turn.md`](turn.md) | 主动对话、轮次句柄与自动交付 |
-| [`hooks.md`](hooks.md) | AI 钩子、提示词注入、响应与流式正文改写、工具拦截与结果改写 |
+| [`generate-run.md`](generate-run.md) | 模型生成与 Agent Run 的媒体授权、流式和部分结果规则 |
+| [`turn.md`](turn.md) | 主动对话的服务、状态与交付规则 |
+| [`hooks.md`](hooks.md) | 钩子的调用顺序、提示词注入、正文改写、工具拦截与压缩 |
 
 ## 可用状态
 
-`sdk/ai` 提供模型服务的公共类型，各子包通过 RPC 调用当前 Agent。工具循环、钩子调度、轮次管理和自动交付由配套 Agent 执行。Core 提供服务发现、角色授权、回调重入与流式传输，按会话协商启用。
+| 组成 | 负责的部分 |
+| --- | --- |
+| SDK | 公共类型、调用入口与钩子登记 |
+| Core | 服务发现、`@agent` 角色解析、调用授权、回调重入与流式传输 |
+| Agent 组件 | 注册下列服务，执行工具循环、钩子调度、轮次管理和自动交付 |
 
-SDK 已提供 `llm.Generate`、`embed.Text` 以及[语音、重排与决策服务](#语音重排与决策服务)的调用入口。插件通过 `OnSleep` 处理 `STOPPING(IDLE)`，见[插件休眠](../management/conversations/hibernation.md)。
+服务不可用时，调用方收到以下错误：
 
-### 未支持的能力
+| 错误 | 原因 |
+| --- | --- |
+| `NotFound` | 当前 Agent 没有注册该服务 |
+| `Unavailable` | 没有可用的 Agent |
+| `Unsupported` | 会话没有协商到所需的[协议能力](../protocol/services.md#能力协商与调用错误) |
 
-依赖尚未实现的能力时，沿用 capability 协商返回明确的未支持错误；Agent 服务尚未注册时保留 `NotFound`。文档分别标注“契约已定义”和“运行时已支持”。
+## 模型服务
 
-## 向量生成
+Agent 实现模型服务时遵守以下规则：
 
-`embed.Text(ctx context.Context, req embed.Request) (embed.Response, error)` 直接调用 `embed.Service`，目标为 `@agent/ai.embed`（`embed.ServiceName = "ai.embed"`）。
+- **输入校验**由 Agent 负责。`ai.generate` 与 `ai.embed` 的 `Model` 为空时使用 Agent 的缺省模型，其余服务必须指定。
+- **实际模型**：响应的 `Model` 填实际使用的模型配置名。
+- **用量**：供应商没有报告时省略字段，报告为零时保留零。
+- **部分结果**：响应可以与错误同时返回，SDK 会一并交给调用方。
 
-### 请求与响应
+各服务另有以下约定：
 
-`embed.Request` 包含 Inputs []string（inputs，至少一条）与 Model string（model,omitempty，空值使用 Agent 全局 embedding_model）。
+| 服务 | 约定 |
+| --- | --- |
+| `ai.embed` | 向量与输入一一对应，顺序相同 |
+| `ai.transcribe` | SDK 先为 `@agent` 授权音频，授权失败时不发起调用 |
+| `ai.synthesize` | Agent 把返回的音频令牌授权给调用插件，`Voice` 为空时使用模型配置的声音 |
+| `ai.rerank` | 每个输入文档对应一项结果，按 `Score` 降序排列，`Index` 从 0 开始 |
+| `ai.decide` | `Answers` 与 `Questions` 同键。模型拒答时 `Refused` 为 `true`，其余字段为零值 |
 
-`embed.Response` 包含 Vectors [][]float32（vectors，与输入同序）、Model string（model，实际模型配置名）、InputTokens *int（input_tokens,omitempty，Provider 未提供时缺失，提供零时保留）。
-
-### 校验与 Schema
-
-输入校验归 Agent。Schema ID 分别为 github.com/AlonaBot/AlonaBot/sdk/ai/embed.Request 与 github.com/AlonaBot/AlonaBot/sdk/ai/embed.Response，版本均为 1。
-
-## 语音、重排与决策服务
-
-以下四个模型调用入口需要配套 Agent 注册相应服务。插件每次调用都要在 `Model` 中指定模型配置名。Agent 校验输入和模型类型，并在响应的 `Model` 中返回实际使用的配置名。服务返回错误时，SDK 会一并返回已收到的有效结果。
-
-### 语音识别
-
-`speech.Transcribe` 将 `Audio` 中的语音转写为 `Text`。SDK 先用 `media.Grant` 为 Agent 授权，再将新令牌放入请求副本。授权失败时直接返回错误，调用方保留原令牌。
-
-### 语音合成
-
-`speech.Synthesize` 将 `Text` 合成为 `Audio`。`Voice` 留空时使用模型配置的声音。Agent 将 `Audio.Token` 授权给调用插件。有当前会话时，插件可将令牌作为 `message.MediaSource` 的 `MediaRef`，直接向该会话发送语音。
-
-### 文档重排
-
-`rerank.Documents` 按 `Query` 与各文档的相关性对 `Documents` 排序。`Results` 按 `Score` 降序排列，每个输入文档对应一项。用 `Index` 从原始 `Documents` 取回文档，下标从 0 开始。
-
-### 决策
-
-`decide.Ask` 针对同一段 `Input` 回答 `Questions` 中的具名问题。`Model` 可选 `decision` 或 `chat` 模型。配套 Agent 的 `@agent/ai.models` 选项来源支持将 `options_from.filter.type` 设为 `"chat,decision"`。对话模型自行估计概率，结果未经校准。
-
-`Answers` 与 `Questions` 同键。逐题先检查 `Refused`，为 `true` 时模型拒答，其余字段均为零值。正常回答的 `Probability` 或 `Score` 恰为 0 时，JSON 可省略该字段，SDK 解码后仍为 0。`InputTokens` 仅在供应商报告用量时提供。
-
-| 题型 | 输入 | 回答 |
-| --- | --- | --- |
-| `yes_no` | `Instructions` 描述判断条件 | `Probability` 为回答“是”的概率 |
-| `choice` | `Choices` 至少两项，选项名对应的说明可为空 | `Choice` 为概率最高的选项，`Probabilities` 按选项名索引 |
-| `score` | `Levels` 至少两级，从低到高排列 | `Score` 为从 0 开始的等级下标按概率加权的平均值，`Probabilities` 以 `"0"`、`"1"` 等为键 |
+`ai.decide` 可以使用 `decision` 或 `chat` 模型。为了让配置界面同时列出两类模型，`@agent/ai.models` 选项来源支持 `"chat,decision"` 形式的类型过滤。
 
 ## 会话上下文
 
-插件调用 `agent.GetContext` 获取 `agent.Context`。读取不启动 Run，也不写入历史。SDK 通过 `agent.ContextService` 调用 `@agent/agent.context`，官方 Agent 服务端另行实现。
+`agent.context` 返回会话的人格、摘要、近期对话与模型信息。读取不启动 Run，也不写入历史。
 
-`Session` 留空时由 Agent 从父调用取得会话。定时任务显式传入 `agent.ContextRequest{Session: session}`，其中 `session` 为会话 SID。两种调用都由 Agent 按 `hook_allowed_plugins`（默认 `["*"]`）检查插件身份，未获准返回 `errcode.PermissionDenied`。
-
-### 返回字段
-
-- `PersonaName` 是人格的稳定标识，`PersonaPrompt` 是人格提示。
-- `Summary` 是较早对话的压缩摘要，`RecentMessages` 是近期对话（`[]llm.Message`）。开启成员独立会话（`member_sessions`）时，历史、摘要与用户档案按成员隔离，会话笔记仍由全群共享。Agent 从可信调用上下文取得成员身份，插件不能自行指定。后台任务只提供群 SID 时，`Summary` 与 `RecentMessages` 均为空。
-- `ConfiguredModel` 是配置模型，`LastUsedModel` 是最近一次实际使用的模型，尚未调用时为空。`ReasoningEffort` 表示思考等级，未知时为空字符串。
+- **会话**：请求没有指定时，Agent 从父调用取得。定时任务没有父调用中的会话，必须指定。
+- **准入**：Agent 按 `hook_allowed_plugins`（缺省 `["*"]`）检查插件身份，未获准时返回 `PermissionDenied`。
+- **成员隔离**：开启 `member_sessions` 后，历史、摘要与用户档案按成员隔离，会话笔记仍由全群共享。Agent 从可信调用上下文取得成员身份，插件不能指定。
+- **只有群 SID 的后台任务**：`Summary` 与 `RecentMessages` 为空。
 
 ## SDK 包与服务目标
 

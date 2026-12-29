@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"io/fs"
+	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
@@ -15,6 +16,9 @@ type Records interface {
 	Enabled(context.Context, string) (bool, error)
 	Active(context.Context, string) (string, error)
 	RuntimeStatus(context.Context, string) (component.RuntimeStatus, error)
+	Retained(context.Context, string) ([]string, error)
+	Journals(context.Context, string) ([]component.Journal, error)
+	GenerationCreatedAt(context.Context, string, string) (time.Time, error)
 }
 
 // Reader 负责程序包目录、清单与安装记录的只读查询。

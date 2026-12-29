@@ -1,21 +1,12 @@
 package preferences
 
 import (
-	"net/http"
-	"sync"
-
-	"github.com/AlonaBot/AlonaBot/internal/core/github"
-	"github.com/AlonaBot/AlonaBot/internal/core/policy"
-	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	coreprefs "github.com/AlonaBot/AlonaBot/internal/core/preferences"
+	"github.com/AlonaBot/AlonaBot/internal/core/render"
 )
 
-// Handler 读取和更新全局设置与下载策略。
+// Handler 读取和更新全局设置、下载策略与渲染服务。
 type Handler struct {
-	AdminLock  *sync.Mutex
-	GitHub     *github.Client
-	HTTPClient *http.Client
-	Policy     *policy.Policy
-	Settings   *settings.File
-	Store      *state.Store
+	Render  *render.Service
+	Service *coreprefs.Service
 }

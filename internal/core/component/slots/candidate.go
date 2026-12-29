@@ -175,7 +175,8 @@ func (c *Controller) RecoverJournal(ctx context.Context) ([]string, error) {
 	return journal.New(c.journalOptions()).Recover(ctx)
 }
 
-// DoReload 在运行队列外排空已接纳的根事件，让旧 Handler 仍能唤醒依赖组件。
+// DoReload 等组件已接纳的根事件结束，再在运行队列中执行 apply；期间新到的根事件等到重载结束。
+// 等待在运行队列外进行，因为未结束的 Handler 可能还要通过队列唤醒依赖的组件。开发组件重启期间保留原路由。
 func (c *Controller) DoReload(ctx context.Context, id string, apply func(context.Context) error) error {
 	drained, finish, err := c.Bindings.waker.BeginReload(ctx, id)
 	if err != nil {

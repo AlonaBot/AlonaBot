@@ -1,6 +1,6 @@
 // Package policy 持久化命令策略、全局拒绝和工具策略。
 //
-// 策略服务从持久化覆盖计算实际准入，根状态库在写入工具策略时核对安装记录。状态库读写遵循 docs/agent/standards/state-store.md。
+// 策略服务从持久化覆盖计算实际准入，根状态库在写入工具策略时核对安装记录。状态库读写遵循 docs/standards/state-store.md。
 //
 // # 包的组成
 //

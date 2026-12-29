@@ -31,7 +31,7 @@ func (Command) TableName() string { return "command_policy" }
 
 // GlobalDeny 保存 Adapter 作用域中的用户或会话禁止；Kind 由策略服务校验。
 type GlobalDeny struct {
-	Kind      string `gorm:"column:kind;primaryKey"`
+	Kind      string `gorm:"column:kind;primaryKey"` // user 或 chat。
 	AdapterID string `gorm:"column:adapter_id;primaryKey"`
 	SubjectID string `gorm:"column:subject_id;primaryKey"`
 }

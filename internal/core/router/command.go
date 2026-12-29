@@ -367,7 +367,7 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 	return result.stopped()
 }
 
-// runCommand 执行命令、回复用法或 Handler 的自动回复，并交回实际调用和解码结果。
+// runCommand 执行命令、回复用法或 Handler 的自动回复，并返回实际调用和解码结果。
 func (r *Router) runCommand(ctx context.Context, c candidate, ev *pb.Event, event *trustedEvent, bind func(*pb.Event) (*pb.CommandInvocation, error), prefix string) dispatchResult {
 	started := time.Now()
 
