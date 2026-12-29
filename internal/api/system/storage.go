@@ -6,91 +6,44 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
+	"github.com/AlonaBot/AlonaBot/internal/core/storage"
 	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
 
-// Core 可清理的存储目标标识。
-const (
-	StorageTargetLogs       = "logs"
-	StorageTargetTraceDB    = "trace_db"
-	StorageTargetBuildCache = "build_cache"
-)
-
-// StorageLogs 描述磁盘轮转日志文件的当前占用。
-type StorageLogs struct {
-	Bytes int64 `json:"bytes"`
-	Files int   `json:"files"`
-}
-
-// StorageTraceDB 描述调用追踪与执行记录数据库的当前占用与状态。
-type StorageTraceDB struct {
-	Bytes   int64 `json:"bytes"`
-	Enabled bool  `json:"enabled"`
-	Running int   `json:"running"`
-}
-
-// StorageBuildCache 描述源码构建缓存与暂存目录的当前占用。
-type StorageBuildCache struct {
-	Bytes int64 `json:"bytes"`
-	Busy  bool  `json:"busy"`
-}
-
-// StorageSummary 汇总系统设置中展示的三类可清理存储占用。
-type StorageSummary struct {
-	Logs       StorageLogs       `json:"logs"`
-	TraceDB    StorageTraceDB    `json:"trace_db"`
-	BuildCache StorageBuildCache `json:"build_cache"`
-}
-
-// StorageClearResult 返回一次存储清理释放的字节数和最新占用快照。
-type StorageClearResult struct {
-	Target     string         `json:"target"`
-	FreedBytes int64          `json:"freed_bytes"`
-	Storage    StorageSummary `json:"storage"`
-}
-
-// Storage 提供日志、追踪库与构建缓存的磁盘占用查询与在线安全清理。
+// Storage 提供 Core 存储桶的通用占用查询与按标识在线清理能力。
 type Storage interface {
-	Inspect(ctx context.Context) (StorageSummary, error)
-	Clear(ctx context.Context, target string) (StorageClearResult, error)
+	List(ctx context.Context) (storage.ListResult, error)
+	Clear(ctx context.Context, id string) (storage.ClearResult, error)
 }
 
-// RegisterStorage 注册系统存储占用查询与清理路由。
+// RegisterStorage 注册通用存储桶列表与清理路由。
 func (s *Handler) RegisterStorage(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+httpapi.Prefix+"/core/storage", s.handleCoreStorage)
-	mux.HandleFunc("POST "+httpapi.Prefix+"/core/storage/clear", s.handleCoreStorageClear)
+	mux.HandleFunc("GET "+httpapi.Prefix+"/core/storage", s.handleCoreStorageList)
+	mux.HandleFunc("DELETE "+httpapi.Prefix+"/core/storage/{id}", s.handleCoreStorageDelete)
 }
 
-// handleCoreStorage 返回当前日志、追踪库和构建缓存的磁盘占用。
-func (s *Handler) handleCoreStorage(w http.ResponseWriter, r *http.Request) {
+// handleCoreStorageList 返回 Core 已登记存储桶的实时磁盘占用列表。
+func (s *Handler) handleCoreStorageList(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if s.Storage == nil {
 		response.Respond(w, nil, problem.Precondition("Core storage service is not configured"))
 		return
 	}
-	summary, err := s.Storage.Inspect(r.Context())
-	response.Respond(w, summary, err)
+	result, err := s.Storage.List(r.Context())
+	response.Respond(w, result, err)
 }
 
-// handleCoreStorageClear 校验目标并在线清理指定类型的日志、追踪库或构建缓存。
-func (s *Handler) handleCoreStorageClear(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Target string `json:"target"`
-	}
-	if err := response.Decode(r, &request); err != nil {
-		response.Respond(w, nil, err)
-		return
-	}
-	switch request.Target {
-	case StorageTargetLogs, StorageTargetTraceDB, StorageTargetBuildCache:
-	default:
-		response.Respond(w, nil, problem.Invalid("target must be logs, trace_db, or build_cache"))
-		return
-	}
+// handleCoreStorageDelete 按路径标识在线安全清理对应存储桶。
+func (s *Handler) handleCoreStorageDelete(w http.ResponseWriter, r *http.Request) {
 	if s.Storage == nil {
 		response.Respond(w, nil, problem.Precondition("Core storage service is not configured"))
 		return
 	}
-	result, err := s.Storage.Clear(r.Context(), request.Target)
+	id := r.PathValue("id")
+	if id == "" {
+		response.Respond(w, nil, problem.Invalid("storage bucket id is required"))
+		return
+	}
+	result, err := s.Storage.Clear(r.Context(), id)
 	response.Respond(w, result, err)
 }

@@ -284,33 +284,36 @@ func (s *Builder) InspectEnvironment(ctx context.Context) (BuildEnvironment, err
 	if err != nil {
 		return BuildEnvironment{}, err
 	}
-	cache, err := directorySize(filepath.Join(s.DataDirectory(), CacheDirectory))
+	cache, err := s.CacheAndStagingBytes()
 	return BuildEnvironment{GoSource: source, GoVersion: installed, ToolchainBytes: toolchain, CacheBytes: cache}, err
 }
 
 // CleanEnvironment 与源码构建共用互斥锁，删除完成后重新统计磁盘占用。
 func (s *Builder) CleanEnvironment(ctx context.Context, part string) (BuildEnvironment, error) {
-	parts := []string{ToolchainDirectory, CacheDirectory}
-	if part != "" {
-		if part != ToolchainDirectory && part != CacheDirectory {
-			return BuildEnvironment{}, problem.Invalid("part must be toolchain or cache")
+	if part != "" && part != ToolchainDirectory && part != CacheDirectory {
+		return BuildEnvironment{}, problem.Invalid("part must be toolchain or cache")
+	}
+	cleanToolchain := part == "" || part == ToolchainDirectory
+	cleanCache := part == "" || part == CacheDirectory
+	if cleanCache {
+		if _, _, err := s.CleanBuildCache(); err != nil {
+			return BuildEnvironment{}, err
 		}
-		parts = []string{part}
 	}
-	done, err := s.Gate.TryBeginWork()
-	if err != nil {
-		return BuildEnvironment{}, err
-	}
-	defer done()
-	if !s.lock.TryLock() {
-		return BuildEnvironment{}, problem.Precondition("a source build is running")
-	}
-	for _, name := range parts {
-		err = errors.Join(err, removeBuildDirectory(filepath.Join(s.DataDirectory(), name)))
-	}
-	s.lock.Unlock()
-	if err != nil {
-		return BuildEnvironment{}, err
+	if cleanToolchain {
+		done, err := s.Gate.TryBeginWork()
+		if err != nil {
+			return BuildEnvironment{}, err
+		}
+		defer done()
+		if !s.lock.TryLock() {
+			return BuildEnvironment{}, problem.Precondition("a source build is running")
+		}
+		err = removeBuildDirectory(filepath.Join(s.DataDirectory(), ToolchainDirectory))
+		s.lock.Unlock()
+		if err != nil {
+			return BuildEnvironment{}, err
+		}
 	}
 	return s.InspectEnvironment(ctx)
 }
