@@ -33,11 +33,13 @@ Core v0.8.0 继续使用组件协议 3 和 Admin API 3。升级前先检查使�
 `p.Config()` 读取基础配置，`p.Config(c)` 读取当前调用的配置，`p.Config(presetID)` 按组件方案 ID 读取。`config.ProfileOverrides(c)` 仍按配置文件 ID 返回覆盖。使用过开发版 `p.UpdateConfig(cfg)` 的插件需要改用链式写入，每次调用 `Apply()` 才提交。
 
 ```go
-// 以当前调用绑定的方案为目标。provider 须在组件的 Schema 中声明。
-err := p.UpdateConfig(c).Set("provider", "serper").Apply()
+// 示例字段 limit 在组件 Schema 中声明为可覆盖的整数。
+err := p.UpdateConfig(c).Set("limit", 50).Apply()
 ```
 
-声明了 `profile: true` 的可覆盖字段写入所选方案，其他全局字段写入基础配置。使用 `Reset("provider")` 清除方案覆盖，让它重新继承基础配置。若要明确更新基础配置，请用 `p.UpdateConfig().Set("provider", "serper").Apply()`。
+`p.UpdateConfig(c)` 以当前调用绑定的方案为目标。命名方案只接收标有 `profile: true` 的字段。`Reset("limit")` 可清除该方案的覆盖，恢复继承基础值。未绑定命名方案时，写入目标为基础配置。全局字段始终写入基础配置。
+
+用 `p.UpdateConfig().Set("limit", 50).Apply()` 直接更新基础配置时，字段须声明 `"reload": "hot"`，并在启动前注册 `p.OnConfigChanged`。需要重启的改动会返回 `FailedPrecondition`，请在管理界面保存并应用。详见[热更新示例](https://alonabot.github.io/docs/tutorial/config#apply-changes-without-restarting)。
 
 ## 管理客户端
 
