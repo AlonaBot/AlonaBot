@@ -39,7 +39,7 @@ err := p.UpdateConfig(c).Set("limit", 50).Apply()
 
 `p.UpdateConfig(c)` 以当前调用绑定的方案为目标。命名方案只接收标有 `profile: true` 的字段。`Reset("limit")` 可清除该方案的覆盖，恢复继承基础值。未绑定命名方案时，写入目标为基础配置。全局字段始终写入基础配置。
 
-用 `p.UpdateConfig().Set("limit", 50).Apply()` 直接更新基础配置时，字段须声明 `"reload": "hot"`，并在启动前注册 `p.OnConfigChanged`。需要重启的改动会返回 `FailedPrecondition`，请在管理界面保存并应用。详见[热更新示例](https://alonabot.github.io/docs/tutorial/config#apply-changes-without-restarting)。
+用 `p.UpdateConfig().Set("limit", 50).Apply()` 直接更新基础配置时，字段须声明 `"reload": "hot"`，并在启动前注册 `p.OnConfigChanged`。需要重启的改动会返回 `FailedPrecondition`，请在管理界面保存并应用。详见[热更新示例](https://alonabot.github.io/docs/tutorial/config#热更新配置)。
 
 ## 管理客户端
 
