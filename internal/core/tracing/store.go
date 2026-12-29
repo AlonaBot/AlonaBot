@@ -65,6 +65,7 @@ type Store struct {
 	writeGap     atomic.Bool
 	report       func(error)
 	queue        chan mutation
+	clear        chan clearRequest
 	wake         chan struct{}
 	stop         chan struct{}
 	done         chan struct{}
@@ -121,7 +122,7 @@ func Open(options logging.FileOptions, retention func() Retention, report func(e
 		connection, _ := db.DB()
 		return nil, errors.Join(fmt.Errorf("open read-only trace database: %w", err), connection.Close())
 	}
-	s := &Store{options: options, settings: retention, logRoot: root, db: db, reader: reader, changed: make(chan struct{}), held: make(map[*Span][]mutation), report: report, queue: make(chan mutation, queueCapacity), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	s := &Store{options: options, settings: retention, logRoot: root, db: db, reader: reader, changed: make(chan struct{}), held: make(map[*Span][]mutation), report: report, queue: make(chan mutation, queueCapacity), clear: make(chan clearRequest), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	if err := s.begin(replaced); err != nil {
 		connection, _ := db.DB()
 		readConnection, _ := reader.DB()
@@ -432,6 +433,9 @@ func (s *Store) run() {
 		case first := <-s.queue:
 			batch = append(batch[:0], first)
 			batch = s.drain(batch)
+		case req := <-s.clear:
+			req.done <- s.handleClear(req)
+			continue
 		case <-s.wake:
 			scan = true
 		case <-retry:

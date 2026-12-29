@@ -148,6 +148,9 @@ func (s *startup) httpRoutes(installer *componentops.Installer, editor *apply.Ed
 		System: &systemapi.Handler{
 			Host: c, CoreInfo: coreInfo, Gate: gate,
 			Telemetry: c.telemetry,
+			Storage: &coreStorage{
+				core: c, builder: builder, gate: gate,
+			},
 			Updater: &selfupdate.Updater{
 				Running: &c.background, Gate: gate, Limits: limits,
 				Catalog: reader, GitHub: downloads, Restart: c.RequestRestart,

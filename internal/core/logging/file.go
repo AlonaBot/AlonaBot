@@ -253,6 +253,61 @@ func (w *fileWriter) prune() {
 	}
 }
 
+// FileStats 描述日志目录中轮转日志文件的合计磁盘占用与数量。
+type FileStats struct {
+	Bytes int64
+	Files int
+}
+
+// stats 统计日志目录中全部轮转日志文件的总大小与个数。
+func (w *fileWriter) stats() (FileStats, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.opt.Dir == "" {
+		return FileStats{}, nil
+	}
+	files, err := w.list()
+	if errors.Is(err, os.ErrNotExist) {
+		return FileStats{}, nil
+	}
+	if err != nil {
+		return FileStats{}, err
+	}
+	var total int64
+	for _, f := range files {
+		total += f.size
+	}
+	return FileStats{Bytes: total, Files: len(files)}, nil
+}
+
+// clear 在文件写锁内清空全部日志文件，并重新打开当天的空日志文件。
+func (w *fileWriter) clear() (int64, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.opt.Dir == "" {
+		return 0, nil
+	}
+	files, err := w.list()
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	w.closeCurrent()
+	var freed int64
+	var removeErr error
+	for _, f := range files {
+		if err := os.Remove(filepath.Join(w.opt.Dir, f.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			removeErr = errors.Join(removeErr, err)
+			continue
+		}
+		freed += f.size
+	}
+	w.open(w.now().Format(dateLayout), 0)
+	return freed, removeErr
+}
+
 // close 关闭当前文件并停止写入。
 func (w *fileWriter) close() error {
 	w.mu.Lock()

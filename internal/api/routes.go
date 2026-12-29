@@ -64,6 +64,7 @@ func (s *Routes) Handler(authentication *auth.Auth) http.Handler {
 	mux.HandleFunc("GET "+httpapi.Prefix+"/core", s.System.Info)
 	mux.HandleFunc("GET "+httpapi.Prefix+"/core/telemetry", s.System.TelemetryReport)
 	s.System.RegisterLifecycle(mux)
+	s.System.RegisterStorage(mux)
 	mux.HandleFunc("GET "+httpapi.Prefix+"/core/changelog", s.Changelog.Core)
 	mux.HandleFunc("GET "+httpapi.Prefix+"/packages/{id}/changelog", s.Changelog.Package)
 	mux.HandleFunc("GET "+httpapi.Prefix+"/packages/{id}/icon", s.Packages.Icon)
