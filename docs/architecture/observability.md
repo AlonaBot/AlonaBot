@@ -1,58 +1,126 @@
 # 可观测性
 
-本页说明 Core 的调用追踪、诊断包、资源遥测与调试事件注入分别由哪些模块采集、保存与提供，面向维护追踪与日志代码、诊断导出、遥测采样或调试接口的贡献者。
-更新时机：追踪采集范围、日志归属、追踪库恢复或保留预算变化时；诊断数据来源、共用入口或脱敏所有者变化时；遥测采样对象、历史缓冲或读取端点变化时；调试事件的注入路径、观察器或锁外等待规则变化时。
+本页说明调用追踪、诊断包、资源遥测和调试事件注入分别怎样采集、由谁保存，面向维护日志、追踪、诊断或调试代码的贡献者。
+更新时机：采集范围、日志归属规则、恢复方式、保留预算或调试事件的执行路径变化时。
+
+| 数据 | 采集与保存 | 位置 | 查询 |
+| --- | --- | --- | --- |
+| 日志 | [`logging`](../../internal/core/logging) | `<data_dir>/logs/` 中的日志文件，近期日志另存内存 | [日志](../reference/management/observability/logs.md) |
+| 调用步骤 | [`tracing`](../../internal/core/tracing) | `<data_dir>/logs/trace.sqlite` | [追踪查询](../reference/management/observability/traces.md) |
+| Agent 执行记录 | `tracing` | 同上，按执行事件单独保存 | [观测与排障](../reference/management/observability/README.md) |
+| 模型用量 | [`usage`](../../internal/core/usage) 汇总，`state` 保存 | 状态库 `model_usage` | [观测与排障](../reference/management/observability/README.md) |
+| 资源用量 | [`telemetry`](../../internal/core/telemetry) | 内存 | `GET /api/v1/core/telemetry` |
 
 ## 调用追踪
 
-查询端点见[追踪查询与实时更新](../reference/management/observability/traces.md)。
+一次命令、事件或定时任务是一个 Trace，其中的每一步是一个 Span。追踪库只保存步骤，不保存消息正文和调用载荷。
+
+### 采集哪些步骤
+
+- 命令、事件、定时任务、延续与等待。
+- Service、Hook、工具调用与消息发送。
+
+每个步骤记录调用身份、状态、公开错误码和回执计数。Hook 步骤从准备请求开始，到校验回包结束，所以准备失败、还没有调用组件时也有记录。
+
+步骤是否采集与日志级别无关。日志级别只决定哪些日志写入文件。
+
+**空跑的周期任务不入库。** 一次执行成功、没有写日志、处理器内也没有调用其他步骤时算空跑。写入协程先把周期任务的步骤留在内存，出现失败、日志或后续步骤时才写入。因此运行中的周期任务可能暂时查不到，Core 异常退出时也不会留下它的记录。旧版本写入的空跑记录在启动后分批删除。
+
+### 日志归到哪次调用
+
+Core 与组件都把日志自动关联到当前调用，写日志的代码直接使用 `slog`，不需要传递编号。
+
+**组件的日志**按写日志的协程判断：
+
+| 写日志的位置 | 归属 |
+| --- | --- |
+| 回调协程，以及它启动的子协程、孙协程和 `iter.Pull` 迭代函数 | 当前调用，附带 `trace_id`、`call_id`、`route_id` 和子插件名 |
+| 回调返回或取消之后仍在运行的派生协程 | 只归组件 |
+| Event Bus 事件和生命周期回调 | 只归组件 |
+| `OnStart`、`OnReady` 中启动的 worker | 只归组件，执行之后提交的任务时也不关联那次调用 |
+| 第一个 SDK 回调之前启动的协程 | 进程的默认出口 |
+| worker 在 `pprof.Do` 内写的日志，以及在 `pprof.Do` 内创建的协程 | 进程的默认出口 |
+
+- 关联信息保存在 pprof 标签中，由子协程继承。回调协程自己在 `pprof.Do` 中替换标签时，改按协程编号查找，仍归当前调用。
+- 日志调用显式传入 `ctx` 时，以 `ctx` 所属的调用为准。
+- 嵌套回调结束后，后面的日志恢复归外层调用。
+- 默认出口在独立进程中归组件，在 `embedded.New().Run()` 中归 Core。
+
+**Core 的日志**归到当前步骤：
+
+- 调用取消或超时之后写出的日志仍归原步骤。这一点与组件不同，因为 Core 的收尾工作属于那次调用。
+- 后台循环、普通管理请求和入站消息摘要不属于任何步骤，单独显示。
+- 同一进程运行多个 Core 时，每个调用的日志写入它所属的 Core。
+- 关闭日志文件后没有追踪库，Core 日志仍然附带 `trace_id`。
 
 ### 嵌入启动
 
-嵌入启动（`embedded.New().Start(ctx)`）由宿主默认 `slog` 决定 Core 日志的级别和去向。Core 自身的日志不自动附加 `trace_id`，也不进入近期日志缓冲。组件的转发日志保留组件 ID 和调用关联，仍遵循本次 Core 的来源级别。嵌入启动关闭日志文件及调用追踪。
+`embedded.New().Start(ctx)` 把日志交给宿主程序的默认 `slog`，由宿主决定级别和去向：
 
-### 追踪库
+- 不写日志文件，不采集调用追踪，Core 的日志也不进入近期日志。
+- Core 自己的日志不附带 `trace_id`。
+- 组件的日志保留组件 ID 和调用关联，仍受 Core 的来源级别控制。
 
-日志文件启用时，Core 在 `logs/trace.sqlite` 记录命令、事件、定时、延续、等待、Service、Hook、工具和发送的调用边界。调高日志阈值只影响日志正文出口，Span 仍然采集。空跑的周期作业不入库：执行成功、没有写日志，处理器内也没有调用其他步骤。写入协程在作业结束前暂存其步骤，出现失败、日志或后续步骤时才写入，因此运行中的作业在此之前查不到，Core 异常退出也不留下记录。旧版本写入的空跑作业在启动后分批删除并归还空间。步骤保存可信身份、状态、公开错误码及回执计数。Span 不含正文。官方 Agent 的[执行记录](../reference/management/observability/logs.md#agent-执行记录)单独分组采集。
+### 日志与步骤怎样对应
 
-### SDK 回调的日志归属
+日志正文只保存在日志文件中，追踪库记录每条日志在文件中的位置。关联只使用两种可信来源：Core 自己的步骤，以及已认证 Session 与调用编号的对应关系。日志属性中自带的编号不作为依据。
 
-回调内直接使用 `slog.Info`、`slog.With` 或 `log.Print`。SDK 按 pprof 标签指针查找调用，子协程、孙协程和 `iter.Pull` 迭代函数继承同一登记。日志包含 `trace_id`、`call_id`、`route_id` 和适用的 `sub_plugin`。嵌套回调退出时恢复外层登记。显式调用上下文优先。
+正在写入的半行日志等写完整后再建立索引。Core 关闭前处理完已接纳的步骤，重启后从每个文件上次的位置继续。
 
-回调取消或返回后，派生协程只保留组件来源。`embedded.New().Run()` 通过弱引用保留组件出口，标签回收时清理登记。总线事件和生命周期回调只归组件。使用 `Start(ctx)` 时，宿主继续处理默认日志。
+### 丢失与恢复
 
-回调协程在 `pprof.Do` 中替换标签时，SDK 按协程编号查找调用。`OnStart`、`OnReady` 等回调内启动的 worker 只归组件，不关联之后提交任务的调用。首个 SDK 回调之前启动的协程、worker 在 `pprof.Do` 内的日志，以及在 `pprof.Do` 内创建的协程没有可继承的登记，使用进程默认出口（独立进程归组件，嵌入式 `Run()` 归 Core）。
+| 情况 | 处理 |
+| --- | --- |
+| 写入跟不上、失败，或范围无法恢复 | 记录一条采集缺口，查询结果会标明不完整 |
+| 步骤开始已写入，结束没有写入 | 写入恢复后补写，空闲时也会重试 |
+| Core 重启时步骤仍没有结束记录 | 标记为 `interrupted` |
+| 追踪库损坏 | 本次运行停止写入。下次启动把它改名为 `trace.sqlite.corrupt`，新建追踪库并重建现有日志的索引 |
 
-### Core 步骤与日志归属
+重建时只有日志文件可用。Core 写入日志的根标识可以恢复每个 Trace 包含哪些日志，原来的步骤标记为缺失。
 
-Core 在 Mux、组件调用及各执行起点采集步骤。一次 Hook 步骤覆盖请求准备和回包校验，即使准备失败、尚未发出组件调用也会保存。
+### 保留多久
 
-Core 接管默认日志时，调用协程内的普通 `slog` 日志自动关联当前步骤。Core 日志的 `trace_id` 只出现在记录根级，关闭文件日志时仍提供调用编号。多个接管默认日志的 Core 同进程运行时，已登记的调用按所属 Core 的出口和来源级别写入。Core 在调用取消或超时后写出的日志仍关联原步骤；组件回调此时只保留组件来源。后台循环、普通管理请求和入站摘要仍独立显示。
+| 内容 | 保留规则 |
+| --- | --- |
+| 日志文件 | `log.file.max_age_days` 与 `log.file.max_total` |
+| 追踪库 | 相同的两项设置，但单独计算占用。只计主数据库文件，WAL 文件另占少量空间 |
+| Agent 执行记录 | `log` 下的三项保留天数，占用计入追踪库 |
+| 模型用量 | 长期保存 |
 
-### 索引恢复与采集缺口
-
-日志正文留在原文件。Core 使用可信 Span，或认证 Session 与出站调用编号建立日志关联。日志的普通属性继续留在原文件，仍在追加的半行等待完整后再索引。关闭前排空已接纳变更，重启沿文件检查点补齐索引。写入落后、失败或无法恢复的范围写入采集缺口。
-
-已提交开始记录的步骤若丢失终态，writer 在仍有待回补终态时每秒检查写入是否恢复，空闲时也补写已观测结果；重启时仍未观察到结束的步骤标为中断。
-
-库损坏时当前运行停止追踪写入，启动时隔离至 `trace.sqlite.corrupt` 并重建保留日志的索引。文件中由 Core 写入的根标识可恢复为历史分组，并标记原 Span 已缺失。
-
-### 保留预算
-
-关闭 `log.file.enabled` 时停止文件与追踪详情写入；模型用量继续写入状态库。追踪库复用 `log.file.max_age_days`，使用独立一份 `log.file.max_total` 保留预算。预算只计主库文件，WAL 另占数 MiB。执行记录按 `log` 下的三项保留天数清理，共用该预算。recent、history 和 stream 的请求方式及响应结构独立于追踪库。
+`log.file.enabled` 关闭后，日志文件和追踪库都不再写入，模型用量不受影响。近期日志、历史日志和实时日志的接口不依赖追踪库。
 
 ## 诊断包采集
 
-命令与端点见[诊断包](../reference/management/observability/diagnostics.md)。
+[`internal/core/diagnostics`](../../internal/core/diagnostics) 收集日志、设置和组件环境，脱敏后写成 zip。命令、端点和包内文件见[诊断包](../reference/management/observability/diagnostics.md)。
 
-`internal/core/diagnostics` 负责诊断数据收集、脱敏与 zip 写入。`internal/api/diagnostics` 的诊断端点与 `cmd/alonabot` 的 `diagnose` 共用 `Write(ctx context.Context, w io.Writer, src Source, opts Options) error`。`Running` 复用当前 `state/component.Store` 与 Schema 回调；`Directory` 对已有 `core.lock` 的只读句柄用 `x/sys` 取得与 Core 相同的 flock / LockFileEx 独占锁，用现有 GORM/SQLite 只读查询主库及已有 WAL 的临时副本。诊断包复用 `state/component` 的记录类型、`contracts/configschema` 的迁移与秘密路径及 `internal/core/secret` 的引用格式；认证、HTTP 响应与 CLI 输出替换由各入口负责。
+两个入口使用相同的收集和脱敏规则，只有数据来源不同：
+
+| 来源 | 使用者 | 怎样读取 |
+| --- | --- | --- |
+| `diagnostics.Running` | 管理接口，经 `diagnostics.Service` | 使用 Core 已打开的状态库和当前运行状态 |
+| `diagnostics.Directory` | `alonabot diagnose`，在 Core 停止时 | 独占已有的 `core.lock`，只读查询数据库的临时副本。锁被占用时返回错误 |
+
+认证、HTTP 响应和输出文件的替换由各自的入口处理。两个入口都先写完整的临时文件再交付，中途失败不会留下损坏的 zip。
 
 ## 资源遥测采集
 
-`internal/core/telemetry` 负责后台周期采集 Core 主进程及各独立组件进程树（经 `internal/core/process.SampleTrees` 纯 Go 跨平台采集）的整机归一化 CPU%、常驻内存（RSS）与运行时间，并在内存中维护固定容量环形历史缓冲（零 SQLite 写入开销）。`internal/core/app` 装配采样器并注入 `system.Handler.Telemetry`，管理 API 经 `GET /api/v1/core/telemetry` 返回 `Sampler.Report` 的采样结果，同时 `GET /api/v1/core` 返回 Core 启动时刻 `started_at`。
+`internal/core/telemetry` 定期采集 Core 和每个独立组件的整棵进程树：
+
+- **内容**：CPU 占整机的百分比、常驻内存和运行时间。
+- **历史**：保存在内存中，点数固定，旧数据被覆盖。Core 重启后清空，不写数据库。
+- **启停**：只在开启 HTTP 监听时运行，Core 停止时先取消采样再停止组件。
+
+进程树的读取由 [`process.SampleTrees`](../../internal/core/process) 完成，采样对象由 `component/slots` 提供。
 
 ## 调试事件注入
 
-端点与 CLI 见[调试接口](../reference/management/observability/debug.md)。
+`POST /api/v1/debug/events` 把一个事件交给正在运行的实例，用来在没有真实平台消息时检查处理结果。端点与 CLI 见[调试接口](../reference/management/observability/debug.md)。
 
-调试事件经管理认证后的 `POST /api/v1/debug/events` 注入运行实例，复用入站身份、平台权限、媒体登记与正常路由，保留真实 Adapter 的接收游标。Router 的短期观察器按来源事件与 trace 汇总实际 Handler 的 Outcomes、调用前参数解析/准入的 Diagnostics 及实际发送回执；调试观察和平台调用在管理元数据写锁及 GC 临界区外等待，各自沿用实例代次、菜单 worker 与 Core 生命周期。真正元数据写入继续串行并按原顺序回收。请求结束或取消即释放观察器，Core 和组件继续运行。`sdk/debug` 对外转换标准 SDK 消息与结果；`plugintest.Connect` 只持有客户端 context。
+- **与真实事件相同**：入站身份核对、平台权限、媒体登记、路由和组件调用。组件会真的执行，消息会真的发送。
+- **不同之处**：事件编号以 `debug:` 开头，不推进 Adapter 的接收游标。
+
+Router 按事件编号和 Trace 收集这次事件的处理结果、参数与权限诊断和发送回执，作为响应返回。请求取消只结束收集，已经开始的处理继续执行。
+
+等待处理结果时不占用管理接口的写锁，所以长时间运行的 Handler 不会阻塞其他管理操作。
+
+`sdk/debug` 把结果转换为 SDK 的消息类型。`plugintest.Connect` 通过它连接已经运行的 Core，测试结束不会停止 Core。

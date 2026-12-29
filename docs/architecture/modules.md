@@ -1,65 +1,225 @@
 # 模块与职责
 
-本页列出各模块的路径、负责与不负责的内容，面向判断一件事归哪个模块的贡献者；多个模块协作完成的流程见本目录的其他页面。
-更新时机：新增顶层包或模块职责变化时。
+本页列出每个模块负责什么、相关的事归谁，面向判断一处改动该放在哪里的贡献者。
+更新时机：新增、改名或删除包，或模块职责变化时。
 
-Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用独立仓库与 module；`tests/` 独立运行本仓 Core CLI 的端到端测试。整合发行从官方组件仓库取最新正式资产，并在 `source.json` 记录实际版本。
+包之间允许的 import 见[依赖方向](dependencies.md)，多个模块协作的流程见[运行时流程](runtime/README.md)。包内的类型和函数用 `go doc ./internal/core/policy` 这样的命令查看。
 
-| 模块（路径） | 负责 | 不负责 |
+## 仓库与程序
+
+Core、SDK 与契约在本仓库的 `github.com/AlonaBot/AlonaBot` module 中。端到端测试和官方组件各有自己的 module。
+
+| 位置 | 负责 |
+| --- | --- |
+| `cmd/alonabot/` | 可执行入口，注入构建版本后交给 `internal/cli` |
+| `internal/cli/` | 命令行，每级命令一个目录。通过管理接口操作运行中的 Core，并映射退出码 |
+| `internal/cli/console/` | 终端 Adapter 与终端输入输出，`alonabot run` 和 `embedded` 共用 |
+| `internal/cli/development/` | 准备开发组件的描述与构建产物，执行离线检查和热重载 |
+| `embedded/` | 库模式的建造者，把 SDK 对象交给 Core 启动 |
+| `plugintest/` | 插件测试套件，在 `go test` 中启动真实 Core、测试 Adapter 与被测插件 |
+| `examples/` | 随 SDK 编译的示例插件与库模式示例 |
+| `tests/` | 独立的 module，运行 Core CLI 的端到端测试 |
+| `scripts/` | 发行构建与核对、平台验收、提交消息、注释和文档检查 |
+| `Dockerfile`、`docker-compose.yml`、`deploy/` | 容器镜像、整合包入口与安装脚本，只安装发行归档中的内容 |
+
+### 官方组件
+
+官方组件使用独立仓库，经 SDK 与 Core 通信。官方组件和预装组件的完整清单在 [`internal/core/trust`](../../internal/core/trust) 的 `official.yaml` 与 `preinstall.yaml`。
+
+| 仓库 | 负责 | 归 Core |
 | --- | --- | --- |
-| `contracts/` | `.proto` 源（`proto/`）与生成类型（`pb/alonabotv1`）、manifest/release/消息结构校验、原生消息资源模型与编解码（`message`）、定义 Schema 校验与资源定位（`validate`）、调度触发计算（`schedule`）、通用 Markdown 解析（`markdown`，Goldmark）、兼容 fixture；生成工具 `contracts/internal/protocgen`（只由 go:generate 运行） | 任何运行时 I/O、会话状态、平台/GORM 依赖 |
-| `internal/core/permission/` | 按可信身份求值，返回通过、拒绝或等待 HTTP 回调 | 执行组件回调 |
-| `sdk/internal/expr/` | 构造权限树，求值用户条件和 HTTP 回调 | 认证管理会话 |
-| `internal/shared/wire/` | 帧编解码、TCP/stdio 传输、Session 调用表、准入预算、优先通道、取消，以及 Adapter 交付的标准事件类型与载荷匹配 | 业务路由、权限、插件生命周期决策 |
-| `internal/shared/tune/` | 调优参数表：名称、缺省值、单位、约束与 `--args` 解析 | 参数的业务含义（由使用方实现） |
-| `internal/shared/clock/` | Scheduler 与 continuation 共用的真实时钟、手动时钟及当前时间/定时器/取消语义 | 协议帧的真实绝对期限、其他 Core 子系统的时间 |
-| `internal/shared/oslock/` | 跨进程 OS 独占文件锁（flock / LockFileEx），供 core.lock 与 runtime.lock 共用 | 锁的业务语义（何时加锁由调用方决定） |
-| `internal/shared/inproc/` | 库模式组件的启动参数和资源绑定；按 SDK 类型取得同进程和独立进程夹具的启动入口 | 启动流程本身（归 SDK 与 `internal/core/component/slots`） |
-| `internal/shared/logscope/` | 保存当前 goroutine 的日志上下文，嵌套登记结束后恢复外层，共用已绑定调用的日志标记 | 组件身份、调用编号和日志出口由调用方提供 |
-| `internal/core/build/pluginkit/` | 只读资源检查、构建、组件归档打包；通过临时模块视图选择 SDK 并链接内部资源 | 开发运行编排（归 `internal/cli/development`）、安装与预检（归 `internal/core/packages`） |
-| `sdk/internal/registry/` | SDK 运行时登记与状态：按上下文选择组件或独立进程默认 Session，持有激活信息、父调用、日志绑定、翻译目录和 Profile 快照读取入口，执行协议调用与能力检查；准备配置并提供配置视图；共享注册状态、HTTP 路由、Adapter 分派、RPC 流关联和固定服务客户端 | 连接与回调的生命周期、Session 的发布与撤销时机（归根 SDK）；公开 API（归各分类包） |
-| `sdk/`（含 `sdk/message`、`sdk/sqlitedb`、`sdk/gormdb`、`sdk/ai`、`sdk/agent` 等子包） | 组件侧 API：根包只放插件对象、按回调分类的 Context/Send、注册 builder、生命周期 Hook 与运行入口，动态任务、类型化 RPC、Event Bus、按钮、媒体、会话历史、工具、平台动作、选项来源、命令目录、包管理与 HTTP 路由按类别放在 `sdk/task`、`sdk/rpc`、`sdk/pubsub`、`sdk/button`、`sdk/media`、`sdk/conversation`、`sdk/tool`、`sdk/action`、`sdk/options`、`sdk/command`、`sdk/packages`、`sdk/web`，Rule、工具可见性判断、权限、事件声明、独立消息操作、翻译、组件目录与 Profile 覆盖分别归 `sdk/rule`、`sdk/visible`、`sdk/permission`、`sdk/event`、`sdk/send`、`sdk/i18n`、`sdk/component`、`sdk/config`；根包负责 Session 生命周期和 runtime.lock；公开消息与事件 API 使用 `sdk/message` 的消息、事件、`SendResult` 与媒体类型，会话字符串、消息句柄与用户字符串是 string，由 `sdk/message` 的 `SID`/`ParseSID`、`Ref`/`ParseRef`、`UID`/`ParseUID` 拼接与拆分，错误使用 `sdk/errcode`；受管 SQLite 的 `database/sql` 与 GORM 两个按需入口；`sdk/ai` 的子包提供文本生成、向量、语音、重排与决策服务，`sdk/agent` 提供 Run/RunStream，`sdk/agent/turn` 管理主动对话，`sdk/command/menu` 管理平台菜单，`sdk/platform` 负责实例发现与调用，`sdk/adapter/format` 声明和编解码扩展格式 | Core 状态库、管理凭证、其他插件 |
-| `internal/api/` | `Routes` 组合 HTTP 路由。配置、包和 Profile 各自提供独立的 `HTTPHandler` 与 `RPCHandler`，按入口校验权限并转换请求和响应 | 组件启停、配置提交和进程所有权 |
-| `internal/shared/httpapi/`、`internal/shared/debugevent/` | HTTP 路径、实例创建请求与带平台身份的调试回复 | 安装、休眠与更新策略 |
-| `internal/shared/concurrent/` | 受锁保护的状态和按键互斥 | 业务决策、进程与会话状态 |
-| `internal/core/` | 状态库与 core.lock、进程、RPC 编排、路由、权限、媒体、调度与配置 | 平台协议细节、插件进程内逻辑 |
-| `internal/core/component/` | `Installer` 处理安装、更新与回滚，`Lifecycle` 负责启停和卸载，`Inventory` 查询清单，`Sleep` 协调休眠与唤醒 | HTTP 解析、进程树监督 |
-| `internal/core/config/apply/` | `Editor` 维护 Pending 与发布操作，按阶段和事件决定转移，按原 Session 或已提交修订恢复 | HTTP 响应、路由注册 |
-| `internal/core/build/`、`internal/core/github/`、`internal/core/tasks/` | 分别拥有源码构建和工具链、下载及发行查询、后台任务结果与取消 | 组件代次切换 |
-| `internal/core/policy/` | 命令策略、全局拒绝名单与实例许可的判定和写入。`operators` 在同一把锁内更新管理员名单与全局拒绝名单，并把设置文件中的管理员发布到策略 | 请求解析、命令派发（归 `router`） |
-| `internal/core/preferences/`、`internal/core/render/` | 分别管理缺省语言、下载来源与 GitHub 设置，以及渲染服务的连接设置、状态检查和试渲染 | 设置文件的读写与校验（归 `settings`）、组件内的渲染请求（归 `sdk/render`） |
-| `internal/core/plugindata/` | 在组件锁内按代次读写组件的数据库、KV 与数据文件，生成导出归档 | Core 状态库、数据迁移与代次切换 |
-| `internal/core/agenttask/` | 列出和取消在线 Agent 的运行任务，转发工具确认并记录管理操作 | 任务执行（归 Agent）、后台任务（归 `tasks`） |
-| `internal/core/usage/` | 按时间和维度汇总模型用量，供管理接口与组件查询共用 | 用量明细的写入和扫描（归 `state`） |
-| `internal/core/component/launch/`、`internal/core/component/session/` | 准备清单、资源和 Bootstrap，绑定 Session 分发入口 | 当前运行槽的所有权 |
-| `internal/core/tracing/`、`internal/core/logging/` | 执行入口登记所属 Core、调用和当前步骤，日志出口恢复关联并统一写入。步骤采集和日志持久化随文件开关启用 | 业务结果由入口从原始返回值读取，组件日志由 SDK 提供调用身份 |
-| `internal/core/diagnostics/` | 诊断数据收集、脱敏与 zip 写入，见[诊断包采集](observability.md#诊断包采集) | 认证、HTTP 响应与 CLI 输出替换（归各入口） |
-| `internal/core/telemetry/` | 后台周期采集 Core 与组件进程树的资源用量并保存内存历史，见[资源遥测采集](observability.md#资源遥测采集) | 持久化（不写 SQLite） |
-| `internal/core/state/` | 打开与关闭状态库，装配业务 Store 并协调跨包事务，详见[状态归属](state-ownership.md) | 调用方的业务准入和运行时编排 |
-| `internal/core/component/slots/` | 组件运行槽、操作队列及退出裁决；编排候选、启停、唤醒及 Adapter 实例，向在线 Session 下发配置文件覆盖与日志级别，提供管理和遥测投影 | 进程树监督（归 `supervisor`）、Session 停止协议（归 `host`）、各业务分发表 |
-| `internal/core/profile/` | 配置文件快照、指派、覆盖校验和管理写入；读取派发准入、消息过滤、工具策略和平台设置，生成 Bootstrap 覆盖 | Session 通信（归 `component/slots`）、派发与唤醒 |
-| `internal/core/auth/` | 管理员凭据、首次领取、登录会话与页面请求授权 | 业务路由和组件配置 |
-| `internal/core/adapter/` | 账号能力、实例登记与事件接纳契约。`remote` 绑定远程 Session，`memory` 提供内存实现 | 事件派发与菜单任务调度（归 `router`） |
-| `internal/core/app/` | 装配 Core、插件 RPC、HTTP 和静态 WebUI，验证运行依赖并向运行槽登记开发组件。负责启动失败清理、停机和进程重启交接 | 开发构建、SDK 对象绑定、组件运行槽 |
-| `internal/cli/development/` | 从工程目录或 SDK 对象准备开发描述及 WebUI 文件系统，复用 pluginkit 检查和构建，编排离线 Session 与热重载 | Core 装配、进程级重启及组件运行槽 |
-| `internal/core/build/generate/` | 构建期与测试期的扫描器：扫描入口包、检查资源与注册入口，返回结构化绑定，按入口生成经 overlay 链接的只读资源查找代码；CLI 构建与 plugintest 的现场扫描共用 | 运行时资源读取（归 SDK）、写作者目录 |
-| `internal/shared/componentresources/` | 按入口选择 CLI 注入资源，或把代码中的 Metadata 与缺省身份装配为启动资源；从文件系统读取工程清单与资源，私有字段保留启动时报告的读取错误；每个 Session 显式绑定 | 工程扫描（归 `internal/core/build/generate`）、Assets 释放（归组件运行槽）、公开 Metadata 类型（归 `sdk/component`） |
-| `internal/shared/payloadschema/` | 共用源码类型与反射类型的 Service 和工具 JSON Schema 规则、规范化字节及任务参数检查 | 源码登记扫描与 SDK Handler 分派 |
-| `internal/cli/console/` | 终端 Adapter、终端识别和输入输出协调，CLI 与 `embedded.New().Run()` 共用 | 通用 Core 装配 |
-| `embedded/` | 库模式建造者及 Start、Run、Wait、Handler；从 development 取得 SDK 描述，交由 app 装配 Core | Core 装配和开发 CLI |
-| `sdk/adapter` | 冻结平台声明和发送分发；`NewBot` 在宿主进程中管理单个 Adapter 实例、游标文件、事件回调和 HTTP | Core 的插件、策略、媒体存储和命令路由 |
-| [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 官方 Agent 组件（`role: agent`）：对话循环、Provider、工具与 MCP、记忆、技能、定时任务与 `ai.generate`；只经 SDK 与 Core 通信，可被社区 Agent 替换 | Core 的工具策略、确认与会话存储（归 Core） |
-| [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) | 官方 Telegram Adapter 程序：接收、标准化、发送计划、能力与平台映射 | Core 策略、命令路由、游标持久化与按钮 token（归 Core） |
-| [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) | 官方 OneBot 11 Adapter 程序：正向与反向（经 Core 统一端口）WebSocket 连接、接收、标准化、发送计划、能力与平台映射，以及本地模拟服务 | Core 策略、命令路由与按钮 token（归 Core） |
-| `plugintest/` | 插件测试套件：从 `plugintest.New(t)` 链式设置后调用 `Start()`，在 `go test` 中启动真实 Core、测试 Adapter 与被测插件，每个 Harness 在自身范围按入口复用扫描结果，将绑定和测试 Adapter 的显式资源交给本次 Core。配置多平台账号与操作结果，按 trace 归属并行事件和媒体取件记录；Connect 经 sdk/debug 连接运行中的 Core | Core 的检查与派发（照常由 Core 执行，不另建路径） |
-| `internal/cli/` | 每级命令各占一个目录，`cli.go` 只注册直接子命令。管理客户端负责 HTTP 调用和退出码映射 | Core 业务状态与协议实现 |
-| `cmd/alonabot/` | 极薄可执行入口：注入构建版本并转交 `internal/cli` | 命令实现与业务逻辑 |
-| `examples/plugins/` | 随 SDK 编译的示例与集成样例 | 生产代码依赖 |
-| [alonabot-webui](https://github.com/AlonaBot/alonabot-webui) | 官方 WebUI 组件（`role: webui`，）：Vite + TypeScript + React 19 管理界面及 Go 后台进程；进程与同一份 `dist` 按平台同包发行 | Core 管理数据的所有权与写入规则（经 Admin API 操作） |
-| `Dockerfile`、`docker-compose.yml`、`deploy/` | 官方容器镜像、compose 整合包入口与 `install.sh` | Core 行为（镜像与脚本只安装发行归档的内容） |
+| [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 对话循环、模型接入、工具与 MCP、记忆、技能。可以换成其他 Agent | 工具策略、用户确认、会话存储 |
+| [alonabot-webui](https://github.com/AlonaBot/alonabot-webui) | 管理界面与它的后台进程 | 管理数据及写入规则 |
+| [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram)、[alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11)、[alonabot-adapter-qq](https://github.com/AlonaBot/alonabot-adapter-qq) | 连接平台，转换收到的事件和要发送的消息 | 权限策略、命令路由、按钮 token |
 
-## Agent Hook 与主动对话
+整合发行从这些仓库取最新的正式资产，实际版本记录在归档的 `source.json` 中，见[发行维护](../development/releasing.md)。
 
-Broker 为每次工具派发创建 `router.ToolCall`。派生调用沿用记录，回执向外层工具汇总。`core.tool.terminate` 只接受这次派发绑定的 `Invocation`，结束请求留在本层，由 Agent 决定是否继续。
+## 契约
 
-根 SDK 登记 Agent 钩子，`sdk/agent/hook` 声明运行、模型请求、一次性响应改写、流式正文改写和工具调用前后阶段，`sdk/agent/hook/compact` 声明压缩阶段。`sdk/agent/turn` 提交和控制轮次，Agent 负责执行和投递；通用增量关联与身份校验归 Core 通信层，当前能力状态见 [Agent API](../reference/agent/README.md)。
+`contracts/` 保存 Core 与组件共同遵守的格式。这里只有类型和纯函数，没有 I/O、会话状态和平台代码。
+
+| 包 | 内容 |
+| --- | --- |
+| `contracts/proto`、`contracts/pb/alonabotv1` | Protobuf 源文件与生成的 Go 类型，由 `contracts/internal/protocgen` 生成 |
+| `contracts/validate` | 协议消息的校验、定义 Schema 与资源定位 |
+| `contracts/manifest` | `plugin.yaml`、包内声明与组件依赖 |
+| `contracts/configschema` | 组件的配置声明、校验与变化分类 |
+| `contracts/message` | 消息片段、原生资源，以及它们的编码和解码 |
+| `contracts/markdown` | Markdown 到纯文本或富文本实体的转换 |
+| `contracts/adapterops` | Adapter 标准操作的目录与载荷 |
+| `contracts/command` | 菜单模式等 Core 与 SDK 共用的字符串取值 |
+| `contracts/debugapi` | 调试请求与响应 |
+| `contracts/execution` | Agent 执行记录与模型用量 |
+| `contracts/i18n` | 文案目录与占位符格式化 |
+| `contracts/kv` | 受管数据库中的键值表 |
+| `contracts/release` | GitHub Release 的版本与资产 |
+| `contracts/schedule` | 定时规则与下一次触发时刻 |
+
+## 共享包
+
+`internal/shared/` 保存 Core、SDK 与 CLI 都要用的实现。这些包不做业务决定。
+
+| 包 | 负责 | 由调用方决定 |
+| --- | --- | --- |
+| `wire` | 帧编解码、TCP 与 stdio 传输、Session 调用表、准入预算、优先通道和取消 | 路由、权限和组件生命周期 |
+| `tune` | 调优参数的名称、缺省值、单位、约束和 `--args` 解析 | 参数的业务含义 |
+| `clock` | 调度与会话等待使用的真实时钟和手动时钟 | 协议帧的期限仍用真实时间 |
+| `oslock` | 跨进程的独占文件锁 | 何时加锁 |
+| `concurrent` | 受锁保护的状态与按键互斥 | 锁保护什么 |
+| `inproc` | 同进程组件的启动参数、资源绑定和测试 Harness | 启动流程 |
+| `componentresources` | 读取组件的清单与资源，并绑定到 Session | 工程扫描归 `internal/core/build/generate` |
+| `payloadschema` | 从源码类型或运行时类型推导载荷 Schema | 登记与分派 |
+| `configenv` | 展开配置值中的环境变量引用 | 哪些字段允许引用 |
+| `logscope` | 把日志关联到当前 goroutine 的调用 | 组件身份、调用编号与日志出口 |
+| `httpapi` | 管理 HTTP 路径与请求格式 | 接口的行为 |
+| `debugevent` | 调试回复中的平台与账号身份 | 事件派发 |
+| `releasenotes` | 变更日志校验与发行说明生成 | 版本选择 |
+
+## SDK
+
+`sdk/` 是组件使用的 API。Core 状态库、管理凭据和其他插件的数据不经过这里。
+
+| 位置 | 负责 |
+| --- | --- |
+| `sdk` 根包 | 插件对象、各类回调的 Context、声明登记、生命周期 Hook 和运行入口。持有 Session 与 `runtime.lock` |
+| `sdk/adapter` | 平台接入接口与发送分发。`NewBot` 在宿主进程中运行单个 Adapter，不启动 Core |
+| `sdk/message`、`sdk/errcode` | 公开 API 共用的消息、事件、回执类型和错误码 |
+| 其他公开子包 | 每个包提供一类功能，如 `sdk/rpc`、`sdk/media`、`sdk/sqlitedb` |
+| `sdk/agent`、`sdk/ai` 及子包 | 调用已安装的 Agent 和模型服务，登记 Agent Hook |
+| `sdk/debug` | 连接运行中的 Core，发现和调用平台操作 |
+| `sdk/internal/registry` | 保存登记内容与 Session 状态。连接、回调和 Session 发布的时机由根包决定 |
+| `sdk/internal/expr` | 构造权限条件并求值用户条件与 HTTP 回调。登录会话的认证归 Core |
+
+每个子包的用途见[依赖方向的 SDK 一节](dependencies.md#sdk)。用法见[组件开发文档](https://alonabot.github.io/docs/tutorial/project)。
+
+## 管理 API
+
+`internal/api/` 校验请求、检查权限并转换响应，业务由对应的 Core 包完成。`Routes` 组合全部 HTTP 路由。
+
+配置、程序包和配置文件还接受插件发起的请求，这三个包各有一个 `HTTPHandler` 和一个 `RPCHandler`。
+
+| 包 | 管理的内容 | 业务所在的 Core 包 |
+| --- | --- | --- |
+| `access` | 权限策略、管理员名单、全局拒绝名单 | `policy`、`policy/operators` |
+| `build` | 源码构建环境 | `build` |
+| `changelog` | 发行记录 | `changelog` |
+| `chats` | 会话记录 | `chat` |
+| `configuration` | 组件配置、秘密与配置选项 | `config/apply`、`options` |
+| `data` | 组件的数据库与数据文件 | `plugindata` |
+| `debug` | 调试事件与平台调用 | `router` |
+| `diagnostics` | 诊断包 | `diagnostics` |
+| `instances` | Adapter 实例 | `component/instances` |
+| `jobs` | 定时任务 | `scheduler` |
+| `live` | 运行中的 Agent 任务与工具确认 | `agenttask`、`tool` |
+| `logs` | 日志、调用追踪与执行记录 | `logging/admin`、`tracing` |
+| `packages` | 组件的安装、启停、版本与页面 | `component` |
+| `preferences` | 语言、下载来源、GitHub 与渲染服务设置 | `preferences`、`render` |
+| `profiles` | 配置文件与会话指派 | `profile/edit`、`profile` |
+| `system` | Core 状态、更新、重启与停机 | `selfupdate`、`lifecycle`、`telemetry` |
+| `tasks` | 后台任务 | `tasks` |
+| `tools` | 工具授权 | `tool`、`tool/policies` |
+| `usage` | 模型用量 | `usage` |
+
+## Core
+
+`internal/core/` 保存状态、监督组件进程，并执行路由、权限、调度和配置。平台协议和插件内部逻辑不在这里。下表省略 `internal/core/` 前缀。
+
+### 装配与进程
+
+| 包 | 负责 | 相关职责 |
+| --- | --- | --- |
+| `app` | 装配 Core、插件 RPC 与 HTTP，处理启动失败、停机和进程重启 | 开发构建归 `internal/cli/development`，运行槽归 `component/slots` |
+| `component/slots` | 持有运行槽和操作队列，执行启动、停止、重载和休眠，管理运行中的 Adapter 实例 | 进程归 `supervisor`，Session 停止步骤归 `host` |
+| `supervisor` | 启动和停止一个组件的完整流程，记录活动引用 | 候选与恢复归 `journal` |
+| `host` | 一个 Session 的握手、准备、激活与停止 | 进程归 `process`，持久状态归 `state` |
+| `process` | 启动子进程，回收整棵进程树 | 不是安全沙箱 |
+| `component/session` | 装配完成后开放固定服务与 Adapter 私有服务 | 当前运行槽归 `component/slots` |
+| `component/launch` | 准备清单、资源与启动参数 | 启动归 `component/slots` |
+| `idle` | 判断组件能否休眠、是否空闲够久 | 停止归 `component/slots` |
+| `lifecycle` | 让 Core 更新、停机与组件操作互斥 | 操作本身归各业务包 |
+| `selfupdate` | 校验并替换 Core 程序 | 重启归 `app` |
+| `tasks` | 执行可取消的后台操作并保存结果 | Agent 任务归 `agenttask` |
+| `httpproxy` | 把 HTTP 请求代理到当前已激活的组件 | 主机与路径分派归 `webhost` |
+| `webhost` | 分派站点、组件与媒体请求，隔离组件响应 | 管理认证归 `auth` |
+
+### 组件安装与版本
+
+| 包 | 负责 | 相关职责 |
+| --- | --- | --- |
+| `component` | `Installer` 安装、更新与回滚，`Lifecycle` 启停与卸载，`Inventory` 查询，`Sleep` 核对休眠资格并手动休眠或唤醒 | HTTP 解析归管理 API |
+| `component/catalog` | 只读查询程序包目录、清单与安装记录 | 写入归 `component` |
+| `component/instances` | Adapter 实例的归属、配置和启停 | 运行中的实例归 `component/slots` |
+| `packages` | 解压并检查安装包，移入不可变的包目录 | 下载归 `github`，登记归 `component` |
+| `github` | 查询与下载 GitHub 发行，协调访问限额 | 安装归 `component` |
+| `trust` | 官方组件与预装组件的清单 | 来源信任的登记归 `component` |
+| `build` | 从源码构建组件，维护 Go 工具链与缓存 | 代次切换归 `journal` |
+| `build/pluginkit` | 创建、检查、构建和打包组件工程 | 开发运行归 `internal/cli/development` |
+| `build/generate` | 扫描组件源码，生成构建时链接的资源 | 运行时读取归 SDK，不写入作者的工程目录 |
+| `candidate` | 复制受管数据库，准备候选资源 | 提交归 `journal` |
+| `journal` | 准备、提交、激活候选代次，失败时恢复 | 运行槽归 `component/slots` |
+| `gc` | 回收没有引用的代次、程序包与秘密 | 引用关系由状态库决定 |
+| `plugindata` | 读写组件的数据库、KV 与数据文件，生成导出归档 | 数据迁移归组件，代次切换归 `journal` |
+| `changelog` | 按语言读取 Core 与组件的发行记录 | 文件校验归 `internal/shared/releasenotes` |
+
+### 消息与调用
+
+| 包 | 负责 | 相关职责 |
+| --- | --- | --- |
+| `router` | 识别调用身份，匹配路由，派发事件，分流固定服务 | 唤醒组件归 `component/slots` |
+| `broker` | 把 Service 与工具调用转发到目标组件 | 工具策略归 `tool` |
+| `pubsub` | Event Bus 的发布准入与逐订阅者队列，不持久化 | 离线事件不补发 |
+| `hook` | 执行三个阶段的 Hook，阻止 Hook 内再次触发 | Agent Hook 由 Agent 执行 |
+| `continuation` | 延续调用与等待用户的下一条消息 | 等待只在内存中 |
+| `scheduler` | 保存并触发定时任务 | 触发规则归 `contracts/schedule` |
+| `adapter` | 平台实例的接口与登记。`remote` 包装独立进程，`memory` 供测试使用 | 事件派发与菜单归 `router` |
+| `message` | 核对发送目标与许可，发送、编辑和撤回消息 | 平台转换归 Adapter |
+| `message/summary` | 把消息与事件写成一行摘要 | 显示开关归 `settings` |
+| `media` | 媒体对象、授权、发送租约与暂存配额 | 平台取件归 Adapter |
+| `buttons` | 签发按钮 token，区分插件动作与 Core 确认 | 点击权限归 `router` |
+| `tool` | 工具目录、调用策略与用户确认 | 执行归组件 |
+| `tool/policies` | 校验工具授权并整批提交 | 判定归 `tool` |
+| `options` | 查询配置选项的来源 | 配置值的保存归 `config` |
+| `agenttask` | 查询和取消 Agent 的运行任务，转发工具确认，记录管理操作 | 任务执行归 Agent |
+| `conversation` | 按插件保存 Agent 会话条目 | 对话内容与压缩归 Agent |
+| `chat` | 查询已观察到的聊天，查询和清理延续对话 | 会话指派归 `profile` |
+| `i18n` | Core 发给聊天用户的双语文案 | 组件文案归组件 |
+
+### 身份、策略与设置
+
+| 包 | 负责 | 相关职责 |
+| --- | --- | --- |
+| `auth` | 管理员凭据、首次领取、登录会话与页面授权 | 接口权限归管理 API |
+| `permission` | 按可信身份求值权限条件，结果为通过、拒绝或等待组件回调 | 执行回调归 SDK |
+| `policy` | 命令策略、全局拒绝名单与实例许可 | 命令派发归 `router` |
+| `policy/operators` | 在同一把锁内更新管理员名单与全局拒绝名单 | 判定归 `policy` |
+| `profile` | 配置文件快照、会话指派、插件开关与覆盖 | 通知在线组件归 `component/slots` |
+| `profile/edit` | 校验并写入覆盖，发布后重载受影响的组件 | 读取归 `profile` |
+| `settings` | 读写与校验 `core_config.json` | 组件配置归 `config` |
+| `preferences` | 缺省语言、下载来源与 GitHub 设置 | 文件读写归 `settings` |
+| `render` | 渲染服务的连接设置、状态检查与试渲染 | 组件的渲染请求归 `sdk/render` |
+| `config` | 组件配置文档与 Pending 编辑 | Schema 校验与生效归 `config/apply` |
+| `config/apply` | 配置的草稿、发布与恢复 | 组件内的资源切换归组件 |
+| `secret` | 配置中的秘密引用 | 秘密字段由配置 Schema 声明 |
+
+### 状态、日志与诊断
+
+| 包 | 负责 | 相关职责 |
+| --- | --- | --- |
+| `state` 及子包 | 打开状态库、迁移、组合业务 Store、协调跨表事务，见[状态归属](state-ownership.md) | 业务准入归调用方 |
+| `logging` | 汇集 Core 与组件的日志，写入控制台、文件和近期缓冲 | 组件日志的调用身份由 SDK 提供 |
+| `logging/admin` | 查询历史日志，保存和同步日志级别 | 写日志归 `logging` |
+| `tracing` | 记录调用步骤并单独存库，见[调用追踪](observability.md#调用追踪) | 业务结果由各入口报告 |
+| `diagnostics` | 收集诊断数据、脱敏并写出 zip，见[诊断包采集](observability.md#诊断包采集) | 认证与 HTTP 响应归管理 API |
+| `telemetry` | 采集进程树的资源用量，见[资源遥测采集](observability.md#资源遥测采集) | 历史只在内存中 |
+| `metrics` | 按组件、种类和原因累计计数 | 计数只在内存中 |
+| `usage` | 按时间和维度汇总模型用量 | 明细的写入与扫描归 `state` |
+| `problem` | 跨业务共用的错误分类 | HTTP 状态码归管理 API |
+
+## Agent 与 Core 的分工
+
+以下几件事由 Agent、SDK 和 Core 共同完成，当前能力见 [Agent API](../reference/agent/README.md)。
+
+- **工具回执**：Broker 为每次工具派发创建一个 `router.ToolCall`。工具内部发起的调用沿用它，嵌套工具的回执同时计入外层工具。
+- **结束本轮**：工具可以用 `core.tool.terminate` 请求结束本轮，只对它自己这次调用有效。是否继续由 Agent 决定。
+- **Agent Hook**：`sdk/agent/hook` 声明运行、模型请求、响应改写和工具调用各阶段，`sdk/agent/hook/compact` 声明压缩阶段。根包登记这些 Hook，Agent 执行它们。
+- **主动对话**：`sdk/agent/turn` 提交和控制轮次，Agent 执行并投递结果。Core 核对调用身份并关联增量消息。

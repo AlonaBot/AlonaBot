@@ -1,48 +1,125 @@
 # 状态归属
 
-本页列出各类持久状态的位置与唯一所有者，以及跨表事务和运行中的配置发布，面向修改状态库、数据目录或配置发布的贡献者。
-更新时机：新增持久状态或状态所有者变化时。
+本页列出每一类状态存在哪里、由谁写入，以及跨表事务和配置发布的步骤，面向修改状态库、数据目录或配置发布的贡献者。
+更新时机：新增或移动一类状态、写入方变化，或配置发布的步骤变化时。
 
-全部数据表及所属包见[数据库表结构](database-schema.md)。
+每张数据表的用途见[数据库表结构](database-schema.md)，读写写法见[状态库规范](../standards/state-store.md)。
 
-| 状态 | 唯一所有者 |
+## 状态归属
+
+每一类状态只有一个所有者。其他代码通过所有者读写，不直接改动文件或数据表。包名省略 `internal/core/` 前缀。
+
+### 状态库
+
+`<data_dir>/state.sqlite` 由 `state` 打开和关闭。
+
+| 状态 | 所有者 |
 | --- | --- |
-| `state.sqlite` 的 `model_usage` 与 `logs/trace.sqlite` 的 `executions` | `state` 按上游请求 ID 长期保存用量；`tracing` 按事件 ID 保存详情、正文与媒体。 |
-| `<data_dir>/core.lock` 与 `state.sqlite` | 根包 `internal/core/state` 持有锁和连接，管理打开及关闭。锁的获取、连接设置与 PRAGMA、只读预检、文件权限、数据库日志、事务入口和共用错误及列名归 `state/database`。迁移列表、历史表模型和数据转换归 `state/migration` |
-| 安装、代次、Active、启用状态、生效配置、修订号与操作、Pending、秘密引用、Journal、路由快照、运行状态、Adapter 实例授权、预装标记、插件操作锁 | `state/component` |
-| Profile（含平台设置和会话访问属性）、字段覆盖、插件开关、工具与会话指定 | `state/profile` |
-| 聊天目录、命令菜单、Adapter 游标 | `state/chat` |
-| 独立 Bot 的接收游标 | `sdk/adapter` 在 `<data_dir>/.alonabot-cursors/<adapter>/<instance>.cursor` 保存不透明游标。启动读取前独占同目录的 `.cursor.lock` 文件，停机排空后释放锁。`OnEvent` 返回后原子替换游标。临时数据目录由 Bot 清理。 |
-| 命令策略、全局拒绝、工具策略 | `state/policy` |
+| `<data_dir>/core.lock`、数据库连接、文件权限与事务入口 | `state/database`，由 `state` 组合 |
+| 迁移与历史表结构 | `state/migration` |
+| 安装、代次、启用状态、生效配置、Pending、配置发布、秘密引用、Journal、路由快照、运行状态、Adapter 实例授权、预装标记与组件操作锁 | `state/component` |
+| 配置文件（Profile）、会话指派、字段覆盖、组件与工具开关、会话访问设置 | `state/profile` |
+| 聊天目录、命令菜单、Adapter 接收游标 | `state/chat` |
+| 命令策略、全局拒绝名单、工具策略 | `state/policy` |
 | 静态任务状态、动态任务 | `state/schedule` |
-| 组件会话历史 | `state/conversation` |
+| 组件的会话历史 | `state/conversation` |
 | 按钮 token | `state/button` |
 | 管理员凭据、登录会话 | `state/admin` |
-| `<data_dir>/logs/trace.sqlite` 与日志文件位置 | `internal/core/tracing` 单协程维护追踪、Span、位置检查点与更新水位；原文及分卷由 `internal/core/logging` 拥有。追踪查询使用独立只读连接和固定日志目录中的普通文件句柄。`internal/api/logs` 管理 HTTP 游标和实时连接。只有位置重建推进日志位置修复代次，常规保留和关联更新保持游标有效。 |
-| 组件当前运行槽、退出证据、操作队列及管理和遥测投影 | `internal/core/component/slots`。槽在取得监听器或进程资源时登记。退出须确认 SDK 入口返回，或领头进程已回收且整棵进程树已清空。资源全部归还后才能替换运行槽。 |
-| 单次组件候选、数据库和 PREPARED Session | `internal/core/journal` 按单次操作准备并登记资源。提交前由 Journal 中止和回收。状态库原子发布 Active 后，`internal/core/component/slots` 接收候选的真实进程和 Session 结果。 |
-| WebUI 组件、组件图标与配置示例图片（不可变包目录） | `internal/core` 只读提供；内容归组件发布者 |
-| 官方 WebUI 的主题、语言与侧栏偏好（按源保存于 `localStorage`） | `alonabot-webui` 的浏览器端 |
-| `<plugins>/<id>/runtime.lock`、插件受管 DB 连接 | 插件进程内的 `sdk` |
-| 插件业务数据（受管 SQLite 候选文件） | 插件；Core 只负责候选复制与准入 |
-| `_alonabot_kv` | `contracts/kv` 定义表结构与键值约束，`sdk/sqlitedb` 初始化，插件经 `sdk/kv` 管理键值。表随受管 SQLite 处理。 |
-| `<data_dir>/toolchain/`、`<data_dir>/cache/`（源码构建的 Go 工具链与 GOCACHE、GOMODCACHE 等缓存） | `internal/core/build` |
-| `<data_dir>/plugin_data/<id>/` | `internal/core/component/slots` 在启动时创建并下发路径（离线 `test` 由 CLI 准备临时目录），`internal/core/component` 清理；文件由插件管理 |
-| 插件自管的外部数据（外部数据库、框架外文件） | 插件；Core 不创建、不校验、不备份 |
-| Agent 的人格表 `persona`、会话目录 `conversation_record` 与记忆 | 官方 Agent 的受管库：人格表与会话目录纳入初始迁移 ID:1，记忆保留 ID:2。会话正文归 Core，Agent 在追加成功后记录完整会话键，目录清理与追加/reset 复用会话锁。 |
+| 模型用量 | `state` |
 
-根包协调 `Uninstall`、`DeleteUnreferencedGeneration`、`DeleteInstanceState`、`DeleteChat`、`RewriteProfileFieldReferences` 和 `SetToolPolicy`。这些操作跨越表的归属，需要共享一个事务，让外键清理、写入和校验一起提交或回滚。
+### 数据目录中的其他文件
 
-`PurgeObjects` 在根包汇总卸载预览，沿用事务外逐表查询。完全清理时，管理层另查由安装外键级联删除的 Profile 记录，并排序后交给调用方确认。
+| 位置 | 所有者 | 说明 |
+| --- | --- | --- |
+| `core_config.json` | `settings` | Core 设置，管理接口和 Core 都经它写入 |
+| `admin_token` | `auth` | 首次启动生成的管理员令牌 |
+| `packages/` | `packages` 创建，`gc` 回收 | 不可变的程序包，图标、页面和示例图片从这里只读提供 |
+| `plugins/<id>/` | `candidate` 准备数据库候选，`config` 写入配置快照 | 组件运行时由 SDK 持有其中的 `runtime.lock` 和数据库连接 |
+| `plugin_data/<id>/` | `component/slots` 在启动组件时创建，`component` 清理 | 文件内容归组件。离线 `test` 命令改用临时目录 |
+| `media/` | `media` | 暂存的媒体，随 Session 和配额回收 |
+| `runtime/reply.sqlite` | `message` | 回复修饰，每次启动重建 |
+| `logs/alonabot-<日期>.log` | `logging` | 日志原文与分卷 |
+| `logs/trace.sqlite` | `tracing` | 调用步骤、日志位置与 Agent 执行记录 |
+| `toolchain/`、`cache/` | `build` | 源码构建用的 Go 工具链与缓存 |
 
-Core 的事件队列在内存中，日志保存消息摘要，运行期回复数据库保存消息键、前缀和提及。Core 不维护完整消息链历史。`state.sqlite` 中的组件会话历史按原文保存和返回组件提交的 JSON，对其中自存的消息链不做迁移。组件自管的 SQLite、KV 或文件也可能保存消息链。
+### 只在内存中的状态
+
+| 状态 | 所有者 | 说明 |
+| --- | --- | --- |
+| 运行槽、操作队列、退出结果 | `component/slots` | 从取得进程或监听器时登记，资源全部归还后才能换成新的运行槽 |
+| 准备中的候选 | `journal` | 提交前由它中止和清理。提交后进程与 Session 移交给 `component/slots` |
+| 排队的事件 | `router` | Core 停止后不保留 |
+| 日志与追踪查询的实时连接 | `internal/api/logs` | 游标交给客户端保存 |
+| 资源遥测历史、计数器 | `telemetry`、`metrics` | 重启后清空 |
+
+运行槽可以替换的条件是旧组件确认退出：同进程组件的 SDK 入口已返回，或独立进程已回收并且整棵进程树已清空。
+
+### 组件自己的状态
+
+| 状态 | 所有者 | Core 做什么 |
+| --- | --- | --- |
+| 受管 SQLite 中的业务表 | 组件 | 复制候选、控制何时打开，不修改内容 |
+| 键值表 `_alonabot_kv` | 组件经 `sdk/kv` 读写 | 表结构由 `contracts/kv` 定义，`sdk/sqlitedb` 建表 |
+| 外部数据库与自行管理的文件 | 组件 | 不创建、不校验、不备份 |
+| Agent 的人格、会话目录与记忆 | `alonabot-agent` 的受管数据库 | 只保存会话正文 |
+| WebUI 的主题、语言与侧栏偏好 | 浏览器的 `localStorage` | 不参与 |
+| 独立 Bot 的接收游标 | `sdk/adapter`，位于 `<data_dir>/.alonabot-cursors/<adapter>/<instance>.cursor` | 独立 Bot 不启动 Core |
+
+独立 Bot 启动时锁定同目录的 `.cursor.lock` 文件，停止时在回调全部返回后释放。`OnEvent` 成功返回后才保存新游标，返回错误或 panic 时保留旧游标。
+
+### Core 不保存完整消息
+
+- 事件队列只在内存中，日志只记录消息摘要。
+- 回复修饰库只保存消息标识、前缀和提及。
+- `conversation_entry` 按原文保存组件提交的 JSON。组件在其中或自己的数据库中保存消息链时，格式升级由组件处理。
+
+## 跨表事务
+
+一次操作需要修改多个业务包的表时，由 `state` 根包开启事务，让全部写入一起提交或回滚：
+
+| 方法 | 一起修改的内容 |
+| --- | --- |
+| `Uninstall` | 停用组件，标记卸载，按范围清理数据与配置 |
+| `DeleteUnreferencedGeneration` | 确认没有引用后，删除代次和秘密路径 |
+| `DeleteInstanceState` | 已删除实例的游标、会话指派和访问名单引用 |
+| `DeleteChat` | 聊天目录条目和它的会话指派 |
+| `RewriteProfileFieldReferences` | 配置文件覆盖和 Pending 中对旧值的引用 |
+| `SetToolPolicy` | 核对安装记录后保存整批工具策略 |
+
+`PurgeObjects` 只列出卸载会清理的内容，供管理员确认。完全清理还会删除引用这个组件的配置文件记录，管理层另外查询并列出它们。
 
 ## SDK 键值与数据目录
 
-`sdk/kv` 提供基于 Session 的键值存储；`component.DataDir(ctx)` 优先按 `ctx` 选择所属 Session，同进程插件各取自己的目录，独立进程在 `ctx` 未绑定时使用默认 Session。SQLite 驱动随 `sdk/sqlitedb`、`sdk/gormdb` 或 `sdk/kv` 按需链接，SDK 根包不引入驱动。
+- `component.DataDir(ctx)` 返回 `ctx` 所属组件的目录，所以同进程的多个组件各用自己的目录。独立进程的 `ctx` 没有绑定组件时，使用进程自己的 Session。
+- SQLite 驱动只由 `sdk/sqlitedb`、`sdk/gormdb` 和 `sdk/kv` 链接。组件不导入它们时，程序中没有数据库驱动。
 
 ## 运行中的配置发布
 
-`internal/core/config/apply` 拥有配置 apply 的逐组件操作，RPC 等待位于 Core 元数据运行循环外。`state/component` 在 `active_config` 一行保存当前代次、修订号和完整生效配置，在 `config_operation` 保存发布操作，代次提交同事务替换生效配置。运行读取经 `EffectiveGenerationConfig` 与 `EffectiveGenerationSecretPaths` 取当前值；回滚继续读取原始 `GenerationConfig`。GC 同时保护生效配置、Pending 和未完成操作的秘密引用。旧热更新内容随生效配置替换，代次初始配置仍由 `generation` 保留。
+`config/apply` 负责发布配置。热更新时先由运行中的组件确认，再更新状态库，避免状态库记录了组件没有采用的配置。用户可见的规则和端点见[组件配置更新](../reference/management/components/config-updates.md)。
 
-`contracts/configschema` 按准备后的实际变化分类；`sdk.config.prepare/apply/discard/status` 复用 REQUEST/RESPONSE，原 Session 按 operation ID 保存结果。SDK 通过一个原子快照发布基础配置、有效 Profile 覆盖及基础修订，所有 Context 在建立调用时只读一次。组件的资源切换归 `OnConfigChanged`，Profile 原有即时覆盖入口保持原义。
+1. 在组件锁内核对操作编号与基线。编号相同时返回上次的结果，基线不是当前生效配置时拒绝。
+2. 创建 `config_operation` 记录，请求组件准备候选（`sdk.config.prepare`）。准备只校验和转换，不影响组件当前使用的配置。
+3. 复核组件返回的配置，把秘密值换成引用后保存候选。`contracts/configschema` 根据变化的字段决定热更新还是重启。
+4. 执行更新：
+   - **热更新**：请求组件应用（`sdk.config.apply`）。组件确认后，同一个事务写入 `active_config`、结束操作并删除 Pending。
+   - **重启**：丢弃组件中的候选，按[重载流程](runtime/hibernation.md#重载期间的请求)用新配置启动组件。
+
+已休眠的组件先唤醒再按上面的步骤处理。组件已停用或启动失败时没有 Session 可以确认，Core 自己校验并提交配置，启用中的组件随后按新配置启动。
+
+结果不明时，操作记为 `unknown`，由下一次查询或写入核对：
+
+- 热更新向原来的 Session 查询（`sdk.config.status`）。只有这个 Session 确认后才提交。
+- 重启核对状态库中已提交的修订号。
+
+等待组件回应时不占用运行队列，其他组件的操作照常进行。操作的全部状态和转移规则在 [`transitions.go`](../../internal/core/config/apply/transitions.go)。
+
+### 读取哪一份配置
+
+| 用途 | 方法 | 内容 |
+| --- | --- | --- |
+| 运行当前代次 | `EffectiveGenerationConfig`、`EffectiveGenerationSecretPaths` | 包含热更新后的修改 |
+| 回滚到旧代次 | `GenerationConfig` | 该代次最初的配置 |
+
+垃圾回收会保留生效配置、Pending 和未完成操作引用的秘密。
+
+SDK 把基础配置、Profile 覆盖和修订号放在同一份快照中一次替换。每个 Context 在创建时读取一次，所以一次调用中看到的配置不变。连接等资源由组件在 `OnConfigChanged` 中切换。
