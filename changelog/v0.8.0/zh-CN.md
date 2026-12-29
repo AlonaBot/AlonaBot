@@ -6,8 +6,8 @@
 
 - Adapter 作者可用动作定义的 `Permission(...)` 声明哪些用户能让 Agent 执行该平台动作。管理员在工具策略中设置的 `permissions` 只能进一步收紧。`chat_admin` 等平台权限只在触发消息所在的会话内有效，某个群的管理员不能让 Agent 操作其他群。 ([#560](https://github.com/AlonaBot/AlonaBot/pull/560))
 - 插件可在 Core 管理员触发的调用中使用 `packages.Update(ctx, id)`，把已安装的组件更新到最新 GitHub Release。已是最新版本时不重启组件；最新发布版本更低、会影响依赖它的组件，或组件正在处理本次调用时，更新会被拒绝。 ([#560](https://github.com/AlonaBot/AlonaBot/pull/560))
-- 插件可用 `p.UpdateConfig(c).Set("limit", 50).Apply()` 保存当前方案的配置。省略 `c` 时写入基础配置。若遇到 `*config.SyncError`，重试前请检查 `ChangedPaths` 中已提交的字段。 ([#566](https://github.com/AlonaBot/AlonaBot/pull/566), [#572](https://github.com/AlonaBot/AlonaBot/pull/572))
-- 多个配置文件可以共享同一组件的配置方案。编辑前可查看引用方。想单独调整一个配置文件时，复制方案并绑定副本。 ([#574](https://github.com/AlonaBot/AlonaBot/pull/574))
+- 插件可用 `p.UpdateConfig(c).Set("limit", 50).Apply()` 保存当前方案的配置。省略 `c` 时写入基础配置。若遇到 `*config.SyncError`，重试前请检查 `ChangedPaths` 中已提交的字段。 ([#566](https://github.com/AlonaBot/AlonaBot/pull/566), [#592](https://github.com/AlonaBot/AlonaBot/pull/592))
+- 多个配置文件可以共享同一组件的配置方案。编辑前可查看引用方。想单独调整一个配置文件时，复制方案并绑定副本。 ([#592](https://github.com/AlonaBot/AlonaBot/pull/592))
 - 管理员可查询日志、追踪库和构建缓存的磁盘占用，并分别清理。清理追踪时会保留运行中的调用。 ([#573](https://github.com/AlonaBot/AlonaBot/pull/573))
 - Adapter 作者可用 `ChatTypes(...)` 限定会话动作适用的聊天类型，例如只用于群聊。在其他类型的聊天中，Core 会拒绝执行该动作，Agent 也不会看到它。不声明时不限制。 ([#561](https://github.com/AlonaBot/AlonaBot/pull/561))
 - 管理员可用 `POST /api/v1/plugins/{id}/wake` 唤醒休眠的组件。组件已在运行时直接返回成功，未启用时返回 412。 ([#561](https://github.com/AlonaBot/AlonaBot/pull/561))
@@ -16,7 +16,7 @@
 
 ### Changed
 
-- **组件绑定接口不兼容变更**：`GET /api/v1/profiles/{id}/plugins` 仅返回 `plugin_id`、`enabled` 和 `preset_id`。请从组件配置的 Schema 读取可覆盖字段，从 `GET /api/v1/plugins/{plugin_id}/presets` 读取覆盖值和失效项。 ([#574](https://github.com/AlonaBot/AlonaBot/pull/574))
+- **组件绑定接口不兼容变更**：`GET /api/v1/profiles/{id}/plugins` 仅返回 `plugin_id`、`enabled` 和 `preset_id`。请从组件配置的 Schema 读取可覆盖字段，从 `GET /api/v1/plugins/{plugin_id}/presets` 读取覆盖值和失效项。 ([#592](https://github.com/AlonaBot/AlonaBot/pull/592))
 - Agent 默认只能执行只读的平台动作。禁言、踢人、退群等会改动内容的动作，以及未标注副作用的动作，默认改为禁用。已保存的策略不变；升级前没有设置过策略、仍要让 Agent 使用这些动作的管理员，需在 WebUI「配置文件 → 工具」中启用。只设置过用户权限、没有设置执行策略的动作也需启用。插件直接调用平台动作不受影响。 ([#560](https://github.com/AlonaBot/AlonaBot/pull/560))
 - 管理员为平台动作设置的 `permissions` 含平台权限时，也只在触发消息所在的会话内有效。 ([#560](https://github.com/AlonaBot/AlonaBot/pull/560))
 - 在配置文件中关闭 Agent 后，其他插件也无法代该配置下的会话调用 Agent。配合支持此开关的 Agent，管理员可用 `/agent on` 恢复。 ([#564](https://github.com/AlonaBot/AlonaBot/pull/564))
