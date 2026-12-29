@@ -96,11 +96,11 @@ type Result struct {
 
 const (
 	// OutputReady announces candidate text before delivery.
-	OutputReady agent.EventKind = "output_ready"
+	OutputReady agent.EventName = "output_ready"
 	// Sent reports a delivery attempt including partial failures.
-	Sent agent.EventKind = "sent"
+	Sent agent.EventName = "sent"
 	// Ended reports the terminal status.
-	Ended agent.EventKind = "ended"
+	Ended agent.EventName = "ended"
 )
 
 // Event extends run deltas and tool events with delivery and terminal events.

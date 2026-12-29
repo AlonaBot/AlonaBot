@@ -235,7 +235,7 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 func (result *snapshot) loadComponents(ctx context.Context, db *gorm.DB, includeSettings bool) error {
 	// 1. 读取安装清单和状态库版本，供后续按对应格式读取配置。
 	var installs []componentstate.Install
-	if err := db.WithContext(ctx).Table("install").Order("install_seq").Find(&installs).Error; err != nil {
+	if err := db.WithContext(ctx).Table("install").Order(clause.OrderByColumn{Column: clause.Column{Name: "install_seq"}}).Find(&installs).Error; err != nil {
 		return err
 	}
 	var version struct{ Version int }
