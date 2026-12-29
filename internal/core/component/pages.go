@@ -13,8 +13,12 @@ import (
 // PagePrefix 避开 WebUI 自身的 /pages/ 前端路由。
 const PagePrefix = "/plugin-pages/"
 
-// PageLinks 仅在管理页面需要签发会话地址时提供。
-type PageLinks func(component.Install, *manifest.Pages, map[string][]byte, string) []Page
+// PageOptions 指定列出组件扩展页面时的语言偏好与可选会话授权签发函数。
+type PageOptions struct {
+	Locales []string
+	// Grant 在已认证管理会话下将发布代次转换为会话授权标识；返回空串时沿用原代次。
+	Grant func(componentID, revision string, items []manifest.Page) string
+}
 
 // Links 使用给定的版本或授权地址生成本地化页面链接。
 func Links(in component.Install, p *manifest.Pages, files map[string][]byte, revision string, locales []string) []Page {

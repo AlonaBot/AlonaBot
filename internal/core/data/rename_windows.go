@@ -10,8 +10,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// dataRenameAt 在 Windows 上固定源和目标的目录路径后执行独占重命名。
-func dataRenameAt(from *os.File, fromName string, to *os.File, toName string) (err error) {
+// renameAt 在 Windows 上固定源和目标的目录路径后执行独占重命名。
+func renameAt(from *os.File, fromName string, to *os.File, toName string) (err error) {
 	// 1. 固定源和目标目录路径，已取得的句柄保留到重命名返回。
 	var guards []*os.File
 	defer func() {
@@ -19,12 +19,12 @@ func dataRenameAt(from *os.File, fromName string, to *os.File, toName string) (e
 			err = errors.Join(err, file.Close())
 		}
 	}()
-	source, opened, err := dataRenamePath(from)
+	source, opened, err := renamePath(from)
 	guards = append(guards, opened...)
 	if err != nil {
 		return err
 	}
-	target, opened, err := dataRenamePath(to)
+	target, opened, err := renamePath(to)
 	guards = append(guards, opened...)
 	if err != nil {
 		return err
@@ -52,9 +52,9 @@ func dataRenameAt(from *os.File, fromName string, to *os.File, toName string) (e
 	return err
 }
 
-// dataRenamePath 将固定句柄转换为 MoveFileEx 所需的路径。逐级禁止共享写入和删除，
+// renamePath 将固定句柄转换为 MoveFileEx 所需的路径。逐级禁止共享写入和删除，
 // 避免调用期间目录被换名或改为重解析点；末端身份必须与原句柄一致。
-func dataRenamePath(directory *os.File) (name string, guards []*os.File, err error) {
+func renamePath(directory *os.File) (name string, guards []*os.File, err error) {
 	const volumeNameGUID = 0x1 // 卷 GUID 路径不依赖可被重新映射的盘符。
 	var buffer []uint16
 	for {
@@ -78,11 +78,11 @@ func dataRenamePath(directory *os.File) (name string, guards []*os.File, err err
 	parts := append([]string{""}, strings.Split(strings.TrimPrefix(name, current), `\`)...)
 	for _, part := range parts {
 		current = filepath.Join(current, part)
-		path, err := windows.UTF16PtrFromString(current)
+		fullPath, err := windows.UTF16PtrFromString(current)
 		if err != nil {
 			return "", guards, err
 		}
-		handle, err := windows.CreateFile(path, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING,
+		handle, err := windows.CreateFile(fullPath, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING,
 			windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 		if err != nil {
 			return "", guards, err

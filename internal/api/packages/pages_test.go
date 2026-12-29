@@ -114,7 +114,8 @@ pages: {dir: ui, items: [{id: home, title: Home, icon: icons/a.svg}]}
 	reader := &records.Reader{Records: store.Component, PackageDir: root}
 	locks := &concurrent.KeyedLock[string]{}
 	inventory := &components.Inventory{State: func(string) string { return "" }, Catalog: reader, Locks: locks}
-	endpoints := &packageapi.HTTPHandler{Store: store, PackageDir: root, Inventory: inventory, Catalog: reader, Locks: locks}
+	assets := &components.Assets{Catalog: reader, Locks: locks}
+	endpoints := &packageapi.HTTPHandler{PackageDir: root, Inventory: inventory, Assets: assets}
 	handler := (&api.Routes{Packages: endpoints}).Handler(authentication)
 	get := func(target string, session bool, dest string, status int) *httptest.ResponseRecorder {
 		t.Helper()

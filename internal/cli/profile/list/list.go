@@ -14,5 +14,5 @@ func New(options *adminclient.Options) *cobra.Command {
 	list := func(cmd *cobra.Command, _ []string) error {
 		return options.Call(cmd, http.MethodGet, httpapi.Prefix+"/profiles", nil)
 	}
-	return &cobra.Command{Use: "list", Short: "List profiles and session counts", Args: cobra.NoArgs, RunE: list}
+	return &cobra.Command{Use: "list", Short: "List profiles", Args: cobra.NoArgs, RunE: list}
 }

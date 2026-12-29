@@ -102,7 +102,7 @@ func (s *RPCHandler) callProfile(ctx context.Context, caller router.Caller, in *
 	var partialErr error
 	switch request := request.(type) {
 	case *pb.ProfileListRequest:
-		all, err := profiles.List(ctx)
+		all, err := profiles.ListWithSessions(ctx)
 		if err != nil {
 			return profileFailure(err)
 		}

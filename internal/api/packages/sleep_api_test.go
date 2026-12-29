@@ -59,7 +59,7 @@ func TestWakeEndpoint(t *testing.T) {
 	waker := &wakeComponents{}
 	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	routes := http.NewServeMux()
-	(&packageapi.HTTPHandler{Store: store, Sleep: &components.Sleep{Store: store.Component, EnsureActive: waker.EnsureActive, Gate: &lifecycle.Gate{}, Locks: &concurrent.KeyedLock[string]{}}}).SleepRoutes(routes)
+	(&packageapi.HTTPHandler{Sleep: &components.Sleep{Store: store.Component, EnsureActive: waker.EnsureActive, Gate: &lifecycle.Gate{}, Locks: &concurrent.KeyedLock[string]{}}}).SleepRoutes(routes)
 	handler := authentication.Require(routes)
 	post := func(path string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, nil)
