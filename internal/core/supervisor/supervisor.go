@@ -6,6 +6,11 @@
 //
 // Prepare 返回的候选由 Prepared 持有，Activate 后移交 Running，Close 确认树退出后释放。
 // 正式候选的 Journal 与恢复编排由调用方负责。
+//
+// 包的组成：
+//   - [Launch] 启动插件；[Prepare] 只做到可以激活为止，返回 [Prepared]。
+//   - [Running] 是已提交的插件进程，[Running.Stop] 停用它，[Running.StopIdle] 因空闲停止它，[Running.WaitExit] 等待它退出。
+//   - [Waker] 记录当前 Session 的活动引用，唤醒休眠的插件，并防止停止正在工作的插件。
 package supervisor
 
 import (
@@ -541,8 +546,11 @@ func (r *Running) Stop(t0 time.Time, reason pb.StopReason) host.StopResult {
 	return r.stop(t0, reason, nil)
 }
 
-// StopIdle 在逐插件锁和活动门禁内复核空闲快照，再执行同一正常停止流程。
-// 活动、Session 或就绪状态已变化时返回 Cancelled，并保留原 Session 与绑定。
+// StopIdle 因空闲停止插件，停止前再核对一次调用方的判断是否仍然成立。
+// 先在逐插件锁内核对：插件仍启用且正在运行，当前代次没有变化。
+// 再在 Waker.mu 内核对：Session 已就绪、没有活动引用，最后一次活动仍结束于 lastActivityAt。
+// 新活动登记引用时也要取得 Waker.mu，所以核对通过后不会有新活动进入这个 Session。
+// 任何一项不成立都返回 Cancelled，原 Session 继续工作；读取状态失败时通过 Err 返回，同样不停止。
 func (r *Running) StopIdle(t0 time.Time, lastActivityAt time.Time) host.StopResult {
 	unlock := r.store.LockPlugin(r.pluginID)
 	defer unlock()

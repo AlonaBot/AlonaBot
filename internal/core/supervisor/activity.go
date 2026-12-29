@@ -17,7 +17,7 @@ type activitySession struct {
 	stopping   bool
 	idleStop   bool // 休眠期间即使进入 Draining 也拒绝新活动引用。
 	references int
-	endedAt    time.Time
+	endedAt    time.Time // 最近一次引用归零的时刻，初值为登记时刻。
 }
 
 // ActivityStatus 返回当前 Session 的活动快照，冷启动时刻由调用方独立持有。
@@ -30,7 +30,8 @@ type ActivityStatus struct {
 	ColdStartSequence uint64      // ColdStarts 末项的启动序号；切片为空时仍保留总进度。
 }
 
-// Activity 在活动门禁内读取当前 Session，复制实际冷启动时刻。
+// Activity 返回插件此刻的活动快照；没有当前 Session 时只含冷启动记录。
+// 返回后仍可能有新活动，需要据此停止时使用 [Running.StopIdle]。
 func (w *Waker) Activity(pluginID string) ActivityStatus {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -67,8 +68,8 @@ func (w *Waker) started(id string, at time.Time) {
 	w.count(id, "cold_start")
 }
 
-// AcknowledgeColdStarts 回收控制器已消费的快照前缀，保留快照之后发生的启动。
-// through 必须来自该插件的 Activity 快照，多个读者取得快照不会消耗记录。
+// AcknowledgeColdStarts 删除序号不超过 through 的冷启动记录，保留之后发生的启动。
+// through 必须取自同一插件快照的 ColdStartSequence；只读取快照不会删除记录。
 func (w *Waker) AcknowledgeColdStarts(pluginID string, through uint64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -93,7 +94,8 @@ func (w *Waker) register(r *Running, activity *activitySession) {
 	p.notify()
 }
 
-// requestActivity 在 wire 同步接纳时占用活动；提前于异步 Handler 和装配等待。
+// requestActivity 在 wire 接纳插件发来的请求时登记活动引用，早于 Handler 开始执行，避免两者之间插件被停止。
+// 停止开始后只接受带父调用的请求，让排空中的调用可以完成，其余返回 UNAVAILABLE。
 func (w *Waker) requestActivity(s *activitySession, in *wire.Inbound) (func(), *pb.ErrorInfo) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -117,7 +119,9 @@ func (w *Waker) Ready(running *Running) {
 	}
 }
 
-// AcquireActivity 为当前匹配且仍接纳工作的 Session 取得引用，始终不启动进程。
+// AcquireActivity 为指定 Session 登记一份活动引用，工作结束后调用返回的函数释放，重复释放无效果。
+// 它不会启动进程；Session 已被替换或不再接受工作时返回 UNAVAILABLE，释放函数为 nil。
+// 普通停止的排空阶段仍可取得引用，因空闲停止时不可以。
 func (w *Waker) AcquireActivity(pluginID string, session *wire.Session) (func(), error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -149,7 +153,9 @@ func (w *Waker) acquire(s *activitySession) func() {
 	}
 }
 
-// stopping 在逐插件活动状态上登记停止，休眠时重新核对当前 Session 与活动引用。
+// stopping 登记 r 开始停止，成功后新请求改为等待下一个 Session。
+// idle 为 false 时总是成功。idle 为 true 时先核对 r 仍是当前 Session、已就绪且没有活动引用；
+// lastActivityAt 非 nil 时还要求最后一次活动结束时刻与它相同。核对不通过返回 false，不改变状态。
 func (w *Waker) stopping(r *Running, idle bool, lastActivityAt *time.Time) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -161,7 +167,7 @@ func (w *Waker) stopping(r *Running, idle bool, lastActivityAt *time.Time) bool 
 	if idle && (s.stopping || !s.ready || !s.active() || s.references != 0 || lastActivityAt != nil && !s.endedAt.Equal(*lastActivityAt)) {
 		return false
 	}
-	// 此处与新活动互斥；一旦交接停止权，新请求等待下一次 Session。
+	// 登记引用也要取得 w.mu，因此从这里开始不会再有新活动进入这个 Session。
 	s.stopping, s.idleStop = true, idle
 	p.notify()
 	return true

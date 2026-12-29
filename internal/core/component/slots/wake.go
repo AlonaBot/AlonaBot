@@ -14,7 +14,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
-// AcquireActivity 取得当前 Session 的活动引用，不唤醒实例。
+// AcquireActivity 为 c 对应的 Session 登记活动引用并返回释放函数，不唤醒组件。
+// 开发组件、Adapter 和 WebUI 不会因空闲停止，返回不做任何事的释放函数。Session 已解除绑定时返回 UNAVAILABLE。
 func (a *Controller) AcquireActivity(c router.Caller) (func(), error) {
 	if _, ok := a.Bindings.Router.PluginFor(c); !ok {
 		return nil, &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "plugin Session is no longer bound"}}
@@ -22,10 +23,14 @@ func (a *Controller) AcquireActivity(c router.Caller) (func(), error) {
 	if session, ok := a.Bindings.wakeSessions.Load(c); ok {
 		return a.Bindings.waker.AcquireActivity(c.PluginID, session.(*wire.Session))
 	}
-	return func() {}, nil // 常驻开发组件、Adapter 与 WebUI 保持原生命周期。
+	return func() {}, nil // 开发组件、Adapter 与 WebUI 不会因空闲停止，无需登记。
 }
 
-// EnsureActive 等待当前组件的完整绑定并取得活动引用。
+// EnsureActive 让组件可以接收一次调用，休眠时先唤醒它。调用方在调用结束后执行返回的释放函数；返回错误时它为 nil。
+// n 是等待期间计入预算的载荷字节数。
+//
+// 行为取决于 ctx：Router 为根事件加上标记（见 [router.IsHandlerAdmission]），重载期间会等待；
+// 没有标记时重载期间不等待，见 [supervisor.Waker.EnsureDependency]。Adapter 和 WebUI 直接使用当前 Session。
 func (a *Controller) EnsureActive(ctx context.Context, id string, n int64) (func(), error) {
 	handler := router.IsHandlerAdmission(ctx)
 	_, development := a.Registry.Development(id)
