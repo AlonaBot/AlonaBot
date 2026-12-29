@@ -1,145 +1,56 @@
 # Generate 与 Run
 
-本页说明单次模型生成与多步 Agent Run 的输入、输出、媒体及流式模式，面向调用 `llm` 与 `agent` 包的组件作者。
-更新时机：`llm.Generate`、`agent.Run` 的请求、结果或流式语义变化时。
+本页说明 `ai.generate` 与 `agent.run` 及其流式服务的媒体授权、流式交付和部分结果规则，面向实现 Agent 组件与维护 SDK 的贡献者。
+更新时机：请求校验、媒体授权、流式事件或部分结果规则变化时。
 
-统一采用结构化请求，调用方显式选择完整或流式模式。
+`ai.generate` 完成一次文本生成。`agent.run` 执行一次可包含多次模型请求和工具调用的 Run，把结果交还调用方，不读写聊天历史，也不自动发送。需要自动发送时使用[主动对话](turn.md)。
 
-```text
-llm.Generate(ctx, req Request) (Response, error)
-llm.GenerateStream(ctx, req Request, onDelta func(Delta) error) (Response, error)
+调用方法见文档站的[调用大模型](https://alonabot.github.io/docs/advanced/llm)与[工具循环](https://alonabot.github.io/docs/advanced/agent-sdk#工具循环)，字段见 [`sdk/ai/llm`](https://pkg.go.dev/github.com/AlonaBot/AlonaBot/sdk/ai/llm) 与 [`sdk/agent`](https://pkg.go.dev/github.com/AlonaBot/AlonaBot/sdk/agent) 的 go doc。
 
-agent.Run(ctx, req RunRequest) (RunResult, error)
-agent.RunStream(ctx, req RunRequest, onEvent func(RunEvent) error) (RunResult, error)
-```
+## 请求
 
-`llm.Generate` 完成一次文本生成；`agent.Run` 完成一次可包含多个模型请求和工具执行的 Agent Run。`agent.Run` 使用独立的 `agent.run` 服务契约。
-
-## `llm` 类型
-
-### `Message`
-
-| 类型／字段 | 参数规格 |
-|---|---|
-| `Message.Role llm.Role` | `user` 或 `assistant` |
-| `Message.Text string` | 完整文本 |
-| `Message.Media []ai.MediaPart` | 按切片顺序放在同一条消息的文本之前；需要穿插说明时拆成多条消息 |
-
-### `Request`
-
-| 类型／字段 | 参数规格 |
-|---|---|
-| `Request.Messages []Message` | 至少一条消息，按传入顺序使用 |
-| `Request.System string` | 当前版本生成的基础系统提示词 |
-| `Request.Model string` | 空值使用 Agent 配置的聊天模型 |
-| `Request.MaxOutputTokens int` | `0` 使用模型配置值；负数为参数错误 |
-
-### `Response`
-
-| 类型／字段 | 参数规格 |
-|---|---|
-| `Response.Text string` | 模型返回的完整文本 |
-| `Response.Model string` | 实际使用的模型配置名 |
-| `Response.StopReason string` | 规范化停止原因；未知原因保留原值 |
-| `Response.InputTokens *int` | 缺失表示 Provider 未提供；指针保留实际零值 |
-| `Response.OutputTokens *int` | 同上 |
-
-### `Delta`
-
-| 类型／字段 | 参数规格 |
-|---|---|
-| `Delta.RequestID string` | Agent 分配的模型请求标识 |
-| `Delta.Sequence uint64` | 当前请求内从 `0` 开始的交付序号 |
-| `Delta.Text string` | 模型返回的文本增量 |
-
-流式成功时，`Response.Text` 等于所有成功交付增量的拼接。中途失败时返回已确认的部分结果和错误。
-
-## 媒体输入
-
-每个 `ai.MediaPart` 都要求 `Token` 和 `MIME` 非空，否则 SDK 在授权前返回 `InvalidArgument`。`Size` 以字节计，`Filename` 可选。入站图片可直接取片段的 `Source.Incoming`：
-
-```go
-ref := image.Source.Incoming
-part := ai.MediaPart{Token: ref.Token, MIME: ref.MIME, Size: ref.Size}
-req := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Media: []ai.MediaPart{part}, Text: "描述这张图片。"}}}
-response, err := llm.Generate(c, req)
-```
-
-插件生成的文件先经 `media.Upload` 上传：
-
-```go
-ref, err := media.Upload(c, f, "application/pdf")
-if err != nil {
-    return err
-}
-response, err := llm.Generate(c, llm.Request{Messages: []llm.Message{{
-    Role: llm.RoleUser, Text: "Summarize this document.",
-    Media: []ai.MediaPart{{Token: ref.Token, MIME: ref.MIME, Size: ref.Size, Filename: "report.pdf"}},
-}}})
-```
+SDK 在发起调用前检查消息数量、角色、输出 token 上限，以及每个附件的 `Token` 和 `MIME`，不符合时返回 `InvalidArgument`。
 
 ### 媒体授权
 
-`Generate`、`GenerateStream`、`Run` 和 `RunStream` 先校验请求，再通过 `media.Grant` 为 `@agent` 签发只读 token。Core 按服务别名解析接收组件，沿用原有 Session 和实例权限检查。SDK 只在请求副本中替换 token，授权失败时直接返回错误。请求只传引用和元数据，文件内容由 Agent 读取。
+SDK 为每个附件调用 `media.Grant`，向 `@agent` 签发只读令牌，再放入请求副本，调用方原来的令牌不变。授权失败时直接返回错误。
 
-### 模态与模型支持
+请求只传令牌和元数据，文件内容由 Agent 读取。同一条消息中，附件按切片顺序放在文本之前。
 
-`MediaPart.Modality()` 按 MIME 将 `image/*`、`video/*`、`audio/*` 分别归为 `image`、`video`、`audio`，其余归为 `file`。
+### 模型不支持的媒体
 
-以下处理由配套 Agent 实现：文本始终支持。对话中不支持的媒体保留占位，图片沿用转述。插件显式传图时，模型不支持则使用 `image_caption_model` 转述，缺少该配置时返回 `FailedPrecondition`；其他不支持的模态返回带模型名和模态的 `FailedPrecondition`。
+官方 Agent 按附件的来源处理：
 
-## `agent` 类型
+| 来源 | 处理 |
+| --- | --- |
+| 对话中的图片 | 转述为文字 |
+| 对话中的其他媒体 | 保留占位 |
+| 插件传入的图片 | 用 `image_caption_model` 转述，没有配置时返回 `FailedPrecondition` |
+| 插件传入的其他媒体 | 返回 `FailedPrecondition`，错误包含模型名和模态 |
 
-### `RunRequest`
+### 工具范围
 
-| 字段 | 参数规格 |
-|---|---|
-| `Input llm.Request` | 初始输入、系统提示词、模型和输出 token 配置 |
-| `Tools *ToolSelection` | `nil` 使用开放给 Agent 的工具 |
-| `Tools.Names []string` | 非 nil 的选择对象表示仅使用这些完整工具标识；空列表关闭工具 |
+`Tools` 省略时使用开放给 Agent 的工具，给出名单时只使用其中的工具，空名单关闭工具。调用工具前的托管操作同步与策略核对见[工具服务](../protocol/builtin-services.md#工具服务)。
 
-Run 的工作上下文保存在当前版本调用内。聊天历史的读取与持久化由 Agent 的对话入口负责；SDK 服务调用本身返回执行结果。
+## 流式交付
 
-### `RunResult`
+| 服务 | 增量 | 序号 |
+| --- | --- | --- |
+| `ai.generate.stream` | 文本 | 在一次模型请求内从 0 递增 |
+| `agent.run.stream` | 文本、工具开始、工具结束 | 在整个 Run 内从 0 递增，`RequestID` 关联模型请求 |
 
-| 字段 | 参数规格 |
-|---|---|
-| `RunID string` | 当前版本执行标识 |
-| `Text string` | 当前版本 Run 所有已交付模型文本的拼接 |
-| `Steps []RunStep` | 按实际顺序保存模型响应、工具调用及结果 |
-| `InputTokens *int` | 全部请求均提供对应用量时返回合计 |
-| `OutputTokens *int` | 同上 |
+- **工具参数**以完整的 JSON 对象交付，不逐段发送。
+- **最终文本**必须等于已交付增量的拼接。不一致时，SDK 保留服务返回的结果并返回 `Internal`。
+- **回调返回错误**时，SDK 取消调用。
 
-### `RunStep`
+## 部分结果
 
-`RunStep` 分为模型步骤和工具步骤，保留对应的 `RequestID`。工具步骤包含完整工具标识、调用 ID、参数、原始结果、提供给模型的结果及执行错误。
+结果与错误可以同时返回，SDK 与 Agent 都不能因为出错而丢弃已有结果。
 
-### 步骤字段
+流式调用失败时，SDK 按已成功交付的内容整理结果：
 
-`RunStep.Kind` 为 `model` 或 `tool`，恰好设置 `Model *llm.Response` 或 `Tool *agent.ToolResult`。
+- `Text` 只包含回调已接受的文本。
+- Run 没有返回标识和步骤时，SDK 用已交付的文本与工具结果重建步骤。
+- 没有收到的模型名和用量留空。
 
-ToolCall 的 Name 是完整目标，CallID 是 Provider 工具调用标识，Arguments 为完整 JSON 对象。ToolResult 的 Call 保留实际执行参数，Raw 保留原始 JSON 结果，Text 为模型可见文本，Failure 可选。Failure.Code 保存错误码，Message 保存完整原因。
-
-### `RunEvent`
-
-`RunEvent` 包含 `RunID`、`RequestID`、序号和事件类型，支持：
-
-- `TextDelta`：文本增量。
-- `ToolStarted`：即将执行的工具调用。
-- `ToolFinished`：工具实际结果及错误。
-
-工具参数以完整 JSON 对象交付。Provider 私有的 replay 数据由 Agent 保留并原样回传。
-
-RunEvent.Kind 为 `text_delta/tool_started/tool_finished`，分别使用 Text、Call、Result；Sequence 在整个 Run 内从零递增，RequestID 关联模型请求。RunStep 的顺序是实际执行顺序。
-
-### 流式回调错误
-
-调用回调返回错误时取消当前版本生成／Run，错误随部分结果返回。SDK 的相关编解码路径须保留协议已有的 `payload + error` 语义。
-
-### 取消后的流式结果
-
-调用取消使最终响应来不及时，GenerateStream 保留成功回调的文本，RunStream 保留成功事件的 RunID、模型文本及 ToolFinished 记录；尚未取得的模型身份和用量留空。成功终态的汇总文本须与已交付文本一致。
-
-## 托管操作与生命周期
-
-Agent 调用前同步托管操作并核对工具策略所用的固定服务见[工具服务](../protocol/builtin-services.md#工具服务)，SDK 用法见 [`sdk/tool`](https://pkg.go.dev/github.com/AlonaBot/AlonaBot/sdk/tool)；`OnActivated` 的执行时机见[生命周期回调](https://alonabot.github.io/docs/advanced/hooks#lifecycle-callbacks)。
+Run 的步骤按实际执行顺序排列。工具步骤同时保存原始结果和模型看到的文字。供应商私有的 `Replay` 数据由 Agent 保管，并原样回传给供应商。
