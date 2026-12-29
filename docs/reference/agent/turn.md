@@ -12,7 +12,7 @@ if err != nil {
 return rememberTurn(handle.ID())
 ```
 
-传入聊天 Handler 的 `c` 时，SDK 从 `Session()` 取聊天 SID；显式 `Session` 优先。定时任务须指定 `Session`。缺省目标由服务根据可信父调用解析。后台任务按插件权限执行，群目标只用公共前文。`Input` 放真实事件的 `message.Chain`，`Instruction` 仅本轮有效，避免记成成员发言。`Metadata` 供 [BeforeRun](hooks.md) 读取，不进入提示词。
+传入聊天 Handler 的 `c` 时，SDK 从 `Session()` 取聊天 SID；显式 `Session` 优先。定时任务须指定 `Session`。缺省目标由服务根据可信父调用解析。后台任务按插件权限执行，群目标只用公共前文。`Input` 放真实事件的 `message.Chain`，`Instruction` 仅本轮有效，避免记成成员发言。`Metadata` 供 [BeforeAgentRun](hooks.md) 读取，不进入提示词。
 
 提交、FollowUp 和 Steer 在调用前为图片、视频、语音、文件及转发和引用快照中的 Incoming、MediaRef 向 `@agent` 授权。SDK 只替换副本中的 token，授权失败直接返回。服务端将 `input` 的原生 JSON 解码为 `message.Chain`，入队时确保媒体在调用结束后仍可读取。
 

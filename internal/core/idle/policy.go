@@ -7,7 +7,7 @@
 //   - [Resolve] 按设置、组件声明和路由判定能否休眠，返回 [Policy]。
 //   - [Controller.CanStop] 按运行状态和活动快照判定此刻能否因空闲停止。
 //
-// 完整流程见 docs/agent/architecture/runtime/hibernation.md。
+// 完整流程见 docs/architecture/runtime/hibernation.md。
 package idle
 
 import (

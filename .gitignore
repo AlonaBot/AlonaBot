@@ -3,7 +3,7 @@
 /bin/
 /dist/
 *.test
-# 本地单元测试与临时测试（见 docs/coding-standards.zh-CN.md「测试提交规则」）
+# 本地单元测试与临时测试（见 docs/standards/tests.md「测试提交规则」）
 *_local_test.go
 *.local.test.ts
 *.local.test.tsx

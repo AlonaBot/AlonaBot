@@ -2,7 +2,7 @@
 
 [English](CONTRIBUTING.md)
 
-欢迎修复问题、改善文档、完善平台支持和开发社区组件。本文说明从反馈问题到提交 PR 的流程；环境和命令见[开发指南](docs/agent/development/README.md)，编码与测试规则见[编码规范](docs/agent/standards/README.md)。
+欢迎修复问题、改善文档、完善平台支持和开发社区组件。本文说明从反馈问题到提交 PR 的流程；环境和命令见[开发指南](docs/development/README.md)，编码与测试规则见[编码规范](docs/standards/README.md)。
 
 组件变更提交到对应的[官方组件仓库](README.zh-CN.md#官方组件)。本仓库维护 Core、SDK、协议、示例与整合发行。
 
@@ -20,7 +20,7 @@
 
 ## 准备开发环境
 
-先按[源码开发](docs/agent/development/environment.md#准备环境)准备所需工具。只改 Go 代码通常只需要 Go；修改协议生成产物还需要 protoc，修改 WebUI 还需要 Node 与 npm。
+先按[源码开发](docs/development/environment.md#准备环境)准备所需工具。只改 Go 代码通常只需要 Go；修改协议生成产物还需要 protoc，修改 WebUI 还需要 Node 与 npm。
 
 从最新 main 创建一个用途明确的分支；通过 Fork 贡献时，先同步上游 main。分支名可以采用 `fix/问题`、`feat/功能` 或 `docs/主题`。
 
@@ -30,7 +30,7 @@
 
 - 修改生成源后重新生成产物。
 - 行为变更同步受影响调用方、示例与指南；数据库、进程生命周期和公开协议变更说明失败处理与恢复方法。
-- 现有依赖范围及链接开销见[依赖管理](docs/agent/development/dependency-approval.md#依赖管理)。
+- 现有依赖范围及链接开销见[依赖管理](docs/development/dependency-approval.md#依赖管理)。
 
 ## 安装提交钩子
 
@@ -64,7 +64,7 @@ git config --local core.hooksPath scripts/hooks
 ## CI 与审查
 
 - [Quality gate](.github/workflows/ci.yml) 检查空白与 main 文件范围。
-  - PR 按改动路径运行快速代码检查；端到端测试、race 测试、场景夹具、五目标 pure-Go 构建与发行工具检查只在手动运行和发布时执行。触发范围见 [GitHub Actions](docs/agent/development/github-actions.md)。
+  - PR 按改动路径运行快速代码检查；端到端测试、race 测试、场景夹具、五目标 pure-Go 构建与发行工具检查只在手动运行和发布时执行。触发范围见 [GitHub Actions](docs/development/github-actions.md)。
   - 前端验证由改动者按开发指南执行。
 - [PR metadata](.github/workflows/pr-metadata.yml) 在受信 base 检出中检查打开且非草稿 PR 的标题及破坏性变更说明、必要段落与确认项。
   - 获取 PR head 的 Git 对象，通过 `go run ./scripts/commitcheck --range "$BASE_SHA" "$HEAD_SHA"` 逐条校验相对 base 的新增提交；维护者审查其实际内容。
@@ -79,4 +79,4 @@ AlonaBot 与官方组件采用 [MIT License](LICENSE)。提交贡献时，请确
 
 ## 编码规范
 
-Go 风格、命名、注释、日志、兼容性与测试提交规则见[编码规范](docs/agent/standards/README.md)。
+Go 风格、命名、注释、日志、兼容性与测试提交规则见[编码规范](docs/standards/README.md)。

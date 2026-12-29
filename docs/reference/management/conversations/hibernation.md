@@ -113,4 +113,4 @@ alonabot plugin sleep my-plugin auto
 
 管理读取保持休眠；自动准入需要路由而尚无有效已提交快照时，策略查询返回 412 / `FAILED_PRECONDITION`，全局设置与 runtime 可独立读取。保存后的恢复失败保留实际错误；重新 GET 核对已保存设置。
 
-唤醒与调度的实现、测试入口见[架构地图](../../../agent/architecture/README.md)；开发验证见[源码开发](../../../agent/development/verification.md#验证改动)。
+唤醒与调度的实现、测试入口见[架构地图](../../../architecture/README.md)；开发验证见[源码开发](../../../development/verification.md#验证改动)。

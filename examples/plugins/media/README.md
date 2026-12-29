@@ -6,7 +6,7 @@ Send plain text or images in chats with two test Bots; echo returns them in orde
 
 ## Telegram configuration
 
-See the [development guide](../../../docs/agent/development/local-run.md#开发运行与热部署) for local development and hot reload.
+See the [development guide](../../../docs/development/local-run.md#开发运行与热部署) for local development and hot reload.
 
 Create a new data directory at the repository root and save the following as `<data_dir>/core_config.json`. The configuration key `telegram` is the platform ID; `package` is the component ID:
 

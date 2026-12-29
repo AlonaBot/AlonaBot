@@ -1,6 +1,6 @@
 // Package chat 持久化聊天目录、命令菜单和 Adapter 游标。
 //
-// Adapter 交付事件时推进游标并登记聊天，Router 据账号关系保存菜单状态。状态库读写遵循 docs/agent/standards/state-store.md。
+// Adapter 交付事件时推进游标并登记聊天，Router 据账号关系保存菜单状态。状态库读写遵循 docs/standards/state-store.md。
 //
 // # 包的组成
 //

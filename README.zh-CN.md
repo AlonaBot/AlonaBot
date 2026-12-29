@@ -37,6 +37,8 @@
   <img src="docs/assets/features-zh-day.svg" alt="进程隔离、空闲休眠、模块解耦、Go SDK 与运维" width="100%">
 </picture>
 
+<a id="官方组件"></a>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sec-components-night.svg">
   <img src="docs/assets/sec-components-day.svg" alt="官方组件" width="100%">
@@ -63,11 +65,11 @@
 | --- | --- |
 | 安装、配置、升级或备份机器人 | [用户文档](https://alonabot.github.io/docs/usage/install) |
 | 编写插件、Adapter 或 Agent | [插件开发指南](https://alonabot.github.io/docs/tutorial/project) |
-| 了解 AlonaBot 的整体设计 | [设计导读](docs/agent/concepts/README.md) |
-| 修改 Core、SDK 或 WebUI | [源码开发](docs/agent/development/README.md) · [架构地图](docs/agent/architecture/README.md) |
+| 了解 AlonaBot 的整体设计 | [设计导读](docs/concepts/README.md) |
+| 修改 Core、SDK 或 WebUI | [源码开发](docs/development/README.md) · [架构地图](docs/architecture/README.md) |
 | 报告问题、提交修复或改善文档 | [贡献指南](CONTRIBUTING.zh-CN.md) |
 | 查询管理 API 与协议行为 | [管理 API](docs/reference/management/api.md#管理-api) · [协议与会话](docs/reference/protocol/README.md#协议参考) |
-| 构建与核对发行物 | [发行维护](docs/agent/releasing.md) |
+| 构建与核对发行物 | [发行维护](docs/development/releasing.md) |
 
 欢迎修复问题、改善跨平台行为、补充文档和开发社区组件。提交问题时附上版本、系统和复现步骤，日志与配置先脱敏；较大的改动请先通过 Issue 讨论。
 

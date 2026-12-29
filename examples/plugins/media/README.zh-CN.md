@@ -6,7 +6,7 @@
 
 ## Telegram 配置
 
-开发运行与热部署见[开发指南](../../../docs/agent/development/local-run.md#开发运行与热部署)。
+开发运行与热部署见[开发指南](../../../docs/development/local-run.md#开发运行与热部署)。
 
 先在仓库根创建新数据目录，将下面内容保存为 `<data_dir>/core_config.json`。配置键 `telegram` 是平台 ID，`package` 是组件 ID：
 

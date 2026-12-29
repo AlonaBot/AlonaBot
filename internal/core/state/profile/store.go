@@ -1,6 +1,6 @@
 // Package profile 持久化 Profile、插件与平台覆盖、会话指定及访问名单。
 //
-// Profile 服务用持久化快照计算继承与覆盖并提供 Schema 校验。状态库读写遵循 docs/agent/standards/state-store.md。
+// Profile 服务用持久化快照计算继承与覆盖并提供 Schema 校验。状态库读写遵循 docs/standards/state-store.md。
 //
 // # 包的组成
 //

@@ -3,7 +3,7 @@
 本页说明日志正文、控制台与文件格式、消息摘要、日志级别与日志端点，面向排查运行问题的运维者与维护日志代码的贡献者。
 更新时机：日志格式、摘要规则或日志端点变化时。
 
-日志正文的写法见[日志正文](../../../agent/standards/logging-output.md#日志正文)。正文已包含的错误在控制台只显示一次。
+日志正文的写法见[日志正文](../../../standards/logging-output.md#日志正文)。正文已包含的错误在控制台只显示一次。
 
 ## 控制台与日志文件
 
@@ -34,7 +34,7 @@ INFO 记录接入、处理、发送及休眠唤醒摘要，内部事务与中间
 - `GET`/`PUT /api/v1/logs/levels` 用 `{"global":"info","sources":{}}` 部分更新
 - `GET`/`PUT /api/v1/logs/message-content` 读写 `{"message_content":true}`
 
-调用追踪的查询端点见[追踪查询与实时更新](traces.md)，采集与日志归属见[调用追踪](../../../agent/architecture/observability.md#调用追踪)。
+调用追踪的查询端点见[追踪查询与实时更新](traces.md)，采集与日志归属见[调用追踪](../../../architecture/observability.md#调用追踪)。
 
 ## 消息摘要
 

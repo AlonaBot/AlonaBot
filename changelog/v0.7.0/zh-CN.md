@@ -6,7 +6,7 @@
 2. 更新 Core 后，先更新 WebUI：执行 `alonabot plugin update alonabot-webui-admin --yes`。Docker 部署拉取新镜像后，执行 `docker compose exec alonabot alonabot plugin update alonabot-webui-admin --yes --data-dir /data`。更新前首页会提示 WebUI 不兼容。
 3. 在 WebUI 中更新其余 Adapter、插件和 Agent。随附组件的配置和数据会保留。
 
-组件作者请按[升级说明](../../docs/agent/development/upgrade-v0.7.md)修改源码并重新构建。
+组件作者请按[升级说明](https://github.com/AlonaBot/AlonaBot/blob/v0.7.0/docs/agent/development/upgrade-v0.7.md)修改源码并重新构建。
 
 ### Added
 
@@ -51,11 +51,11 @@
 - **管理接口不兼容变更**：`GET /api/v1/plugins/{id}/config` 移除 `i18n` 和 `messages`。使用 `GET /api/v1/plugins/resources` 一次读取全部组件的所有语言译文和配置表单，由客户端选择语言并补齐英文；也可通过 `GET /api/v1/plugins/{id}/i18n` 和 `Accept-Language` 读取单个组件的一种语言。 ([#549](https://github.com/AlonaBot/AlonaBot/pull/549))
 - **策略键变更**：平台动作的权限键去掉版本号前缀，统一按动作名标识。 ([#548](https://github.com/AlonaBot/AlonaBot/pull/548))
 - 浏览器接受 gzip 时，Core 会压缩 WebUI 的 HTML、JavaScript、CSS 等文本资源，减少下载量。 ([#550](https://github.com/AlonaBot/AlonaBot/pull/550))
-- **组件协议升级至 3.0**：使用协议 2 的插件、Adapter、Agent 和带后台进程的 WebUI 需要更新到配套版本，否则不会启动，数据保留。Adapter 作者改用 `adapter.New(...).Use(...)` 建立入口，并用类型化定义登记平台动作和消息片段。见[升级到组件协议 3.0](../../docs/agent/development/upgrade-component-protocol-3.md)。 ([#480](https://github.com/AlonaBot/AlonaBot/pull/480))
+- **组件协议升级至 3.0**：使用协议 2 的插件、Adapter、Agent 和带后台进程的 WebUI 需要更新到配套版本，否则不会启动，数据保留。Adapter 作者改用 `adapter.New(...).Use(...)` 建立入口，并用类型化定义登记平台动作和消息片段。见[升级到组件协议 3.0](https://github.com/AlonaBot/AlonaBot/blob/v0.7.0/docs/agent/development/upgrade-component-protocol-3.md)。 ([#480](https://github.com/AlonaBot/AlonaBot/pull/480))
 - **管理接口变更**：路径前缀改为 `/api/v1`，WebUI 兼容性检查使用 `admin_api_major: 3`。请更新 WebUI 和管理客户端。Adapter 实例统一按全局实例 ID 访问，使用 `POST /api/v1/instances` 指定安装包创建实例。`PUT /api/v1/instances/{id}` 一次保存已有实例的配置和安装包归属，实例不存在时返回 404。 ([#540](https://github.com/AlonaBot/AlonaBot/pull/540), [#537](https://github.com/AlonaBot/AlonaBot/pull/537))
 - **CLI 不兼容变更**：直接运行 `alonabot` 改为输出帮助菜单（启动 Core 请显式执行 `alonabot run`）；顶层运维命令专归 Core；已安装组件管理命令（`list`、`install`、`enable`、`disable`、`restart`、`reload`、`update`、`rollback`、`pin`、`uninstall`、`sleep`）统一移入 `alonabot plugin`（别名 `alonabot component`），`admin-token` 收口为 `alonabot admin token`，`log-level` 收口为 `alonabot logs level`，`sleep-policy` 收口为 `alonabot plugin sleep`。开发命令（`init`、`check`、`build`、`test`、`pack`）保留在顶层并在 `--help` 中独立分组。 ([#514](https://github.com/AlonaBot/AlonaBot/pull/514))
 - SDK 路由统一通过 `.Permission` 声明嵌套条件。工具须显式声明调用方，HTTP 默认仅允许本插件页面访问。命令策略分别返回声明树、生效树与覆盖列表。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
-- SDK 按职责拆分模型服务、主动对话、压缩钩子、平台菜单和消息格式，模型服务前缀改为 `ai.`。`BeforeRun` 可逐字段修改请求。移除 Goal。请按[升级说明](../../docs/agent/development/upgrade-v0.7.md)迁移并重新构建组件。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
+- SDK 按职责拆分模型服务、主动对话、压缩钩子、平台菜单和消息格式，模型服务前缀改为 `ai.`。`BeforeRun` 可逐字段修改请求。移除 Goal。请按[升级说明](https://github.com/AlonaBot/AlonaBot/blob/v0.7.0/docs/agent/development/upgrade-v0.7.md)迁移并重新构建组件。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
 - **SDK 不兼容变更**：命令移除 `Args`、`Optional`、`RawTail`，固定名称、可选值、默认值和原始尾部改用结构体标签与指针。直接传入 `c` 并使用 `slog`，移除 `c.Context()`、`c.Logger()`。派生协程继承调用日志归属，回调返回后只保留组件来源。 ([#487](https://github.com/AlonaBot/AlonaBot/pull/487))
 - **SDK 不兼容变更**：用 `rule.FromAdapterIDs` 替代 `FromAdapters`，实例方法与格式策略取代 `WithCapabilities`。扩展段使用定义的 `Segment`，动作使用 `Call` 或 `CallRaw`，移除 `message.Extension` 和 `CallAction`。 ([#480](https://github.com/AlonaBot/AlonaBot/pull/480), [#487](https://github.com/AlonaBot/AlonaBot/pull/487))
 - **SDK 不兼容变更**：`config.Values` 改名为 `config.Config`，移除 `config.Prepare`、`config.Loader` 和 `config.Prepared`。请通过 `Config()` 读取准备好的配置。 ([#473](https://github.com/AlonaBot/AlonaBot/pull/473))

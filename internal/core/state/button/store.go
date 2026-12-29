@@ -1,6 +1,6 @@
 // Package button 持久化按钮 token 及其路由和确认记录绑定。
 //
-// 按钮服务核对点击与目标、路由和代次的绑定。状态库读写遵循 docs/agent/standards/state-store.md。
+// 按钮服务核对点击与目标、路由和代次的绑定。状态库读写遵循 docs/standards/state-store.md。
 //
 // # 包的组成
 //
