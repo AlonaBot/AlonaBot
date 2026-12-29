@@ -185,11 +185,13 @@ func (x *ConfigUpdateResponse) GetCorrections() []*ConfigCorrection {
 	return nil
 }
 
-// ConfigPatchRequest 由当前 Session 提交基础配置的局部变更，身份由 Core 绑定。
+// ConfigPatchRequest 由当前 Session 提交配置的局部变更，身份由 Core 绑定。
+// profile_id 为空或 "default" 时写入默认配置；为其他配置文件 ID 时按 Schema 自动分流。
 type ConfigPatchRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	BaseRevision  uint64                 `protobuf:"varint,1,opt,name=base_revision,json=baseRevision,proto3" json:"base_revision,omitempty"`
 	PatchJson     []byte                 `protobuf:"bytes,2,opt,name=patch_json,json=patchJson,proto3" json:"patch_json,omitempty"`
+	ProfileId     string                 `protobuf:"bytes,3,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -236,6 +238,13 @@ func (x *ConfigPatchRequest) GetPatchJson() []byte {
 		return x.PatchJson
 	}
 	return nil
+}
+
+func (x *ConfigPatchRequest) GetProfileId() string {
+	if x != nil {
+		return x.ProfileId
+	}
+	return ""
 }
 
 // ConfigPatchResponse 只返回已提交的修订与变更路径，省略配置值。
@@ -310,11 +319,13 @@ const file_alonabot_v1_config_proto_rawDesc = "" +
 	"\rchanged_paths\x18\x04 \x03(\tR\fchangedPaths\x12#\n" +
 	"\rerror_message\x18\x05 \x01(\tR\ferrorMessage\x12\x1a\n" +
 	"\brevision\x18\x06 \x01(\x04R\brevision\x12?\n" +
-	"\vcorrections\x18\a \x03(\v2\x1d.alonabot.v1.ConfigCorrectionR\vcorrections\"X\n" +
+	"\vcorrections\x18\a \x03(\v2\x1d.alonabot.v1.ConfigCorrectionR\vcorrections\"w\n" +
 	"\x12ConfigPatchRequest\x12#\n" +
 	"\rbase_revision\x18\x01 \x01(\x04R\fbaseRevision\x12\x1d\n" +
 	"\n" +
-	"patch_json\x18\x02 \x01(\fR\tpatchJson\"V\n" +
+	"patch_json\x18\x02 \x01(\fR\tpatchJson\x12\x1d\n" +
+	"\n" +
+	"profile_id\x18\x03 \x01(\tR\tprofileId\"V\n" +
 	"\x13ConfigPatchResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12#\n" +
 	"\rchanged_paths\x18\x02 \x03(\tR\fchangedPathsB6Z4github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1b\x06proto3"

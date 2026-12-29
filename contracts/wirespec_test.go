@@ -22,7 +22,7 @@ func TestConfigUpdateFieldNumbers(t *testing.T) {
 		message proto.Message
 		names   []protoreflect.Name
 	}{
-		{&pb.ConfigPatchRequest{}, []protoreflect.Name{"base_revision", "patch_json"}},
+		{&pb.ConfigPatchRequest{}, []protoreflect.Name{"base_revision", "patch_json", "profile_id"}},
 		{&pb.ConfigPatchResponse{}, []protoreflect.Name{"revision", "changed_paths"}},
 		{&pb.ConfigUpdateRequest{}, []protoreflect.Name{"operation_id", "base_revision", "revision", "config_json"}},
 		{&pb.ConfigUpdateResponse{}, []protoreflect.Name{"state", "mode", "config_json", "changed_paths", "error_message", "revision", "corrections"}},

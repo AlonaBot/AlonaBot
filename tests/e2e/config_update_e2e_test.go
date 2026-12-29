@@ -20,7 +20,7 @@ import (
 // TestConfigApply 通过真实 Core、SDK 子进程和管理 API 验证配置应用及持久恢复。
 func TestConfigApply(t *testing.T) {
 	const id = "recovery"
-	const schema = `{"accounts":{"type":"template_list","reload":"hot","templates":{"video":{"items":{"name":{"type":"string"},"key":{"type":"string","secret":true}}}}},"greeting":{"type":"string","default":"initial","reload":"hot"},"endpoint":{"type":"string","default":"first"},"token":{"type":"string","secret":true,"reload":"hot"}}`
+	const schema = `{"accounts":{"type":"template_list","reload":"hot","templates":{"video":{"items":{"name":{"type":"string"},"key":{"type":"string","secret":true}}}}},"greeting":{"type":"string","default":"initial","reload":"hot"},"mode":{"type":"string","default":"normal","profile":true},"endpoint":{"type":"string","default":"first"},"token":{"type":"string","secret":true,"reload":"hot"}}`
 	pluginSource := strings.Replace(recoveryFixtureSource, `"context"`, `"context"
  "sync/atomic"
  "encoding/json"
@@ -31,7 +31,7 @@ func TestConfigApply(t *testing.T) {
  var last atomic.Pointer[config.Change]
  var cached atomic.Value
  p.OnConfigLoad(func(ctx context.Context,raw json.RawMessage)(json.RawMessage,error){
-  if err:=p.UpdateConfig(map[string]any{"greeting":"nested"});errcode.Of(err)!=errcode.FailedPrecondition{return nil,fmt.Errorf("recursive load: %v",err)}
+  if err:=p.UpdateConfig().Set("greeting","nested").Apply();errcode.Of(err)!=errcode.FailedPrecondition{return nil,fmt.Errorf("recursive load: %v",err)}
   var input struct{Greeting,Token string}
   if err:=json.Unmarshal(raw,&input);err!=nil{return nil,err}
   switch input.Greeting {
@@ -41,18 +41,28 @@ func TestConfigApply(t *testing.T) {
   return raw,nil
  })
  p.OnConfigChanged(func(ctx context.Context, change config.Change) error {
-  if err:=p.UpdateConfig(map[string]any{"greeting":"nested"});errcode.Of(err)!=errcode.FailedPrecondition{return fmt.Errorf("recursive config update: %v",err)}
+  if err:=p.UpdateConfig().Set("greeting","nested").Apply();errcode.Of(err)!=errcode.FailedPrecondition{return fmt.Errorf("recursive config update: %v",err)}
   if p.Config().String("greeting")!=change.Old.String("greeting"){return fmt.Errorf("old snapshot changed before callback")}
   if change.New.String("greeting")=="deny-update"{return fmt.Errorf("rejected config with token %s",change.New.String("token"))}
   last.Store(&change);cached.Store(change.New.String("greeting"));callbacks.Add(1);return nil
  })
  p.Command("writeback").Handle(func(c *sdk.CommandContext)error{
-  var settings struct{ Greeting string }
-  if err:=p.Config().Bind(&settings);err!=nil{return err}
-  settings.Greeting="command"
-  err:=p.UpdateConfig(settings)
-  if err!=nil{return err}
+  if err:=p.UpdateConfig(c).Set("greeting","command").Apply();err!=nil{return err}
   if c.Config().String("greeting")=="restarted" && p.Config().String("greeting")=="command"{slog.Info("command config update committed")}
+  return nil
+ })
+ p.Command("profilewrite").Handle(func(c *sdk.CommandContext)error{
+  if p.Config(c).String("mode")!=c.Config().String("mode"){return fmt.Errorf("profile read mismatch")}
+  if err:=p.UpdateConfig(c).Set("mode","turbo").Set("greeting","mixed-global").Apply();err!=nil{return err}
+  if p.Config(c.ProfileID()).String("mode")=="turbo" && p.Config().String("mode")=="normal" && p.Config().String("greeting")=="mixed-global" {
+   slog.Info("profile mixed update committed")
+  }
+  return nil
+ })
+ p.Command("profilereset").Handle(func(c *sdk.CommandContext)error{
+  if p.Config(c).String("mode")!="turbo"{return fmt.Errorf("unexpected mode %q",p.Config(c).String("mode"))}
+  if err:=p.UpdateConfig(c).Reset("mode").Apply();err!=nil{return err}
+  if p.Config(c.ProfileID()).String("mode")=="normal"{slog.Info("profile reset committed")}
   return nil
  })
  p.HTTP("POST", "/self-config").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
@@ -61,9 +71,11 @@ func TestConfigApply(t *testing.T) {
   before:=last.Load()
   var err error
   if r.URL.Query().Has("stale") {
-   err=p.UpdateConfig(struct{Accounts []config.Template}{before.Old.TemplateList("accounts")})
+   err=p.UpdateConfig().Set("accounts",before.Old.TemplateList("accounts")).Apply()
   } else {
-   err=p.UpdateConfig(patch)
+   u:=p.UpdateConfig(r.URL.Query().Get("profile"))
+   for k,v:=range patch { u.Set(k,v) }
+   err=u.Apply()
   }
   if err!=nil{http.Error(w,err.Error(),409);return}
   base:=p.Config()
@@ -280,6 +292,31 @@ func TestConfigApply(t *testing.T) {
 	if active := read(); active.Revision != revision+4 || active.Active["greeting"] != "command" {
 		t.Fatalf("command update: %+v", active)
 	}
+	// 创建非默认配置文件并绑定到实例，验证混合字段自动分流写入与 Reset 恢复跟随默认。
+	code, createdRaw := fixtureHTTP(t, c, dir, http.MethodPost, "/api/v1/profiles", `{"name":"news","color":"teal"}`)
+	if code != http.StatusCreated && code != http.StatusOK {
+		t.Fatalf("create profile: %d %s", code, createdRaw)
+	}
+	var created struct{ ID string }
+	if err := json.Unmarshal(createdRaw, &created); err != nil || created.ID == "" {
+		t.Fatalf("parse created profile: %s %v", createdRaw, err)
+	}
+	if code, raw := fixtureHTTP(t, c, dir, http.MethodPut, "/api/v1/profiles/assignments/instances/one", fmt.Sprintf(`{"profile":%q}`, created.ID)); code != http.StatusOK && code != http.StatusNoContent {
+		t.Fatalf("assign instance profile: %d %s", code, raw)
+	}
+	if code, raw := fixtureHTTP(t, c, dir, http.MethodPost, "/plugins/alonabot-adapter-fixture/deliver?instance=one&user=alice&text=%2Fprofilewrite"); code != http.StatusNoContent {
+		t.Fatalf("deliver profilewrite: %d %s", code, raw)
+	}
+	c.waitFor("profile mixed update committed")
+	if active := read(); active.Revision != revision+5 || active.Active["greeting"] != "mixed-global" || active.Active["mode"] != "normal" {
+		t.Fatalf("mixed profile update corrupted default: %+v", active)
+	}
+	if code, raw := fixtureHTTP(t, c, dir, http.MethodPost, "/plugins/alonabot-adapter-fixture/deliver?instance=one&user=alice&text=%2Fprofilereset"); code != http.StatusNoContent {
+		t.Fatalf("deliver profilereset: %d %s", code, raw)
+	}
+	c.waitFor("profile reset committed")
+	// 通过显式 profile ID 字符串直接写入非默认 Profile 覆盖（无需重启或热更新标记）。
+	self("?profile="+created.ID, `{"mode":"by-id"}`, 200, fmt.Sprintf("%d false [] two false", revision+5))
 	c.management(t, dir, "", "plugin", "rollback", id, initial.Generation, "--yes")
 	rolledBack := read()
 	info("initial", "first", rolledBack.Revision, 0, false)

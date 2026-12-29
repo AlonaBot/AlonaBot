@@ -70,7 +70,7 @@ func (s *Editor) applyConfigLocked(ctx context.Context, id string, request Reque
 		return component.ConfigOperation{}, problem.Unsupported()
 	}
 	plugin, caller, online := s.PluginSession(id)
-	if request.source != nil && (in.Role != component.RolePlugin || !online || caller != *request.source) {
+	if request.source != nil && (in.Role != component.RolePlugin && in.Role != component.RoleAgent || !online || caller != *request.source) {
 		return component.ConfigOperation{}, problem.Denied("config patch requires the active plugin session")
 	}
 	if err := s.ReconcileBeforeWrite(ctx, id); err != nil {

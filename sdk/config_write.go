@@ -1,6 +1,7 @@
 package sdk
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -14,45 +15,134 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// UpdateConfig saves the supplied fields of this plugin's base configuration.
+// ConfigUpdate builds a field-level configuration patch applied by [ConfigUpdate.Apply].
+type ConfigUpdate struct {
+	plugin    *Plugin
+	profileID string
+	ctx       context.Context
+	ops       []configUpdateOp
+	err       error
+}
+
+type configUpdateOp struct {
+	path  string
+	value any
+	reset bool
+}
+
+// UpdateConfig starts a chained configuration update for the optional target.
 //
-//	var settings struct { AutoParse bool }
-//	if err := p.Config().Bind(&settings); err != nil { return err }
-//	settings.AutoParse = false
-//	return p.UpdateConfig(settings)
+//	err := p.UpdateConfig(c).Set("provider", "serper").Apply()
+//	err := p.UpdateConfig(c).Reset("provider").Apply()
+//	err := p.UpdateConfig().Set("auto_parse", false).Set("retry.max_attempts", 5).Apply()
+//	err := p.UpdateConfig("news").Set("provider", "firecrawl").Apply()
 //
-// Pass a struct, a pointer to it or a JSON object map. Struct fields follow
-// [config.Config.Bind] naming rules, including zero values. Use a small struct
-// for individual edits: every supplied field replaces its value as of this call.
-// Lists replace all rows. Bind from [Plugin.Config] to avoid saving Profile overrides.
+// Pass no arguments, nil, "", or "default" to target the default profile. Pass
+// a [context.Context] (such as a handler context) to target that request's
+// profile while preserving deadlines, cancellation, and trace propagation. Pass
+// a profile ID string to target a specific profile.
 //
-// The plugin Session owns the call. Release locks needed by configuration callbacks
-// before calling. A pending edit, concurrent change or restart requirement returns
+// When targeting a non-default profile, fields declared with "profile": true in
+// the schema update that profile's overrides immediately without restarting,
+// while global fields automatically route to the default profile.
+//
+// Release locks needed by configuration callbacks before calling [ConfigUpdate.Apply].
+// A pending edit, concurrent change, or restart requirement returns
 // [errcode.FailedPrecondition]. A [config.SyncError] means the update took effect.
 // See [Apply changes without restarting].
 //
 // [Apply changes without restarting]: https://alonabot.github.io/en/docs/tutorial/config#apply-changes-without-restarting
-func (p *Plugin) UpdateConfig(cfg any) error {
+func (p *Plugin) UpdateConfig(target ...any) *ConfigUpdate {
+	u := &ConfigUpdate{plugin: p}
+	if len(target) == 0 {
+		return u
+	}
+	if len(target) > 1 {
+		u.err = errcode.InvalidArgument.New("UpdateConfig accepts at most one target (context.Context, string, or nil)")
+		return u
+	}
+	switch v := target[0].(type) {
+	case nil:
+	case string:
+		u.profileID = v
+	case context.Context:
+		if v != nil {
+			u.ctx = v
+			if bound, ok := v.Value(profileContextKey{}).(profileContextValue); ok {
+				u.profileID = bound.profileID
+			}
+		}
+	default:
+		u.err = errcode.InvalidArgument.Errorf("UpdateConfig target must be context.Context, string, or nil; got %T", target[0])
+	}
+	return u
+}
+
+// Set schedules path to be updated to value when [ConfigUpdate.Apply] runs.
+//
+// path uses dotted keys for nested objects (for example, "retry.max_attempts").
+// value may be a scalar, slice, map, or struct matching the schema field.
+func (u *ConfigUpdate) Set(path string, value any) *ConfigUpdate {
+	if u.err != nil {
+		return u
+	}
+	if strings.TrimSpace(path) == "" {
+		u.err = errcode.InvalidArgument.New("configuration field path must not be empty")
+		return u
+	}
+	u.ops = append(u.ops, configUpdateOp{path: path, value: value})
+	return u
+}
+
+// Reset schedules path to be cleared (JSON null) when [ConfigUpdate.Apply] runs.
+//
+// On a non-default profile, resetting a profile field removes its override so
+// it inherits from the default profile. On the default profile, resetting a
+// field restores its schema default.
+func (u *ConfigUpdate) Reset(path string) *ConfigUpdate {
+	if u.err != nil {
+		return u
+	}
+	if strings.TrimSpace(path) == "" {
+		u.err = errcode.InvalidArgument.New("configuration field path must not be empty")
+		return u
+	}
+	u.ops = append(u.ops, configUpdateOp{path: path, reset: true})
+	return u
+}
+
+// Apply encodes and commits all queued [ConfigUpdate.Set] and [ConfigUpdate.Reset] operations.
+func (u *ConfigUpdate) Apply() error {
+	if u.err != nil {
+		return u.err
+	}
+	if len(u.ops) == 0 {
+		return errcode.InvalidArgument.New("at least one Set or Reset operation is required")
+	}
+
 	// 1. Use the owning launch even when several plugins run in one process.
-	runtime := p.configSession.Load()
-	if runtime == nil || !p.configMu.TryLock() {
+	runtime := u.plugin.configSession.Load()
+	if runtime == nil || !u.plugin.configMu.TryLock() {
 		return errcode.FailedPrecondition.New("configuration update unavailable")
 	}
-	current := p.configState.Load()
-	p.configMu.Unlock()
+	current := u.plugin.configState.Load()
+	u.plugin.configMu.Unlock()
+	if current == nil {
+		return errcode.FailedPrecondition.New("configuration update unavailable")
+	}
 	session, err := registry.Ready(runtime.Ctx())
 	if err != nil {
 		return err
 	}
 
-	// 2. Encode against the same base revision sent to Core.
-	value := reflect.Indirect(reflect.ValueOf(cfg))
-	if value.Kind() != reflect.Struct && (value.Kind() != reflect.Map || value.IsNil() || value.Type().Key().Kind() != reflect.String) {
-		return errcode.InvalidArgument.New("expected a configuration object")
-	}
-	patch, err := configObject(registry.Config(current.base), current.schema.Fields(), value)
-	if err != nil {
-		return err
+	// 2. Encode all queued field operations against the active schema and revision.
+	patch := make(map[string]any)
+	fields := current.schema.Fields()
+	base := registry.Config(current.base)
+	for _, op := range u.ops {
+		if err := applyConfigOp(base, patch, fields, op); err != nil {
+			return err
+		}
 	}
 	raw, err := json.Marshal(patch)
 	if err != nil {
@@ -60,12 +150,73 @@ func (p *Plugin) UpdateConfig(cfg any) error {
 	}
 
 	// 3. Core calls back into this plugin before replying. Keep configMu free.
-	request := &pb.ConfigPatchRequest{BaseRevision: current.revision, PatchJson: raw}
-	response, err := registry.CallProtoOn[*pb.ConfigPatchRequest, *pb.ConfigPatchResponse](runtime.Ctx(), session, wire.ServiceConfigPatch, request, true)
+	callCtx := runtime.Ctx()
+	if u.ctx != nil {
+		callCtx = u.ctx
+	}
+	request := &pb.ConfigPatchRequest{
+		BaseRevision: current.revision,
+		PatchJson:    raw,
+		ProfileId:    u.profileID,
+	}
+	response, err := registry.CallProtoOn[*pb.ConfigPatchRequest, *pb.ConfigPatchResponse](callCtx, session, wire.ServiceConfigPatch, request, true)
 	if err != nil && response.GetRevision() != 0 {
 		return &config.SyncError{Err: err}
 	}
 	return err
+}
+
+// applyConfigOp writes one Set or Reset operation into the merge-patch map.
+func applyConfigOp(base registry.Config, out map[string]any, fields []*configschema.Field, op configUpdateOp) error {
+	if op.reset || op.value == nil {
+		return writeNullConfigField(out, fields, op.path)
+	}
+	v := reflect.ValueOf(op.value)
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return writeNullConfigField(out, fields, op.path)
+		}
+		v = v.Elem()
+	}
+	return writeConfigField(base, out, fields, op.path, v, true)
+}
+
+// writeNullConfigField records a JSON null at a declared dotted field path.
+func writeNullConfigField(out map[string]any, fields []*configschema.Field, path string) error {
+	key, rest, nested := strings.Cut(path, ".")
+	for _, field := range fields {
+		if field.Name() != key {
+			continue
+		}
+		if !nested {
+			out[key] = nil
+			return nil
+		}
+		if field.Type() != configschema.TypeObject {
+			return errcode.InvalidArgument.Errorf("invalid configuration path %q", path)
+		}
+		child, err := ensureChildMap(out, key, path)
+		if err != nil {
+			return err
+		}
+		return writeNullConfigField(child, field.Items(), rest)
+	}
+	return errcode.InvalidArgument.Errorf("undeclared configuration field %q", path)
+}
+
+// ensureChildMap creates or reuses the nested object map at key, rejecting scalar/object conflicts.
+func ensureChildMap(out map[string]any, key, fullPath string) (map[string]any, error) {
+	existing, exists := out[key]
+	if !exists {
+		child := map[string]any{}
+		out[key] = child
+		return child, nil
+	}
+	child, ok := existing.(map[string]any)
+	if !ok {
+		return nil, errcode.InvalidArgument.Errorf("conflicting configuration path %q", fullPath)
+	}
+	return child, nil
 }
 
 // configObject expands dotted binding paths before Core applies the merge patch.
@@ -86,7 +237,7 @@ func configObject(base registry.Config, fields []*configschema.Field, v reflect.
 		if path == "-" {
 			continue
 		}
-		if err := writeConfigField(base, out, fields, path, v.Field(i)); err != nil {
+		if err := writeConfigField(base, out, fields, path, v.Field(i), false); err != nil {
 			return nil, err
 		}
 	}
@@ -94,14 +245,14 @@ func configObject(base registry.Config, fields []*configschema.Field, v reflect.
 }
 
 // writeConfigField shares the parent object of paths such as server.host and server.port.
-func writeConfigField(base registry.Config, out map[string]any, fields []*configschema.Field, path string, v reflect.Value) error {
+func writeConfigField(base registry.Config, out map[string]any, fields []*configschema.Field, path string, v reflect.Value, allowOverwrite bool) error {
 	key, rest, nested := strings.Cut(path, ".")
 	for _, field := range fields {
 		if field.Name() != key {
 			continue
 		}
 		if !nested {
-			if _, exists := out[key]; exists {
+			if _, exists := out[key]; exists && !allowOverwrite {
 				return errcode.InvalidArgument.Errorf("duplicate configuration field %q", path)
 			}
 			item, err := configValue(base, field, v)
@@ -111,20 +262,26 @@ func writeConfigField(base registry.Config, out map[string]any, fields []*config
 			out[key] = item
 			return nil
 		}
-		if _, exists := out[key]; !exists {
-			out[key] = map[string]any{}
-		}
-		child, ok := out[key].(map[string]any)
-		if !ok || field.Type() != configschema.TypeObject {
+		if field.Type() != configschema.TypeObject {
 			return errcode.InvalidArgument.Errorf("invalid configuration path %q", path)
 		}
-		return writeConfigField(base, child, field.Items(), rest, v)
+		child, err := ensureChildMap(out, key, path)
+		if err != nil {
+			return err
+		}
+		return writeConfigField(base, child, field.Items(), rest, v, allowOverwrite)
 	}
 	return errcode.InvalidArgument.Errorf("undeclared configuration field %q", path)
 }
 
 // configValue restores the schema representation of values converted by Bind.
 func configValue(base registry.Config, field *configschema.Field, v reflect.Value) (any, error) {
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return nil, nil
+		}
+		v = v.Elem()
+	}
 	switch x := v.Interface().(type) {
 	case config.Template:
 		return base.TemplateValue(registry.ConfigTemplate{Config: registry.Config(x.Config)})

@@ -56,7 +56,8 @@ func (s *RPCHandler) callProfile(ctx context.Context, caller router.Caller, in *
 	// 2. 会话和管理员身份来自 Core 保留的父附件，不接受插件自报的 Target 或 Actor。
 	parent, _ := router.ParentInvocation(in)
 	writeCurrent := in.Target == wire.ServiceProfileAssign || in.Target == wire.ServiceProfileSet || in.Target == wire.ServiceProfileSetAgent
-	if failure := s.authorize(ctx, caller, in, parent, request, writeCurrent); failure != nil {
+	requireAdmin := in.Target == wire.ServiceProfileAssign || in.Target == wire.ServiceProfileSetAgent
+	if failure := s.authorize(ctx, caller, in, parent, request, writeCurrent, requireAdmin); failure != nil {
 		return wire.Response{Err: failure}
 	}
 
@@ -177,7 +178,7 @@ func profileFailure(err error) wire.Response {
 }
 
 // authorize 核对当前操作所需的页面凭证、Agent 调用或管理员权限，读列表无需父调用。
-func (s *RPCHandler) authorize(ctx context.Context, caller router.Caller, in *wire.Inbound, parent *router.Invocation, request proto.Message, writeCurrent bool) *pb.ErrorInfo {
+func (s *RPCHandler) authorize(ctx context.Context, caller router.Caller, in *wire.Inbound, parent *router.Invocation, request proto.Message, writeCurrent, requireAdmin bool) *pb.ErrorInfo {
 	if request, ok := request.(*pb.ProfileReplaceFieldRequest); ok {
 		if !s.Editor.AdminGrants.Check(request.AdminGrant, caller.PluginID, caller.GenerationID) {
 			return profileFailure(problem.Denied("profile field replacement requires an active admin page request")).Err
@@ -199,7 +200,7 @@ func (s *RPCHandler) authorize(ctx context.Context, caller router.Caller, in *wi
 		if in.ParentCallID == 0 || parent == nil || parent.PluginID != caller.PluginID || parent.DefaultTarget == nil {
 			return profileFailure(problem.Precondition("profile service requires an active invocation with a default target")).Err
 		}
-		if writeCurrent {
+		if requireAdmin {
 			admin, err := s.Policy.IsAdmin(ctx, parent.DefaultTarget.GetAdapterId(), parent.Event.GetActor())
 			if err != nil {
 				return profileFailure(err).Err

@@ -294,6 +294,15 @@ func (p *Plugin) changeProfileOverrides(ctx context.Context, in *wire.Inbound) w
 	return session.ProtoResponse(&pb.ProfileSetOverridesResponse{}, nil)
 }
 
+// profileContextKey attaches the invocation's frozen profile and configuration snapshot to context.Context.
+type profileContextKey struct{}
+
+type profileContextValue struct {
+	plugin    *Plugin
+	profileID string
+	config    config.Config
+}
+
 // freezeProfile captures the selected profile and its configuration for this invocation.
 func (c *invocation) freezeProfile(invocation *pb.InvocationContext) {
 	c.profileID = invocation.GetProfileId()
@@ -301,6 +310,56 @@ func (c *invocation) freezeProfile(invocation *pb.InvocationContext) {
 	c.config = views.base
 	if values, ok := views.values[c.profileID]; ok {
 		c.config = values
+	}
+	if c.ctx != nil {
+		c.ctx = context.WithValue(c.ctx, profileContextKey{}, profileContextValue{
+			plugin:    c.plugin,
+			profileID: c.profileID,
+			config:    c.config,
+		})
+	}
+}
+
+// configForTarget resolves a read-only configuration view for 0 arguments, nil, a profile ID string, or a context.Context.
+func (p *Plugin) configForTarget(target ...any) config.Config {
+	current := p.configState.Load()
+	if current == nil {
+		panic("config is not prepared")
+	}
+	if len(target) == 0 {
+		return current.base
+	}
+	if len(target) > 1 {
+		panic("Config accepts at most one target (context.Context, string, or nil)")
+	}
+	switch v := target[0].(type) {
+	case nil:
+		return current.base
+	case string:
+		if v == "" || v == "default" {
+			return current.base
+		}
+		if view, ok := current.values[v]; ok {
+			return view
+		}
+		return current.base
+	case context.Context:
+		if v == nil {
+			return current.base
+		}
+		if bound, ok := v.Value(profileContextKey{}).(profileContextValue); ok {
+			if bound.plugin == p {
+				return bound.config
+			}
+			if bound.profileID != "" && bound.profileID != "default" {
+				if view, exists := current.values[bound.profileID]; exists {
+					return view
+				}
+			}
+		}
+		return current.base
+	default:
+		panic(fmt.Sprintf("Config target must be context.Context, string, or nil; got %T", target[0]))
 	}
 }
 
