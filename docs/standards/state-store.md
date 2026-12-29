@@ -37,7 +37,8 @@ Core 状态库经 GORM 读写。业务的增删改查不写 SQL 文本，也不�
 ## 插入与更新
 
 - 按主键覆盖写入用 `clause.OnConflict{UpdateAll: true}`，重复插入时跳过用 `clause.OnConflict{DoNothing: true}`，不列出冲突列和更新列。
-- 更新时，在事务内按主键读出行，在 Go 中检查条件（例如「尚未提交」），修改字段后 `Save`。不用结构体 `Updates` 写入 false、0 等零值。
+- 更新时，在事务内按主键读出行，在 Go 中检查条件（例如「尚未提交」），修改字段后 `Save`。不用结构体 `Updates` 写入 false、0 等零值，它会跳过这些字段。
+- 替换一行中主键以外的全部列时，可以用 `Select("*").Updates(value)`，它会写入零值。`value` 的类型不含主键字段，例如 `RuntimeStatus`。
 - 更新全表用 `Session(&gorm.Session{AllowGlobalUpdate: true})`，不写 `Where("1 = 1")`。
 
 ## 范围条件与排序

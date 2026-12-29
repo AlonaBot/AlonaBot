@@ -53,19 +53,19 @@ type ToolResult struct {
 	Failure *Failure        `json:"failure,omitempty"`
 }
 
-// StepKind identifies the payload in a run step.
-type StepKind string
+// StepPhase identifies the phase of the tool loop that produced a run step.
+type StepPhase string
 
 const (
 	// ModelStep identifies a model response.
-	ModelStep StepKind = "model"
+	ModelStep StepPhase = "model"
 	// ToolStep identifies a tool execution.
-	ToolStep StepKind = "tool"
+	ToolStep StepPhase = "tool"
 )
 
 // RunStep holds either Model or Tool, as indicated by Kind. RequestID identifies the associated model request.
 type RunStep struct {
-	Kind      StepKind      `json:"kind"`
+	Kind      StepPhase     `json:"kind"`
 	RequestID string        `json:"request_id"`
 	Model     *llm.Response `json:"model,omitempty"`
 	Tool      *ToolResult   `json:"tool,omitempty"`
@@ -85,16 +85,16 @@ type RunResult struct {
 	CacheWriteTokens *int      `json:"cache_write_tokens,omitempty"` // Part of InputTokens. Nil when omitted.
 }
 
-// EventKind identifies the payload in a streamed event.
-type EventKind string
+// EventName names a streamed event and determines its payload.
+type EventName string
 
 const (
 	// TextDelta carries a piece of model text.
-	TextDelta EventKind = "text_delta"
+	TextDelta EventName = "text_delta"
 	// ToolStarted carries the arguments about to be passed to a tool.
-	ToolStarted EventKind = "tool_started"
+	ToolStarted EventName = "tool_started"
 	// ToolFinished carries the tool result and any execution error.
-	ToolFinished EventKind = "tool_finished"
+	ToolFinished EventName = "tool_finished"
 )
 
 // RunEvent carries the payload indicated by Kind. Sequence starts at zero for each run.
@@ -102,7 +102,7 @@ type RunEvent struct {
 	RunID     string      `json:"run_id"`
 	RequestID string      `json:"request_id"`
 	Sequence  uint64      `json:"sequence"`
-	Kind      EventKind   `json:"kind"`
+	Kind      EventName   `json:"kind"`
 	Text      string      `json:"text,omitempty"`
 	Call      *ToolCall   `json:"call,omitempty"`
 	Result    *ToolResult `json:"result,omitempty"`

@@ -40,12 +40,12 @@ type TextLimit struct {
 	Unit TextUnit `json:"unit"` // Required when declaring a limit.
 }
 
-// SourceKind identifies where an event originated.
-type SourceKind int
+// EventSource identifies where an event originated.
+type EventSource int
 
 const (
-	SourceAdapter   SourceKind = iota + 1 // SourceAdapter identifies an event from a platform adapter.
-	SourceScheduler                       // SourceScheduler identifies an event from the scheduler.
+	SourceAdapter   EventSource = iota + 1 // SourceAdapter identifies an event from a platform adapter.
+	SourceScheduler                        // SourceScheduler identifies an event from the scheduler.
 )
 
 // ChatType identifies the kind of chat associated with an event.
@@ -73,7 +73,7 @@ type Payload interface{ payload() }
 // for an absent payload or a non-nil pointer to a concrete payload.
 type Event struct {
 	ID, Type                                string
-	Source                                  SourceKind
+	Source                                  EventSource
 	OccurredAt                              time.Time
 	AdapterID, AdapterInstanceID, AccountID string
 	Session                                 string

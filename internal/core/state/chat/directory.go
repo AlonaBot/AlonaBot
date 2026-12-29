@@ -11,7 +11,12 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const columnAdapterID = "adapter_id"
+const (
+	columnAdapterID  = "adapter_id"
+	columnInstanceID = "instance_id"
+	columnChatID     = "chat_id"
+	columnLastSeen   = "last_seen"
+)
 
 // Chat 保存 Core 见过的聊天；同一聊天的所有话题共用一条记录。
 type Chat struct {
@@ -57,7 +62,7 @@ func (s *Store) Get(ctx context.Context, key Key) (chat Chat, found bool, err er
 
 // putChat 新增或刷新会话记录，保留首次看到的时间以及本次未提供的名称和类型。
 func putChat(tx *gorm.DB, chat *Chat, now time.Time) error {
-	columns := []string{"last_seen"}
+	columns := []string{columnLastSeen}
 	if chat.Title != "" {
 		columns = append(columns, "title")
 	}
@@ -65,7 +70,7 @@ func putChat(tx *gorm.DB, chat *Chat, now time.Time) error {
 		columns = append(columns, "chat_type")
 	}
 	return tx.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "instance_id"}, {Name: "chat_id"}},
+		Columns:   []clause.Column{{Name: columnInstanceID}, {Name: columnChatID}},
 		DoUpdates: clause.AssignmentColumns(columns),
 	}).Create(&chatRecord{AdapterID: chat.AdapterID, ChatID: chat.ChatID, ChatType: chat.ChatType, Title: chat.Title, InstanceID: chat.InstanceID, FirstSeen: now.UnixMilli(), LastSeen: now.UnixMilli()}).Error
 }
@@ -83,7 +88,7 @@ func (s *Store) List(ctx context.Context, q Query) (chats []Chat, more bool, err
 		for _, key := range q.Keys {
 			keys = append(keys, []any{key.InstanceID, key.ChatID})
 		}
-		query = query.Where(clause.IN{Column: []clause.Column{{Name: "instance_id"}, {Name: "chat_id"}}, Values: keys})
+		query = query.Where(clause.IN{Column: []clause.Column{{Name: columnInstanceID}, {Name: columnChatID}}, Values: keys})
 		q.Search = ""
 	} else {
 		if q.AdapterID != "" {
@@ -93,7 +98,11 @@ func (s *Store) List(ctx context.Context, q Query) (chats []Chat, more bool, err
 			query = query.Where(clause.Eq{Column: "chat_type", Value: q.ChatType})
 		}
 	}
-	query = query.Order("last_seen DESC, instance_id, chat_id")
+	query = query.Order(clause.OrderBy{Columns: []clause.OrderByColumn{
+		{Column: clause.Column{Name: columnLastSeen}, Desc: true},
+		{Column: clause.Column{Name: columnInstanceID}},
+		{Column: clause.Column{Name: columnChatID}},
+	}})
 	if q.Search == "" && q.Limit > 0 {
 		query = query.Limit(q.Limit + 1)
 	}

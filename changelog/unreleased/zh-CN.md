@@ -13,3 +13,4 @@
 - **用量接口不兼容变更**：`GET /api/v1/usage` 默认只返回合计 `totals`，不再返回 `models`、`users`、`chats`、`plugins` 和 `keys`。需要时间趋势时传 `bucket`；需要分组时传 `group_by`（`model`、`user`、`chat`、`plugin`、`key`，多个用逗号分隔），结果改从 `groups` 读取。直接调用该接口的客户端需要调整。旧版 WebUI 的用量排行会为空，需更新到支持新响应的版本。 ([#581](https://github.com/AlonaBot/AlonaBot/pull/581))
 - **配置文件列表不兼容变更**：`GET /api/v1/profiles` 和 `alonabot profile list` 不再返回会话数 `sessions`，客户端需移除对该字段的依赖。插件查询配置文件时仍可取得会话数。 ([#581](https://github.com/AlonaBot/AlonaBot/pull/581))
 - 配置文件的 `color` 不再限于八种预设颜色，可以留空或填写最多 32 个字符。读取该字段的客户端需处理空值和未知颜色。 ([#581](https://github.com/AlonaBot/AlonaBot/pull/581))
+- **SDK 类型改名**：`agent.StepKind`、`agent.EventKind` 和 `message.SourceKind` 分别改名为 `agent.StepPhase`、`agent.EventName` 和 `message.EventSource`。代码中直接写出这些类型名的组件作者需要改用新名称。常量、字段和 JSON 值不变。 ([#589](https://github.com/AlonaBot/AlonaBot/pull/589))

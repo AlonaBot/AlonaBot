@@ -6,7 +6,10 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+const columnProfileID = "profile_id"
 
 // Override 保留插件字段覆盖的原始 JSON，包括已失效的项。
 type Override struct {
@@ -39,7 +42,7 @@ func ValidateOverrides(tx *gorm.DB, pluginID string, validate OverrideValidator)
 func RewriteOverrides(tx *gorm.DB, pluginID, path string, oldValue any, newJSON string, remove bool) ([]string, error) {
 	var updated []string
 	var overrides []Override
-	if err := tx.Where(&Override{PluginID: pluginID, Path: path}).Order("profile_id").Find(&overrides).Error; err != nil {
+	if err := tx.Where(&Override{PluginID: pluginID, Path: path}).Order(clause.OrderByColumn{Column: clause.Column{Name: columnProfileID}}).Find(&overrides).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range overrides {
