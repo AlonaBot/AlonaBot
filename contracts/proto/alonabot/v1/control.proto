@@ -77,6 +77,16 @@ message Bootstrap {
   string profile_overrides_json = 14;
   // 本次配置快照的修订，与程序代次独立。
   uint64 config_revision = 16;
+  // 与 profile_overrides_json 同一快照中的组件方案索引。
+  ConfigPresets config_presets = 17;
+}
+
+// ConfigPresets 将配置文件映射到组件方案，未绑定的方案覆盖单独下发。
+message ConfigPresets {
+  // 配置文件 ID 到方案 ID 的映射，包含尚无有效覆盖的绑定。
+  map<string, string> bindings = 1;
+  // 未绑定方案 ID 到有效字段覆盖的 JSON 对象，无此类覆盖时为空串。
+  string unbound_overrides_json = 2;
 }
 
 // SessionLimits 描述 Core 与 SDK 共同执行的 Session 限额。

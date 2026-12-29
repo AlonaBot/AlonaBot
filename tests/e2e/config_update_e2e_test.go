@@ -20,7 +20,7 @@ import (
 // TestConfigApply 通过真实 Core、SDK 子进程和管理 API 验证配置应用及持久恢复。
 func TestConfigApply(t *testing.T) {
 	const id = "recovery"
-	const schema = `{"accounts":{"type":"template_list","reload":"hot","templates":{"video":{"items":{"name":{"type":"string"},"key":{"type":"string","secret":true}}}}},"greeting":{"type":"string","default":"initial","reload":"hot"},"endpoint":{"type":"string","default":"first"},"token":{"type":"string","secret":true,"reload":"hot"}}`
+	const schema = `{"accounts":{"type":"template_list","reload":"hot","templates":{"video":{"items":{"name":{"type":"string"},"key":{"type":"string","secret":true}}}}},"greeting":{"type":"string","default":"initial","reload":"hot"},"mode":{"type":"string","default":"normal","profile":true},"endpoint":{"type":"string","default":"first"},"token":{"type":"string","secret":true,"reload":"hot"}}`
 	pluginSource := strings.Replace(recoveryFixtureSource, `"context"`, `"context"
  "sync/atomic"
  "encoding/json"
@@ -31,7 +31,7 @@ func TestConfigApply(t *testing.T) {
  var last atomic.Pointer[config.Change]
  var cached atomic.Value
  p.OnConfigLoad(func(ctx context.Context,raw json.RawMessage)(json.RawMessage,error){
-  if err:=p.UpdateConfig(map[string]any{"greeting":"nested"});errcode.Of(err)!=errcode.FailedPrecondition{return nil,fmt.Errorf("recursive load: %v",err)}
+  if err:=p.UpdateConfig().Set("greeting","nested").Apply();errcode.Of(err)!=errcode.FailedPrecondition{return nil,fmt.Errorf("recursive load: %v",err)}
   var input struct{Greeting,Token string}
   if err:=json.Unmarshal(raw,&input);err!=nil{return nil,err}
   switch input.Greeting {
@@ -41,18 +41,28 @@ func TestConfigApply(t *testing.T) {
   return raw,nil
  })
  p.OnConfigChanged(func(ctx context.Context, change config.Change) error {
-  if err:=p.UpdateConfig(map[string]any{"greeting":"nested"});errcode.Of(err)!=errcode.FailedPrecondition{return fmt.Errorf("recursive config update: %v",err)}
+  if err:=p.UpdateConfig().Set("greeting","nested").Apply();errcode.Of(err)!=errcode.FailedPrecondition{return fmt.Errorf("recursive config update: %v",err)}
   if p.Config().String("greeting")!=change.Old.String("greeting"){return fmt.Errorf("old snapshot changed before callback")}
   if change.New.String("greeting")=="deny-update"{return fmt.Errorf("rejected config with token %s",change.New.String("token"))}
   last.Store(&change);cached.Store(change.New.String("greeting"));callbacks.Add(1);return nil
  })
  p.Command("writeback").Handle(func(c *sdk.CommandContext)error{
-  var settings struct{ Greeting string }
-  if err:=p.Config().Bind(&settings);err!=nil{return err}
-  settings.Greeting="command"
-  err:=p.UpdateConfig(settings)
-  if err!=nil{return err}
+  if err:=p.UpdateConfig(c).Set("greeting","command").Apply();err!=nil{return err}
   if c.Config().String("greeting")=="restarted" && p.Config().String("greeting")=="command"{slog.Info("command config update committed")}
+  return nil
+ })
+ p.Command("profilewrite").Handle(func(c *sdk.CommandContext)error{
+  if p.Config(c).String("mode")!=c.Config().String("mode"){return fmt.Errorf("profile read mismatch")}
+  if err:=p.UpdateConfig(c).Set("mode","turbo").Set("greeting","mixed-global").Apply();err!=nil{return err}
+  if c.Config().String("mode")=="normal" && p.Config(c).String("mode")=="normal" && p.Config().String("mode")=="normal" && p.Config().String("greeting")=="mixed-global" {
+   slog.Info("profile mixed update committed")
+  }
+  return nil
+ })
+ p.Command("profilereset").Handle(func(c *sdk.CommandContext)error{
+  if p.Config(c).String("mode")!="turbo"{return fmt.Errorf("unexpected mode %q",p.Config(c).String("mode"))}
+  if err:=p.UpdateConfig(c).Reset("mode").Apply();err!=nil{return err}
+  slog.Info("profile reset committed")
   return nil
  })
  p.HTTP("POST", "/self-config").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
@@ -61,9 +71,11 @@ func TestConfigApply(t *testing.T) {
   before:=last.Load()
   var err error
   if r.URL.Query().Has("stale") {
-   err=p.UpdateConfig(struct{Accounts []config.Template}{before.Old.TemplateList("accounts")})
+   err=p.UpdateConfig().Set("accounts",before.Old.TemplateList("accounts")).Apply()
   } else {
-   err=p.UpdateConfig(patch)
+   u:=p.UpdateConfig(r.URL.Query().Get("profile"))
+   for k,v:=range patch { u.Set(k,v) }
+   err=u.Apply()
   }
   if err!=nil{http.Error(w,err.Error(),409);return}
   base:=p.Config()
@@ -75,6 +87,10 @@ func TestConfigApply(t *testing.T) {
   fmt.Fprintf(w,"%d %t %v %s %t",after.Revision,before!=after,paths,rows[0].String("name"),rows[0].String("key")=="fixture-key")
  }))
  p.HTTP("GET", "/config-info").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if preset:=r.URL.Query().Get("preset"); preset!="" {
+   fmt.Fprintf(w,"%s",p.Config(preset).String("mode"))
+   return
+  }
   fmt.Fprintf(w,"%d %s %s %d %v %s",os.Getpid(),p.Config().String("greeting"),p.Config().String("endpoint"),callbacks.Load(),p.Config().String("token")=="fixture-token",cached.Load())
  }))`, 1)
 	pluginSource = strings.Replace(pluginSource, "p.OnStart(func(ctx context.Context)error{", "p.OnStart(func(ctx context.Context)error{\n cached.Store(p.Config().String(\"greeting\"))", 1)
@@ -279,6 +295,84 @@ func TestConfigApply(t *testing.T) {
 	c.waitFor("command config update committed")
 	if active := read(); active.Revision != revision+4 || active.Active["greeting"] != "command" {
 		t.Fatalf("command update: %+v", active)
+	}
+	// 创建插件独立配置方案并让两个非默认配置文件共用，验证混合字段自动分流、共享生效、Reset 与删除回退默认。
+	code, presetRaw := fixtureHTTP(t, c, dir, http.MethodPost, "/api/v1/plugins/recovery/presets", `{"name":"fast"}`)
+	if code != http.StatusCreated && code != http.StatusOK {
+		t.Fatalf("create preset: %d %s", code, presetRaw)
+	}
+	var createdPreset struct{ ID string }
+	if err := json.Unmarshal(presetRaw, &createdPreset); err != nil || createdPreset.ID == "" {
+		t.Fatalf("parse created preset: %s %v", presetRaw, err)
+	}
+	code, createdRaw := fixtureHTTP(t, c, dir, http.MethodPost, "/api/v1/profiles", `{"name":"news","color":"teal"}`)
+	if code != http.StatusCreated && code != http.StatusOK {
+		t.Fatalf("create profile: %d %s", code, createdRaw)
+	}
+	var created struct{ ID string }
+	if err := json.Unmarshal(createdRaw, &created); err != nil || created.ID == "" {
+		t.Fatalf("parse created profile: %s %v", createdRaw, err)
+	}
+	code, secondRaw := fixtureHTTP(t, c, dir, http.MethodPost, "/api/v1/profiles", `{"name":"tech","color":"navy"}`)
+	if code != http.StatusCreated && code != http.StatusOK {
+		t.Fatalf("create second profile: %d %s", code, secondRaw)
+	}
+	var second struct{ ID string }
+	if err := json.Unmarshal(secondRaw, &second); err != nil || second.ID == "" {
+		t.Fatalf("parse second profile: %s %v", secondRaw, err)
+	}
+	for _, pid := range []string{created.ID, second.ID} {
+		if code, raw := fixtureHTTP(t, c, dir, http.MethodPatch, "/api/v1/profiles/"+pid+"/plugins/recovery", fmt.Sprintf(`{"preset_id":%q}`, createdPreset.ID)); code != http.StatusOK {
+			t.Fatalf("bind preset to %s: %d %s", pid, code, raw)
+		}
+	}
+	if code, raw := fixtureHTTP(t, c, dir, http.MethodPut, "/api/v1/profiles/assignments/instances/one", fmt.Sprintf(`{"profile":%q}`, created.ID)); code != http.StatusOK && code != http.StatusNoContent {
+		t.Fatalf("assign instance profile: %d %s", code, raw)
+	}
+	if code, raw := fixtureHTTP(t, c, dir, http.MethodPost, "/plugins/alonabot-adapter-fixture/deliver?instance=one&user=alice&text=%2Fprofilewrite"); code != http.StatusNoContent {
+		t.Fatalf("deliver profilewrite: %d %s", code, raw)
+	}
+	c.waitFor("profile mixed update committed")
+	if active := read(); active.Revision != revision+5 || active.Active["greeting"] != "mixed-global" || active.Active["mode"] != "normal" {
+		t.Fatalf("mixed profile update corrupted default: %+v", active)
+	}
+	// 切到共用同一方案的第二个配置文件，直接读取共享更新并执行 Reset。
+	if code, raw := fixtureHTTP(t, c, dir, http.MethodPut, "/api/v1/profiles/assignments/instances/one", fmt.Sprintf(`{"profile":%q}`, second.ID)); code != http.StatusOK && code != http.StatusNoContent {
+		t.Fatalf("assign second profile: %d %s", code, raw)
+	}
+	if code, raw := fixtureHTTP(t, c, dir, http.MethodPost, "/plugins/alonabot-adapter-fixture/deliver?instance=one&user=alice&text=%2Fprofilereset"); code != http.StatusNoContent {
+		t.Fatalf("deliver profilereset: %d %s", code, raw)
+	}
+	c.waitFor("profile reset committed")
+	if code, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/plugins/recovery/config-info?preset="+createdPreset.ID); code != http.StatusOK || string(raw) != "normal" {
+		t.Fatalf("preset mode after reset: %d %q, want normal", code, raw)
+	}
+	// 通过显式 preset ID 字符串直接写入命名方案覆盖（无需重启或热更新标记）。
+	self("?profile="+createdPreset.ID, `{"mode":"by-id"}`, 200, fmt.Sprintf("%d false [] two false", revision+5))
+	if code, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/plugins/recovery/config-info?preset="+createdPreset.ID); code != http.StatusOK || string(raw) != "by-id" {
+		t.Fatalf("preset mode after by-id write: %d %q, want by-id", code, raw)
+	}
+	// 删除被两个配置文件引用的方案，两者自动回退到默认方案（preset_id 为空）。
+	if code, raw := fixtureHTTP(t, c, dir, http.MethodDelete, "/api/v1/plugins/recovery/presets/"+createdPreset.ID); code != http.StatusOK && code != http.StatusNoContent {
+		t.Fatalf("delete preset: %d %s", code, raw)
+	}
+	for _, pid := range []string{created.ID, second.ID} {
+		code, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v1/profiles/"+pid+"/plugins")
+		if code != http.StatusOK {
+			t.Fatalf("list profile plugins: %d %s", code, raw)
+		}
+		var list []struct {
+			PluginID string `json:"plugin_id"`
+			PresetID string `json:"preset_id"`
+		}
+		if err := json.Unmarshal(raw, &list); err != nil {
+			t.Fatalf("parse profile plugins: %v", err)
+		}
+		for _, item := range list {
+			if item.PluginID == "recovery" && item.PresetID != "" {
+				t.Fatalf("profile %s did not fallback to default after preset delete: %+v", pid, item)
+			}
+		}
 	}
 	c.management(t, dir, "", "plugin", "rollback", id, initial.Generation, "--yes")
 	rolledBack := read()

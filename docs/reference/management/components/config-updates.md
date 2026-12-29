@@ -134,12 +134,14 @@ preparing → prepared → applying 或 restarting → applied
 
 ## 组件写回自己的配置
 
-SDK 的 [`UpdateConfig`](https://alonabot.github.io/docs/advanced/config#update-config) 通过组件的 Session 调用 [`core.config.patch`](../../../../contracts/proto/alonabot/v1/config.proto)，提交补丁和调用开始时的修订号。Core 从 Session 取得组件身份，因此组件只能修改自己的基础配置。
+SDK 的 [`UpdateConfig`](https://alonabot.github.io/docs/advanced/config#update-config) 通过 [`core.config.patch`](../../../../contracts/proto/alonabot/v1/config.proto) 提交补丁和基础修订号。Core 从 Session 取得组件身份，只允许组件写入自己的配置。
 
-- **只支持热更新**：改动含有 `restart` 字段时拒绝。
-- **不等待其他操作**：修订号已过期、已有 Pending，或组件正在执行管理操作时，返回 `FAILED_PRECONDITION`。
-- **部分成功**：已生效但同步编辑文件失败时，响应同时带有新的修订号和错误。
-- **与原请求无关**：写入属于组件的 Session，触发它的命令或 HTTP 请求取消后仍可能完成。
+- `UpdateConfig()` 写入基础配置，请求使用 `schema_version` 1。基础配置只支持热更新，修订过期、存在 Pending 或管理操作冲突时返回 `FAILED_PRECONDITION`。
+- `UpdateConfig("news")` 中的字符串是方案 ID。`UpdateConfig(ctx)` 使用当前组件在该请求中绑定的方案。指定非默认方案时请求使用 `schema_version` 2，旧 Core 会拒绝请求，避免忽略方案 ID 后误写基础配置。
+- 混合补丁先写基础配置，再把标有 `"profile": true` 的字段写入方案。仅写方案时，响应返回原有的基础修订号。
+- 对命名方案调用 `Reset("server")` 时，Core 递归重置子字段。标有 `"profile": true` 的字段清除该方案的覆盖，重新继承原来的基础值。全局字段恢复 Schema 默认值，影响所有会话。若 `server` 本身标有 `"profile": true`，则只清除该方案的整个对象覆盖。
+- 文件同步、方案写入或推送失败时，已提交的部分仍然生效。版本 1 的响应会随错误返回基础修订号和已提交字段路径，SDK 调用方可通过 `config.SyncError` 的 `Revision` 和 `ChangedPaths` 核对结果。
+- 传入 `ctx` 时，SDK 会传递取消信号。组件已确认热更新后，即使原请求取消，Core 仍会完成提交。
 
 ## 修订与回滚
 

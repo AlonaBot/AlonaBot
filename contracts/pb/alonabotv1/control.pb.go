@@ -700,8 +700,10 @@ type Bootstrap struct {
 	ProfileOverridesJson string `protobuf:"bytes,14,opt,name=profile_overrides_json,json=profileOverridesJson,proto3" json:"profile_overrides_json,omitempty"`
 	// 本次配置快照的修订，与程序代次独立。
 	ConfigRevision uint64 `protobuf:"varint,16,opt,name=config_revision,json=configRevision,proto3" json:"config_revision,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// 与 profile_overrides_json 同一快照中的组件方案索引。
+	ConfigPresets *ConfigPresets `protobuf:"bytes,17,opt,name=config_presets,json=configPresets,proto3" json:"config_presets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Bootstrap) Reset() {
@@ -832,6 +834,68 @@ func (x *Bootstrap) GetConfigRevision() uint64 {
 	return 0
 }
 
+func (x *Bootstrap) GetConfigPresets() *ConfigPresets {
+	if x != nil {
+		return x.ConfigPresets
+	}
+	return nil
+}
+
+// ConfigPresets 将配置文件映射到组件方案，未绑定的方案覆盖单独下发。
+type ConfigPresets struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 配置文件 ID 到方案 ID 的映射，包含尚无有效覆盖的绑定。
+	Bindings map[string]string `protobuf:"bytes,1,rep,name=bindings,proto3" json:"bindings,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// 未绑定方案 ID 到有效字段覆盖的 JSON 对象，无此类覆盖时为空串。
+	UnboundOverridesJson string `protobuf:"bytes,2,opt,name=unbound_overrides_json,json=unboundOverridesJson,proto3" json:"unbound_overrides_json,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *ConfigPresets) Reset() {
+	*x = ConfigPresets{}
+	mi := &file_alonabot_v1_control_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigPresets) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigPresets) ProtoMessage() {}
+
+func (x *ConfigPresets) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_control_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigPresets.ProtoReflect.Descriptor instead.
+func (*ConfigPresets) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ConfigPresets) GetBindings() map[string]string {
+	if x != nil {
+		return x.Bindings
+	}
+	return nil
+}
+
+func (x *ConfigPresets) GetUnboundOverridesJson() string {
+	if x != nil {
+		return x.UnboundOverridesJson
+	}
+	return ""
+}
+
 // SessionLimits 描述 Core 与 SDK 共同执行的 Session 限额。
 type SessionLimits struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -847,7 +911,7 @@ type SessionLimits struct {
 
 func (x *SessionLimits) Reset() {
 	*x = SessionLimits{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[4]
+	mi := &file_alonabot_v1_control_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -859,7 +923,7 @@ func (x *SessionLimits) String() string {
 func (*SessionLimits) ProtoMessage() {}
 
 func (x *SessionLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[4]
+	mi := &file_alonabot_v1_control_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -872,7 +936,7 @@ func (x *SessionLimits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionLimits.ProtoReflect.Descriptor instead.
 func (*SessionLimits) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{4}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SessionLimits) GetMaxInflight() uint32 {
@@ -913,7 +977,7 @@ type DatabaseDescriptor struct {
 
 func (x *DatabaseDescriptor) Reset() {
 	*x = DatabaseDescriptor{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[5]
+	mi := &file_alonabot_v1_control_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -925,7 +989,7 @@ func (x *DatabaseDescriptor) String() string {
 func (*DatabaseDescriptor) ProtoMessage() {}
 
 func (x *DatabaseDescriptor) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[5]
+	mi := &file_alonabot_v1_control_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -938,7 +1002,7 @@ func (x *DatabaseDescriptor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DatabaseDescriptor.ProtoReflect.Descriptor instead.
 func (*DatabaseDescriptor) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{5}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *DatabaseDescriptor) GetBackend() DatabaseBackend {
@@ -980,7 +1044,7 @@ type HttpProxyAuth struct {
 
 func (x *HttpProxyAuth) Reset() {
 	*x = HttpProxyAuth{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[6]
+	mi := &file_alonabot_v1_control_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -992,7 +1056,7 @@ func (x *HttpProxyAuth) String() string {
 func (*HttpProxyAuth) ProtoMessage() {}
 
 func (x *HttpProxyAuth) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[6]
+	mi := &file_alonabot_v1_control_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1005,7 +1069,7 @@ func (x *HttpProxyAuth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpProxyAuth.ProtoReflect.Descriptor instead.
 func (*HttpProxyAuth) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{6}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *HttpProxyAuth) GetToken() []byte {
@@ -1030,7 +1094,7 @@ type PhaseLimits struct {
 
 func (x *PhaseLimits) Reset() {
 	*x = PhaseLimits{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[7]
+	mi := &file_alonabot_v1_control_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1042,7 +1106,7 @@ func (x *PhaseLimits) String() string {
 func (*PhaseLimits) ProtoMessage() {}
 
 func (x *PhaseLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[7]
+	mi := &file_alonabot_v1_control_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1055,7 +1119,7 @@ func (x *PhaseLimits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PhaseLimits.ProtoReflect.Descriptor instead.
 func (*PhaseLimits) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{7}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *PhaseLimits) GetConfigMs() uint32 {
@@ -1092,7 +1156,7 @@ type HttpListener struct {
 
 func (x *HttpListener) Reset() {
 	*x = HttpListener{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[8]
+	mi := &file_alonabot_v1_control_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1104,7 +1168,7 @@ func (x *HttpListener) String() string {
 func (*HttpListener) ProtoMessage() {}
 
 func (x *HttpListener) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[8]
+	mi := &file_alonabot_v1_control_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1117,7 +1181,7 @@ func (x *HttpListener) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpListener.ProtoReflect.Descriptor instead.
 func (*HttpListener) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{8}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *HttpListener) GetHost() string {
@@ -1143,7 +1207,7 @@ type Prepared struct {
 
 func (x *Prepared) Reset() {
 	*x = Prepared{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[9]
+	mi := &file_alonabot_v1_control_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1155,7 +1219,7 @@ func (x *Prepared) String() string {
 func (*Prepared) ProtoMessage() {}
 
 func (x *Prepared) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[9]
+	mi := &file_alonabot_v1_control_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1168,7 +1232,7 @@ func (x *Prepared) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Prepared.ProtoReflect.Descriptor instead.
 func (*Prepared) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{9}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{10}
 }
 
 // Activate 承载 ACTIVATE（Core→Plugin）的载荷，在 Core 状态库提交唯一 ActiveGeneration 之后发送。
@@ -1184,7 +1248,7 @@ type Activate struct {
 
 func (x *Activate) Reset() {
 	*x = Activate{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[10]
+	mi := &file_alonabot_v1_control_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1196,7 +1260,7 @@ func (x *Activate) String() string {
 func (*Activate) ProtoMessage() {}
 
 func (x *Activate) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[10]
+	mi := &file_alonabot_v1_control_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1209,7 +1273,7 @@ func (x *Activate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Activate.ProtoReflect.Descriptor instead.
 func (*Activate) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{10}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Activate) GetGenerationId() string {
@@ -1239,7 +1303,7 @@ type Activated struct {
 
 func (x *Activated) Reset() {
 	*x = Activated{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[11]
+	mi := &file_alonabot_v1_control_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1251,7 +1315,7 @@ func (x *Activated) String() string {
 func (*Activated) ProtoMessage() {}
 
 func (x *Activated) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[11]
+	mi := &file_alonabot_v1_control_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1264,7 +1328,7 @@ func (x *Activated) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Activated.ProtoReflect.Descriptor instead.
 func (*Activated) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{11}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Activated) GetGenerationId() string {
@@ -1292,7 +1356,7 @@ type Cancel struct {
 
 func (x *Cancel) Reset() {
 	*x = Cancel{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[12]
+	mi := &file_alonabot_v1_control_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1304,7 +1368,7 @@ func (x *Cancel) String() string {
 func (*Cancel) ProtoMessage() {}
 
 func (x *Cancel) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[12]
+	mi := &file_alonabot_v1_control_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1317,7 +1381,7 @@ func (x *Cancel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cancel.ProtoReflect.Descriptor instead.
 func (*Cancel) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{12}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Cancel) GetReason() CancelReason {
@@ -1340,7 +1404,7 @@ type Stopping struct {
 
 func (x *Stopping) Reset() {
 	*x = Stopping{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[13]
+	mi := &file_alonabot_v1_control_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1352,7 +1416,7 @@ func (x *Stopping) String() string {
 func (*Stopping) ProtoMessage() {}
 
 func (x *Stopping) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[13]
+	mi := &file_alonabot_v1_control_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1365,7 +1429,7 @@ func (x *Stopping) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Stopping.ProtoReflect.Descriptor instead.
 func (*Stopping) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{13}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Stopping) GetDeadlineUnixMs() int64 {
@@ -1395,7 +1459,7 @@ type SessionError struct {
 
 func (x *SessionError) Reset() {
 	*x = SessionError{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[14]
+	mi := &file_alonabot_v1_control_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1407,7 +1471,7 @@ func (x *SessionError) String() string {
 func (*SessionError) ProtoMessage() {}
 
 func (x *SessionError) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[14]
+	mi := &file_alonabot_v1_control_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1420,7 +1484,7 @@ func (x *SessionError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionError.ProtoReflect.Descriptor instead.
 func (*SessionError) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{14}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SessionError) GetFailedPhase() SessionPhase {
@@ -1447,7 +1511,7 @@ type LogSetLevelRequest struct {
 
 func (x *LogSetLevelRequest) Reset() {
 	*x = LogSetLevelRequest{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[15]
+	mi := &file_alonabot_v1_control_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1459,7 +1523,7 @@ func (x *LogSetLevelRequest) String() string {
 func (*LogSetLevelRequest) ProtoMessage() {}
 
 func (x *LogSetLevelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[15]
+	mi := &file_alonabot_v1_control_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1472,7 +1536,7 @@ func (x *LogSetLevelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogSetLevelRequest.ProtoReflect.Descriptor instead.
 func (*LogSetLevelRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{15}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *LogSetLevelRequest) GetLevel() LogLevel {
@@ -1491,7 +1555,7 @@ type LogSetLevelResponse struct {
 
 func (x *LogSetLevelResponse) Reset() {
 	*x = LogSetLevelResponse{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[16]
+	mi := &file_alonabot_v1_control_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1503,7 +1567,7 @@ func (x *LogSetLevelResponse) String() string {
 func (*LogSetLevelResponse) ProtoMessage() {}
 
 func (x *LogSetLevelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[16]
+	mi := &file_alonabot_v1_control_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1516,7 +1580,7 @@ func (x *LogSetLevelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogSetLevelResponse.ProtoReflect.Descriptor instead.
 func (*LogSetLevelResponse) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{16}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{17}
 }
 
 var File_alonabot_v1_control_proto protoreflect.FileDescriptor
@@ -1540,7 +1604,7 @@ const file_alonabot_v1_control_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\fR\tsessionId\x12!\n" +
 	"\fchosen_minor\x18\x02 \x01(\rR\vchosenMinor\x12X\n" +
 	"\x17capability_intersection\x18\x03 \x03(\v2\x1f.alonabot.v1.ProtocolCapabilityR\x16capabilityIntersection\x124\n" +
-	"\tbootstrap\x18\x04 \x01(\v2\x16.alonabot.v1.BootstrapR\tbootstrap\"\xa8\x06\n" +
+	"\tbootstrap\x18\x04 \x01(\v2\x16.alonabot.v1.BootstrapR\tbootstrap\"\xeb\x06\n" +
 	"\tBootstrap\x12#\n" +
 	"\rgeneration_id\x18\x01 \x01(\tR\fgenerationId\x122\n" +
 	"\x15candidate_config_json\x18\x02 \x01(\tR\x13candidateConfigJson\x12,\n" +
@@ -1557,7 +1621,14 @@ const file_alonabot_v1_control_proto_rawDesc = "" +
 	"\vpackage_dir\x18\x0f \x01(\tR\n" +
 	"packageDir\x124\n" +
 	"\x16profile_overrides_json\x18\x0e \x01(\tR\x14profileOverridesJson\x12'\n" +
-	"\x0fconfig_revision\x18\x10 \x01(\x04R\x0econfigRevisionJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x17previous_config_versionR\x15target_config_version\"\x8c\x01\n" +
+	"\x0fconfig_revision\x18\x10 \x01(\x04R\x0econfigRevision\x12A\n" +
+	"\x0econfig_presets\x18\x11 \x01(\v2\x1a.alonabot.v1.ConfigPresetsR\rconfigPresetsJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x17previous_config_versionR\x15target_config_version\"\xc8\x01\n" +
+	"\rConfigPresets\x12D\n" +
+	"\bbindings\x18\x01 \x03(\v2(.alonabot.v1.ConfigPresets.BindingsEntryR\bbindings\x124\n" +
+	"\x16unbound_overrides_json\x18\x02 \x01(\tR\x14unboundOverridesJson\x1a;\n" +
+	"\rBindingsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8c\x01\n" +
 	"\rSessionLimits\x12!\n" +
 	"\fmax_inflight\x18\x01 \x01(\rR\vmaxInflight\x12*\n" +
 	"\x11max_payload_bytes\x18\x02 \x01(\rR\x0fmaxPayloadBytes\x12,\n" +
@@ -1660,7 +1731,7 @@ func file_alonabot_v1_control_proto_rawDescGZIP() []byte {
 }
 
 var file_alonabot_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_alonabot_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_alonabot_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_alonabot_v1_control_proto_goTypes = []any{
 	(LogLevel)(0),               // 0: alonabot.v1.LogLevel
 	(DatabaseBackend)(0),        // 1: alonabot.v1.DatabaseBackend
@@ -1673,44 +1744,48 @@ var file_alonabot_v1_control_proto_goTypes = []any{
 	(*Hello)(nil),               // 8: alonabot.v1.Hello
 	(*HelloAck)(nil),            // 9: alonabot.v1.HelloAck
 	(*Bootstrap)(nil),           // 10: alonabot.v1.Bootstrap
-	(*SessionLimits)(nil),       // 11: alonabot.v1.SessionLimits
-	(*DatabaseDescriptor)(nil),  // 12: alonabot.v1.DatabaseDescriptor
-	(*HttpProxyAuth)(nil),       // 13: alonabot.v1.HttpProxyAuth
-	(*PhaseLimits)(nil),         // 14: alonabot.v1.PhaseLimits
-	(*HttpListener)(nil),        // 15: alonabot.v1.HttpListener
-	(*Prepared)(nil),            // 16: alonabot.v1.Prepared
-	(*Activate)(nil),            // 17: alonabot.v1.Activate
-	(*Activated)(nil),           // 18: alonabot.v1.Activated
-	(*Cancel)(nil),              // 19: alonabot.v1.Cancel
-	(*Stopping)(nil),            // 20: alonabot.v1.Stopping
-	(*SessionError)(nil),        // 21: alonabot.v1.SessionError
-	(*LogSetLevelRequest)(nil),  // 22: alonabot.v1.LogSetLevelRequest
-	(*LogSetLevelResponse)(nil), // 23: alonabot.v1.LogSetLevelResponse
-	(FrameKind)(0),              // 24: alonabot.v1.FrameKind
+	(*ConfigPresets)(nil),       // 11: alonabot.v1.ConfigPresets
+	(*SessionLimits)(nil),       // 12: alonabot.v1.SessionLimits
+	(*DatabaseDescriptor)(nil),  // 13: alonabot.v1.DatabaseDescriptor
+	(*HttpProxyAuth)(nil),       // 14: alonabot.v1.HttpProxyAuth
+	(*PhaseLimits)(nil),         // 15: alonabot.v1.PhaseLimits
+	(*HttpListener)(nil),        // 16: alonabot.v1.HttpListener
+	(*Prepared)(nil),            // 17: alonabot.v1.Prepared
+	(*Activate)(nil),            // 18: alonabot.v1.Activate
+	(*Activated)(nil),           // 19: alonabot.v1.Activated
+	(*Cancel)(nil),              // 20: alonabot.v1.Cancel
+	(*Stopping)(nil),            // 21: alonabot.v1.Stopping
+	(*SessionError)(nil),        // 22: alonabot.v1.SessionError
+	(*LogSetLevelRequest)(nil),  // 23: alonabot.v1.LogSetLevelRequest
+	(*LogSetLevelResponse)(nil), // 24: alonabot.v1.LogSetLevelResponse
+	nil,                         // 25: alonabot.v1.ConfigPresets.BindingsEntry
+	(FrameKind)(0),              // 26: alonabot.v1.FrameKind
 }
 var file_alonabot_v1_control_proto_depIdxs = []int32{
 	7,  // 0: alonabot.v1.Hello.supported_capabilities:type_name -> alonabot.v1.ProtocolCapability
 	7,  // 1: alonabot.v1.Hello.required_capabilities:type_name -> alonabot.v1.ProtocolCapability
 	7,  // 2: alonabot.v1.HelloAck.capability_intersection:type_name -> alonabot.v1.ProtocolCapability
 	10, // 3: alonabot.v1.HelloAck.bootstrap:type_name -> alonabot.v1.Bootstrap
-	12, // 4: alonabot.v1.Bootstrap.database_descriptor:type_name -> alonabot.v1.DatabaseDescriptor
-	13, // 5: alonabot.v1.Bootstrap.http_proxy_auth:type_name -> alonabot.v1.HttpProxyAuth
-	14, // 6: alonabot.v1.Bootstrap.phase_limits:type_name -> alonabot.v1.PhaseLimits
+	13, // 4: alonabot.v1.Bootstrap.database_descriptor:type_name -> alonabot.v1.DatabaseDescriptor
+	14, // 5: alonabot.v1.Bootstrap.http_proxy_auth:type_name -> alonabot.v1.HttpProxyAuth
+	15, // 6: alonabot.v1.Bootstrap.phase_limits:type_name -> alonabot.v1.PhaseLimits
 	0,  // 7: alonabot.v1.Bootstrap.log_level:type_name -> alonabot.v1.LogLevel
-	11, // 8: alonabot.v1.Bootstrap.session_limits:type_name -> alonabot.v1.SessionLimits
-	1,  // 9: alonabot.v1.DatabaseDescriptor.backend:type_name -> alonabot.v1.DatabaseBackend
-	2,  // 10: alonabot.v1.DatabaseDescriptor.migration_mode:type_name -> alonabot.v1.MigrationMode
-	3,  // 11: alonabot.v1.DatabaseDescriptor.activation_reason:type_name -> alonabot.v1.ActivationReason
-	4,  // 12: alonabot.v1.Cancel.reason:type_name -> alonabot.v1.CancelReason
-	5,  // 13: alonabot.v1.Stopping.reason:type_name -> alonabot.v1.StopReason
-	6,  // 14: alonabot.v1.SessionError.failed_phase:type_name -> alonabot.v1.SessionPhase
-	24, // 15: alonabot.v1.SessionError.failed_kind:type_name -> alonabot.v1.FrameKind
-	0,  // 16: alonabot.v1.LogSetLevelRequest.level:type_name -> alonabot.v1.LogLevel
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	12, // 8: alonabot.v1.Bootstrap.session_limits:type_name -> alonabot.v1.SessionLimits
+	11, // 9: alonabot.v1.Bootstrap.config_presets:type_name -> alonabot.v1.ConfigPresets
+	25, // 10: alonabot.v1.ConfigPresets.bindings:type_name -> alonabot.v1.ConfigPresets.BindingsEntry
+	1,  // 11: alonabot.v1.DatabaseDescriptor.backend:type_name -> alonabot.v1.DatabaseBackend
+	2,  // 12: alonabot.v1.DatabaseDescriptor.migration_mode:type_name -> alonabot.v1.MigrationMode
+	3,  // 13: alonabot.v1.DatabaseDescriptor.activation_reason:type_name -> alonabot.v1.ActivationReason
+	4,  // 14: alonabot.v1.Cancel.reason:type_name -> alonabot.v1.CancelReason
+	5,  // 15: alonabot.v1.Stopping.reason:type_name -> alonabot.v1.StopReason
+	6,  // 16: alonabot.v1.SessionError.failed_phase:type_name -> alonabot.v1.SessionPhase
+	26, // 17: alonabot.v1.SessionError.failed_kind:type_name -> alonabot.v1.FrameKind
+	0,  // 18: alonabot.v1.LogSetLevelRequest.level:type_name -> alonabot.v1.LogLevel
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_control_proto_init() }
@@ -1725,7 +1800,7 @@ func file_alonabot_v1_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_control_proto_rawDesc), len(file_alonabot_v1_control_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   17,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

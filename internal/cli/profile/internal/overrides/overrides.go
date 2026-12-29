@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/internal/cli/internal/adminclient"
 	"github.com/AlonaBot/AlonaBot/internal/cli/internal/exit"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 	"github.com/spf13/cobra"
 )
@@ -29,24 +30,53 @@ func Assign(cmd *cobra.Command, options *adminclient.Options, target string, id 
 	}{target, id})
 }
 
-// Edit 在默认配置中写入 Pending，其余配置写入 Profile 覆盖。
+// Edit 修改配置文件所绑定的方案，仅在 default 未绑定方案时写入基础配置的 Pending。
 func Edit(cmd *cobra.Command, options *adminclient.Options, profileID, pluginID, path string, value json.RawMessage) error {
-	const defaultProfileID = "default"
-	if profileID == defaultProfileID {
-		return pending(cmd, options, pluginID, path, value)
-	}
-	return options.Call(cmd, http.MethodPatch, httpapi.Prefix+"/profiles/"+url.PathEscape(profileID)+"/plugins/"+url.PathEscape(pluginID), struct {
-		Overrides map[string]json.RawMessage `json:"overrides"`
-	}{map[string]json.RawMessage{path: value}})
-}
-
-// pending 读取待生效覆盖，更新一个字段后提交完整覆盖。
-func pending(cmd *cobra.Command, options *adminclient.Options, pluginID, path string, value json.RawMessage) error {
-	// 1. 读取组件 Active 代次及其 Schema，供后续校验与 Pending 请求共同使用。
 	client, err := options.Connect(true)
 	if err != nil {
 		return err
 	}
+	plugins := httpapi.Prefix + "/profiles/" + url.PathEscape(profileID) + "/plugins"
+	endpoint := plugins + "/" + url.PathEscape(pluginID)
+	if profileID == profile.Default {
+		presetID, err := defaultPreset(cmd, client, plugins, pluginID)
+		if err != nil {
+			return exit.Fail(err)
+		}
+		if presetID == "" {
+			return pending(cmd, client, pluginID, path, value)
+		}
+		endpoint = httpapi.Prefix + "/plugins/" + url.PathEscape(pluginID) + "/presets/" + url.PathEscape(presetID)
+	}
+	return patchField(cmd, client, endpoint, struct {
+		Overrides map[string]json.RawMessage `json:"overrides"`
+	}{map[string]json.RawMessage{path: value}})
+}
+
+// defaultPreset 仅在目标组件明确返回空绑定时允许编辑基础配置。
+func defaultPreset(cmd *cobra.Command, client *adminclient.Client, endpoint, pluginID string) (string, error) {
+	raw, err := client.Request(cmd.Context(), http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+	var plugins []struct {
+		PluginID string  `json:"plugin_id"`
+		PresetID *string `json:"preset_id"`
+	}
+	if err := json.Unmarshal(raw, &plugins); err != nil {
+		return "", err
+	}
+	for _, plugin := range plugins {
+		if plugin.PluginID == pluginID && plugin.PresetID != nil {
+			return *plugin.PresetID, nil
+		}
+	}
+	return "", fmt.Errorf("missing preset binding for plugin %s in default profile", pluginID)
+}
+
+// pending 用基础配置的 Active 代次提交单字段 Merge Patch。
+func pending(cmd *cobra.Command, client *adminclient.Client, pluginID, path string, value json.RawMessage) error {
+	// 1. 读取组件 Active 代次及其 Schema，供后续校验与 Pending 请求共同使用。
 	endpoint := httpapi.Prefix + "/plugins/" + url.PathEscape(pluginID) + "/config"
 	raw, err := client.Request(cmd.Context(), http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -81,10 +111,15 @@ func pending(cmd *cobra.Command, options *adminclient.Options, pluginID, path st
 	for i := len(parts) - 1; i >= 0; i-- {
 		patch = map[string]any{parts[i]: patch}
 	}
-	result, err := client.Request(cmd.Context(), http.MethodPatch, endpoint+"/pending", struct {
+	return patchField(cmd, client, endpoint+"/pending", struct {
 		BaseGeneration string `json:"base_generation"`
 		Patch          any    `json:"patch"`
 	}{current.ActiveGeneration, patch})
+}
+
+// patchField 沿用查询绑定时的连接与凭据，只输出写入响应。
+func patchField(cmd *cobra.Command, client *adminclient.Client, endpoint string, body any) error {
+	result, err := client.Request(cmd.Context(), http.MethodPatch, endpoint, body)
 	if err != nil {
 		return exit.Fail(err)
 	}

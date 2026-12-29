@@ -28,13 +28,23 @@ TCP 连接由 Core 在 `127.0.0.1` 的随机端口上监听。使用 stdio 时�
 激活完成后才开始业务调用：
 
 1. `HELLO`：组件出示身份与 secret，提出支持的协议版本和能力。
-2. `HELLO_ACK`：Core 返回协商结果，并在 `Bootstrap` 中下发代次、候选配置、数据库描述、日志级别和各项限额。
+2. `HELLO_ACK`：Core 返回协商结果，并在 `Bootstrap` 中下发代次、候选配置、[配置方案快照](#配置方案快照)、数据库描述、日志级别和各项限额。
 3. `REGISTER`：组件准备好配置并执行完 `OnStart`，一次提交全部路由。Core 整份校验，有一条不合法就全部拒绝。
 4. `PREPARED`：Core 接受注册。
 5. `ACTIVATE`：Core 已把新代次写入状态库，通知组件激活。
 6. `ACTIVATED`：组件执行完 `OnReady`，开始接收调用。
 
 `OnActivated` 在 `ACTIVATED` 之后异步执行。各回调的用途见[生命周期回调](https://alonabot.github.io/docs/advanced/hooks#lifecycle-callbacks)。
+
+## 配置方案快照
+
+启动时的 [`Bootstrap`](../../../contracts/proto/alonabot/v1/control.proto) 和在线更新时的 [`sdk.profile.set_overrides`](../../../contracts/proto/alonabot/v1/profile.proto) 传递同一结构。SDK 校验整份快照后一次替换，更新失败时返回错误。
+
+- `profile_overrides_json` 按配置文件 ID 保存有效字段覆盖。多个配置文件绑定同一方案时，各自都有一份覆盖。
+- `config_presets.bindings` 将配置文件 ID 映射到当前组件的方案 ID。没有有效覆盖的命名方案仍保留绑定。`unbound_overrides_json` 按方案 ID 保存未绑定方案的有效覆盖，供显式读取。
+- `InvocationContext.profile_id` 用空串表示 `default`。SDK 在接收调用时按该组件的绑定取值。缺少 `config_presets` 时，SDK 直接按配置文件 ID 读取覆盖。
+
+v0.7.0 SDK 能读取普通配置文件的展开值。若 `default` 绑定了含有效覆盖的方案，该版 SDK 会拒绝这份快照，组件需要使用支持方案的 SDK。
 
 ## 调用与取消
 

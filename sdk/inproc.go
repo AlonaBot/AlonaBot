@@ -59,8 +59,8 @@ func (h adapterConfigHost) Prepare(l session.Launch, boot *pb.Bootstrap) (regist
 }
 
 // SetProfileOverrides parses and publishes the initial profile overrides from Bootstrap.
-func (h adapterConfigHost) SetProfileOverrides(ctx context.Context, overridesJSON string) error {
-	return h.plugin.setProfileOverrides(ctx, overridesJSON)
+func (h adapterConfigHost) SetProfileOverrides(ctx context.Context, boot *pb.Bootstrap) error {
+	return h.plugin.setProfileOverrides(ctx, boot.GetProfileOverridesJson(), boot.GetConfigPresets())
 }
 
 // HandleConfig serves Core configuration hot-update RPCs for the adapter.

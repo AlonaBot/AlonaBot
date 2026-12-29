@@ -296,6 +296,9 @@ func (f *Field) Name() string { return f.name }
 // Type 返回声明的配置字段类型。
 func (f *Field) Type() FieldType { return f.declaration.Type }
 
+// Profile 报告字段是否声明允许按配置文件覆盖。
+func (f *Field) Profile() bool { return f.declaration.Profile != nil && *f.declaration.Profile }
+
 // Fields 按声明顺序返回根层字段的副本。
 func (s *Schema) Fields() []*Field { return copyFields(s.fields) }
 

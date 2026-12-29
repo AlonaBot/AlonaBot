@@ -7,7 +7,7 @@
 
 ## 配置文件
 
-配置文件保存一组会话使用的设置：启用哪些插件、覆盖哪些插件配置、平台与消息选项、工具策略和会话访问。
+配置文件保存一组会话使用的设置：启用哪些插件、各组件使用哪个配置方案、平台与消息选项、工具策略和会话访问。
 
 | 端点 | 作用 |
 | --- | --- |
@@ -24,6 +24,7 @@
 
 - 名称为 1～32 个字符，不能重复，重复时返回 409。
 - 缺省配置文件 `default` 不能删除。
+- `copy_from` 复制组件开关和方案绑定，两个配置文件继续共用原方案。删除配置文件会解除它的绑定，方案仍保留。
 
 ### 已提交但刷新失败
 
@@ -50,15 +51,36 @@ Core 按以下顺序为会话选择配置文件：
 
 ## 插件开关与配置覆盖
 
-`GET /profiles/{id}/plugins` 为每个插件返回 `plugin_id`、`enabled`、`fields`（可覆盖的字段）、`overrides` 和 `invalid`。
+`GET /profiles/{id}/plugins` 为每个已安装的插件和 Agent 返回 `plugin_id`、`enabled` 和 `preset_id`。缺省启用组件，`preset_id` 为空时使用组件的基础配置。配置文件 `default` 也可以绑定命名方案。
 
-`PATCH /profiles/{id}/plugins/{plugin_id}` 接收 `enabled` 和 `overrides`：
+`PATCH /profiles/{id}/plugins/{plugin_id}` 接收以下可选字段。开关、绑定、需要新建的方案和字段覆盖在同一事务中提交，校验或写入失败时全部撤销。
 
-- `overrides` 只修改给出的字段，`null` 删除该字段的覆盖。
-- `default` 只能修改 `enabled`，不能保存覆盖。
-- 单个插件的覆盖总大小不能超过 4 MiB。
+| 字段 | 行为 |
+| --- | --- |
+| `enabled` | 仅控制这个配置文件中的组件开关。 |
+| `preset_id` | 指定该组件的方案 ID。传空串或 `"default"` 解除绑定，省略时沿用当前绑定。 |
+| `overrides` | 直接修改本次选中的方案。没有命名方案时，Core 为此配置文件新建并绑定一个方案。配置文件 `default` 拒绝直接提交字段覆盖。 |
 
-`invalid` 列出不再生效的覆盖与原因：`schema unavailable`（读取不到配置声明）、`unmarked`（字段不再允许覆盖）或 `type`（类型不符）。
+例如，`{"enabled":true,"preset_id":"news"}` 同时启用组件并绑定它的 `news` 方案。只要请求还包含 `overrides`，共用该方案的其他配置文件也会看到这次字段修改。
+
+`alonabot profile set default <plugin-id> <field-path> <json-value>` 和 `alonabot profile unset default <plugin-id> <field-path>` 先查询目标组件的绑定。已绑定时，命令直接修改共享方案，`unset` 删除该字段的覆盖。未绑定时，命令修改基础配置的 Pending。查询失败或缺少绑定信息时，命令停止写入。
+
+### 组件配置方案
+
+方案名称为 1～32 个字符，在同一组件内唯一。列表项包含 `id`、`plugin_id`、`name`、公开字段 `overrides`、失效项 `invalid` 和引用该方案的 `profile_ids`。
+
+| 端点 | 作用 |
+| --- | --- |
+| `GET /presets` | 列出已安装组件的全部命名方案 |
+| `GET /plugins/{plugin_id}/presets` | 按创建顺序列出一个组件的方案 |
+| `POST /plugins/{plugin_id}/presets` | 提交 `name`，可用 `copy_from` 复制同组件方案，再应用 `overrides`。返回新方案的 `id` 和 `name` |
+| `PATCH /plugins/{plugin_id}/presets/{preset_id}` | 修改 `name` 或 `overrides`，保留现有绑定 |
+| `DELETE /plugins/{plugin_id}/presets/{preset_id}` | 删除方案并解除全部引用，组件开关保持原值 |
+| `POST /plugins/{plugin_id}/presets/{preset_id}/prune` | 清理失效覆盖，返回 `removed` 路径列表 |
+
+`overrides` 按字段路径提交完整值，省略的路径保留原值，`null` 删除该路径的覆盖。要单独调整一个配置文件，先复制方案，再把该配置文件绑定到副本。单个组件的下发预算按[展开后的有效覆盖与方案索引](../access/tuning.md)计算。
+
+组件声明变化后，失效记录仍保留在方案中。`invalid` 按路径列出原因，包括 `schema unavailable`（无可用声明）、`unmarked`（字段未标记为可覆盖）和 `type`（值不符合声明）。按配置文件调用 `prune` 会清理它绑定的共享方案，未绑定时返回空列表。
 
 ### Agent 开关
 
@@ -124,6 +146,10 @@ Agent 也使用 `enabled`，缺省启用。关闭后，该配置文件下的会�
 
 ## 组件使用的服务
 
+`core.profile.list` 和 `core.profile.current` 的 `ProfileSummary.preset_id` 表示调用组件在该配置文件中绑定的方案。空串表示基础配置。
+
+`core.profile.set` 修改当前会话所选方案的字段。响应返回 `preset_id`、`preset_name`、绑定同一方案的 `affected_profile_ids` 和这些配置文件的 `affected_sessions` 总数。使用基础配置时，统计范围为未绑定命名方案的配置文件，`reloading` 表示已安排重载。各项服务的调用条件见[配置文件解析](../../../architecture/runtime/profile-resolution.md#修改配置文件)。
+
 以下服务只供当前安装的 Agent 在有效调用中使用：
 
 | 服务 | 请求 | 返回 |
@@ -133,7 +159,9 @@ Agent 也使用 `enabled`，缺省启用。关闭后，该配置文件下的会�
 
 ### 字段批量替换
 
-插件用 `core.profile.replace_field` 批量替换自己的一个配置字段：基础配置和各配置文件中，值等于 `old_value_json` 的都换成 `new_value_json`，后者为空或 `null` 时删除该值。字段必须允许配置文件覆盖，秘密字段不能替换。
+`core.profile.replace_field` 在组件自己的基础配置、Pending 和全部命名方案中查找与 `old_value_json` 相等的字段值，替换为 `new_value_json`。新值为空或 `null` 时删除该值。字段必须允许配置文件覆盖，秘密字段不能替换。
+
+每个共享方案只修改一次。`updated_profiles` 列出引用已修改方案的配置文件，未绑定的方案也参加替换。
 
 它要求 `ProfileReplaceFieldRequest.admin_grant` 携带当前私有管理页请求的凭证：
 

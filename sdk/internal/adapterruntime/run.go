@@ -47,7 +47,7 @@ type Binding interface {
 type ConfigHost interface {
 	BindAndFreeze(binding componentresources.Binding) error
 	Prepare(l session.Launch, boot *pb.Bootstrap) (registry.PreparedConfig, []byte, error)
-	SetProfileOverrides(ctx context.Context, overridesJSON string) error
+	SetProfileOverrides(ctx context.Context, boot *pb.Bootstrap) error
 	HandleConfig(ctx context.Context, in *wire.Inbound) wire.Response
 	HandleProfileOverrides(ctx context.Context, in *wire.Inbound) wire.Response
 	AdapterConfigSchema() []byte
@@ -224,7 +224,7 @@ func prepare(conn *wire.Conn, l session.Launch, ack *pb.HelloAck, descriptor *pb
 		failure := err.(*validate.Error)
 		return session.SessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.PluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_UNSPECIFIED, failure.Code, failure.Message, err)
 	}
-	if err := host.SetProfileOverrides(l.Runtime.Ctx(), boot.GetProfileOverridesJson()); err != nil {
+	if err := host.SetProfileOverrides(l.Runtime.Ctx(), boot); err != nil {
 		return session.SessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.PluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid profile overrides", err)
 	}
 	l.Runtime.Source = append(l.Runtime.Source, slog.String("adapter_id", descriptor.GetAdapterId()))

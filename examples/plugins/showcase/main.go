@@ -111,7 +111,7 @@ func (*Demo) Remind(c *sdk.TaskContext, args ReminderArgs) error {
 // Hello 响应 /demo hello，返回要自动回复的 Chain；成功且非空时由 Core 发送一次。
 func (p *Demo) Hello(c *sdk.CommandContext) (message.Content, error) {
 	c.StopPropagation()
-	return message.Chain{message.Text(p.plugin.Config().String("greeting"))}, nil
+	return message.Chain{message.Text(p.plugin.Config(c).String("greeting"))}, nil
 }
 
 // Echo 响应 /demo echo <text> <times>，在 Handler 内主动发送 times 次 text。

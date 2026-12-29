@@ -23,13 +23,17 @@ message ConfigUpdateResponse {
   repeated ConfigCorrection corrections = 7;
 }
 
-// ConfigPatchRequest 由当前 Session 提交基础配置的局部变更，身份由 Core 绑定。
+// ConfigPatchRequest 由当前 Session 提交配置的局部变更，身份由 Core 绑定。
+// preset_id 为空或 "default" 时使用 schema_version 1 写入基础配置。
+// 指定其他方案 ID 时必须使用 schema_version 2，防止旧 Core 忽略目标后误写基础配置。
 message ConfigPatchRequest {
   uint64 base_revision = 1;
   bytes patch_json = 2;
+  string preset_id = 3;
 }
 
-// ConfigPatchResponse 只返回已提交的修订与变更路径，省略配置值。
+// ConfigPatchResponse 使用 schema_version 1，部分成功时随错误返回已提交的路径。
+// revision 为生效的基础配置修订号，仅写方案时保持不变。
 message ConfigPatchResponse {
   uint64 revision = 1;
   repeated string changed_paths = 2;

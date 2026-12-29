@@ -9,13 +9,17 @@ type Change struct {
 	ChangedPaths     []string
 }
 
-// SyncError reports a committed update whose configuration file failed to sync.
-// The live values have already changed. Use errors.As to distinguish this from rejection.
-type SyncError struct{ Err error }
+// SyncError reports a failure after at least part of an update committed.
+// Use errors.As to inspect the committed paths before retrying.
+type SyncError struct {
+	Err          error
+	Revision     uint64   // Active base revision, unchanged for a preset-only write.
+	ChangedPaths []string // Fields committed before the error.
+}
 
-// Error includes the underlying synchronization failure.
+// Error includes the cause of the partial failure.
 func (e *SyncError) Error() string {
-	return "configuration committed but file sync failed: " + e.Err.Error()
+	return "configuration changes committed with an error: " + e.Err.Error()
 }
 
 // Unwrap preserves the Core error code.

@@ -22,7 +22,11 @@ func EncodeProtoPayload(message proto.Message) (wire.Payload, error) {
 		return wire.Payload{}, err
 	}
 
-	return wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: SchemaVersion, Bytes: encoded}, nil
+	version := uint32(SchemaVersion)
+	if patch, ok := message.(*pb.ConfigPatchRequest); ok {
+		version = wire.ConfigPatchSchemaVersion(patch.PresetId)
+	}
+	return wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: version, Bytes: encoded}, nil
 }
 
 type invocationKey struct{}
