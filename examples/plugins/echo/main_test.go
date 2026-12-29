@@ -18,7 +18,7 @@ func TestEcho(t *testing.T) {
 	} {
 		result := h.Message(chat, user, content)
 		result.RequireReply(t, "hello")
-		if len(result.Outcomes) != 2 {
+		if len(result.Outcomes) != 1 {
 			t.Fatalf("echo = %+v", result)
 		}
 	}

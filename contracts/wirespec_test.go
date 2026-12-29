@@ -331,7 +331,7 @@ func TestEnumValues(t *testing.T) {
 			"UNSPECIFIED", "COMMAND", "EVENT", "HOOK", "SERVICE", "SCHEDULE", "HTTP", "BUS_SUBSCRIPTION", "TASK", "TOOL"}},
 		{pb.HookPhase(0).Descriptor(), "HOOK_PHASE_", []string{"UNSPECIFIED", "PRE_EVENT", "BEFORE_SEND", "AFTER_SEND"}},
 		{pb.ParamType(0).Descriptor(), "PARAM_TYPE_", []string{"UNSPECIFIED", "STRING", "INT", "FLOAT", "BOOL", "USER", "IMAGE", "MESSAGE"}},
-		{pb.CommandMatch(0).Descriptor(), "COMMAND_MATCH_", []string{"UNSPECIFIED", "PATH", "REGEX", "RAW", "KEYWORD", "STARTSWITH", "ENDSWITH", "FULLMATCH"}},
+		{pb.CommandMatch(0).Descriptor(), "COMMAND_MATCH_", []string{"UNSPECIFIED", "PATH", "REGEX", "", "KEYWORD", "STARTSWITH", "ENDSWITH", "FULLMATCH"}},
 		// 日志级别保留已发布编号。
 		{pb.LogLevel(0).Descriptor(), "LOG_LEVEL_", []string{"UNSPECIFIED", "DEBUG", "INFO", "WARN", "ERROR", "OFF", "CRITICAL"}},
 		// 工具策略与作用类别各自保留已发布编号。
@@ -362,6 +362,9 @@ func TestEnumValues(t *testing.T) {
 				t.Errorf("%s value %d should be %s%s, got %v", c.enum.Name(), num, c.prefix, name, v)
 			}
 		}
+	}
+	if !pb.CommandMatch(0).Descriptor().ReservedNames().Has("COMMAND_MATCH_RAW") {
+		t.Fatal("COMMAND_MATCH_RAW must be reserved")
 	}
 	if !pb.FrameKind(0).Descriptor().ReservedNames().Has("FRAME_KIND_HEARTBEAT") {
 		t.Fatal("FRAME_KIND_HEARTBEAT must be reserved")

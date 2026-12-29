@@ -155,8 +155,6 @@ const (
 	CommandMatch_COMMAND_MATCH_PATH CommandMatch = 1
 	// 按正则匹配整条消息。
 	CommandMatch_COMMAND_MATCH_REGEX CommandMatch = 2
-	// 交给 Handler 自行解析。
-	CommandMatch_COMMAND_MATCH_RAW CommandMatch = 3
 	// 文本包含任一模式。
 	CommandMatch_COMMAND_MATCH_KEYWORD CommandMatch = 4
 	// 文本以任一模式开头。
@@ -173,7 +171,6 @@ var (
 		0: "COMMAND_MATCH_UNSPECIFIED",
 		1: "COMMAND_MATCH_PATH",
 		2: "COMMAND_MATCH_REGEX",
-		3: "COMMAND_MATCH_RAW",
 		4: "COMMAND_MATCH_KEYWORD",
 		5: "COMMAND_MATCH_STARTSWITH",
 		6: "COMMAND_MATCH_ENDSWITH",
@@ -183,7 +180,6 @@ var (
 		"COMMAND_MATCH_UNSPECIFIED": 0,
 		"COMMAND_MATCH_PATH":        1,
 		"COMMAND_MATCH_REGEX":       2,
-		"COMMAND_MATCH_RAW":         3,
 		"COMMAND_MATCH_KEYWORD":     4,
 		"COMMAND_MATCH_STARTSWITH":  5,
 		"COMMAND_MATCH_ENDSWITH":    6,
@@ -1970,16 +1966,15 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\vHandlerMode\x12\x1c\n" +
 	"\x18HANDLER_MODE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17HANDLER_MODE_AUTO_REPLY\x10\x01\x12\x17\n" +
-	"\x13HANDLER_MODE_MANUAL\x10\x02*\xe7\x01\n" +
+	"\x13HANDLER_MODE_MANUAL\x10\x02*\xe9\x01\n" +
 	"\fCommandMatch\x12\x1d\n" +
 	"\x19COMMAND_MATCH_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12COMMAND_MATCH_PATH\x10\x01\x12\x17\n" +
-	"\x13COMMAND_MATCH_REGEX\x10\x02\x12\x15\n" +
-	"\x11COMMAND_MATCH_RAW\x10\x03\x12\x19\n" +
+	"\x13COMMAND_MATCH_REGEX\x10\x02\x12\x19\n" +
 	"\x15COMMAND_MATCH_KEYWORD\x10\x04\x12\x1c\n" +
 	"\x18COMMAND_MATCH_STARTSWITH\x10\x05\x12\x1a\n" +
 	"\x16COMMAND_MATCH_ENDSWITH\x10\x06\x12\x1b\n" +
-	"\x17COMMAND_MATCH_FULLMATCH\x10\a*m\n" +
+	"\x17COMMAND_MATCH_FULLMATCH\x10\a\"\x04\b\x03\x10\x03*\x11COMMAND_MATCH_RAW*m\n" +
 	"\tUsageMode\x12\x1a\n" +
 	"\x16USAGE_MODE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12USAGE_MODE_DEFAULT\x10\x01\x12\x15\n" +

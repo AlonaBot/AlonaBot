@@ -70,7 +70,7 @@
 
 - 所有 Core 包都可以使用 `problem`（错误分类）、`state/component`（组件表）和 `state/database`（状态库的共用错误与事务）。
 - 只使用组件表的包直接接收 `*component.Store`，由装配传入 `store.Component`。需要多个业务表的包才接收 `*state.Store`。
-- 下列包不依赖上述三个包以外的 Core 包，因此没有单独的行：`adapter`、`component/session`、`config`、`host`、`i18n`、`lifecycle`、`logging`、`message/summary`、`metrics`、`packages`、`permission`、`problem`、`process`、`secret`、`tasks`、`trust`。
+- 下列包不依赖上述三个包以外的 Core 包，因此没有单独的行：`adapter`、`component/session`、`config`、`host`、`i18n`、`lifecycle`、`logging`、`message/summary`、`metrics`、`packages`、`permission`、`problem`、`process`、`secret`、`storage`、`tasks`、`trust`。
 
 ### 状态库
 
@@ -146,7 +146,7 @@
 | 包 | 依赖 | 用途 |
 | --- | --- | --- |
 | `logging/admin` | `logging`、`settings` | 查询历史日志并保存日志级别 |
-| `tracing` | `logging` | 从日志文件格式读取日志位置 |
+| `tracing` | `logging` | 读取日志位置，在索引写入协程中切换并清理日志分卷 |
 | `diagnostics` | `logging`、`secret`、`settings`、`state/migration` | 收集日志、设置和组件环境，写入前遮盖凭据 |
 | `telemetry` | `process` | 采集组件进程树的资源用量 |
 | `usage` | `state` | 汇总模型用量 |
@@ -161,7 +161,7 @@
 
 ## 管理 API
 
-`internal/api` 的业务包可以使用 `internal/api/internal/{request,response}`，以及除 `app` 和 `state` 以外的 Core 包。以下三个包限制了使用位置：
+`internal/api` 的业务包可以使用 `internal/api/internal/{request,response}`，以及除 `app` 和 `state` 以外的 Core 包。`internal/api/system` 使用 `storage` 查询与清理存储桶，`internal/api/internal/response` 使用 `storage.ClearResult` 返回部分清理结果。以下三个包限制了使用位置：
 
 | Core 包 | 使用者 | 用途 |
 | --- | --- | --- |

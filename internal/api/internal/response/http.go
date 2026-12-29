@@ -19,9 +19,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/lifecycle"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
+	"github.com/AlonaBot/AlonaBot/internal/core/storage"
 )
 
-// ErrorBody 保留管理错误的安全消息，以及已提交的配置文件操作结果。
+// ErrorBody 保留管理错误的安全消息和已完成的操作结果。
 type ErrorBody struct {
 	Code      string `json:"code"`
 	Message   string `json:"safe_message"`
@@ -95,14 +96,18 @@ func Decode(r *http.Request, target any) error {
 	return nil
 }
 
-// Respond 写入管理结果或错误；配置文件写入已提交时在错误体中保留结果。
+// Respond 写入管理结果或错误，配置文件已提交或存储清理已释放空间时在错误体中保留结果。
 func Respond(w http.ResponseWriter, result any, err error) {
 	status := http.StatusOK
 	if err != nil {
 		code, body := ErrorResponse(err)
 		var committed *profile.CommittedError
-		if detail, ok := body.(ErrorBody); ok && errors.As(err, &committed) {
-			detail.Committed, detail.Result = true, result
+		if detail, ok := body.(ErrorBody); ok {
+			if errors.As(err, &committed) {
+				detail.Committed, detail.Result = true, result
+			} else if cleared, ok := result.(storage.ClearResult); ok && cleared.FreedBytes > 0 {
+				detail.Result = cleared
+			}
 			body = detail
 		}
 		status, result = code, body

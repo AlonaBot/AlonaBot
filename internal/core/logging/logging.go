@@ -155,6 +155,12 @@ func (o *Output) EnableFile(opt FileOptions) error {
 	return o.file.enable(opt)
 }
 
+// FileStats 返回日志目录中轮转日志文件的当前占用大小与文件数。
+func (o *Output) FileStats() (FileStats, error) { return o.file.stats() }
+
+// ClearFiles 切换到新卷并删除旧日志，返回已释放的字节数。启用索引时由索引写入协程调用。
+func (o *Output) ClearFiles() (int64, error) { return o.file.clear() }
+
 // Close 关闭当前日志文件；之后的记录只写 stderr。
 func (o *Output) Close() error { return o.file.close() }
 

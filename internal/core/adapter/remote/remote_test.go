@@ -253,7 +253,7 @@ func registerLoopCommands(r *sdk.Plugin) {
 	if os.Getenv(helperEnv) == "stream-plugin" {
 		return
 	}
-	r.Raw().Handle(func(c *sdk.MessageContext) error { return observe("raw", c, nil) })
+	r.Regex(".*").ID("regex").Handle(func(c *sdk.RegexContext) error { return observe("regex", c, nil) })
 }
 
 // loopAdapter 用静态实例类型为每个真实测试 Session 固定能力。
@@ -1443,7 +1443,7 @@ func TestRemotePermissionsAndEvents(t *testing.T) {
 				name   string
 				routes []string
 			}{
-				{"permissions", []string{"raw", "loop"}},
+				{"permissions", []string{"regex", "loop"}},
 				{"extension", []string{"extension"}},
 			} {
 				t.Run(tc.name, func(t *testing.T) {

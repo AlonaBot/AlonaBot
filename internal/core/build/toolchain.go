@@ -29,6 +29,7 @@ import (
 const (
 	ToolchainDirectory = "toolchain" // 按需下载的 Go 发行版，GOROOT 为其中的 go/。
 	CacheDirectory     = "cache"     // GOCACHE、GOMODCACHE、GOTMPDIR 与 HOME。
+	StagingDirectory   = "staging"   // 源码构建、下载与上传的暂存目录。
 )
 
 // 源码构建所用 Go 的来源。
@@ -283,35 +284,80 @@ func (s *Builder) InspectEnvironment(ctx context.Context) (BuildEnvironment, err
 	if err != nil {
 		return BuildEnvironment{}, err
 	}
-	cache, err := directorySize(filepath.Join(s.DataDirectory(), CacheDirectory))
+	cache, err := s.CacheAndStagingBytes()
 	return BuildEnvironment{GoSource: source, GoVersion: installed, ToolchainBytes: toolchain, CacheBytes: cache}, err
 }
 
 // CleanEnvironment 与源码构建共用互斥锁，删除完成后重新统计磁盘占用。
 func (s *Builder) CleanEnvironment(ctx context.Context, part string) (BuildEnvironment, error) {
-	parts := []string{ToolchainDirectory, CacheDirectory}
-	if part != "" {
-		if part != ToolchainDirectory && part != CacheDirectory {
-			return BuildEnvironment{}, problem.Invalid("part must be toolchain or cache")
+	if part != "" && part != ToolchainDirectory && part != CacheDirectory {
+		return BuildEnvironment{}, problem.Invalid("part must be toolchain or cache")
+	}
+	cleanToolchain := part == "" || part == ToolchainDirectory
+	cleanCache := part == "" || part == CacheDirectory
+	if cleanCache {
+		if _, _, err := s.CleanBuildCache(); err != nil {
+			return BuildEnvironment{}, err
 		}
-		parts = []string{part}
 	}
-	done, err := s.Gate.TryBeginWork()
-	if err != nil {
-		return BuildEnvironment{}, err
-	}
-	defer done()
-	if !s.lock.TryLock() {
-		return BuildEnvironment{}, problem.Precondition("a source build is running")
-	}
-	for _, name := range parts {
-		err = errors.Join(err, removeBuildDirectory(filepath.Join(s.DataDirectory(), name)))
-	}
-	s.lock.Unlock()
-	if err != nil {
-		return BuildEnvironment{}, err
+	if cleanToolchain {
+		done, err := s.Gate.TryBeginWork()
+		if err != nil {
+			return BuildEnvironment{}, err
+		}
+		defer done()
+		if !s.lock.TryLock() {
+			return BuildEnvironment{}, problem.Precondition("a source build is running")
+		}
+		err = removeBuildDirectory(filepath.Join(s.DataDirectory(), ToolchainDirectory))
+		s.lock.Unlock()
+		if err != nil {
+			return BuildEnvironment{}, err
+		}
 	}
 	return s.InspectEnvironment(ctx)
+}
+
+// CacheAndStagingBytes 返回 data_dir 下构建缓存与暂存目录的合计字节数。
+func (s *Builder) CacheAndStagingBytes() (int64, error) {
+	cache, err := directorySize(filepath.Join(s.DataDirectory(), CacheDirectory))
+	if err != nil {
+		return 0, err
+	}
+	staging, err := directorySize(filepath.Join(s.DataDirectory(), StagingDirectory))
+	if err != nil {
+		return 0, err
+	}
+	return cache + staging, nil
+}
+
+// CleanBuildCache 在无活跃生命周期操作、组件任务或源码构建时清空构建缓存与暂存目录内容。
+func (s *Builder) CleanBuildCache() (freed int64, remaining int64, err error) {
+	const action = "clean_build_cache"
+	if err := s.Gate.TryAcquireLifecycle(action); err != nil {
+		return 0, 0, err
+	}
+	defer s.Gate.Release(action)
+	if !s.lock.TryLock() {
+		return 0, 0, problem.Precondition("a source build is running")
+	}
+	defer s.lock.Unlock()
+
+	before, err := s.CacheAndStagingBytes()
+	if err != nil {
+		return 0, 0, err
+	}
+	var removeErr error
+	for _, name := range []string{CacheDirectory, StagingDirectory} {
+		dir := filepath.Join(s.DataDirectory(), name)
+		removeErr = errors.Join(removeErr, removeBuildDirectory(dir))
+	}
+	after, statErr := s.CacheAndStagingBytes()
+	if statErr != nil {
+		return 0, 0, errors.Join(removeErr, statErr)
+	}
+	freed = max(int64(0), before-after)
+	return freed, after, removeErr
 }
 
 // removeBuildDirectory 删除 root。Go 切换版本时下载的工具链目录是只读的，因此先恢复目录的写权限；不跟随符号链接。

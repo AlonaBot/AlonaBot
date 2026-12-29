@@ -45,11 +45,9 @@ type httpRegistrationState = registry.HTTPState
 //  2. Text matches: [Plugin.FullMatch], [Plugin.StartsWith], [Plugin.EndsWith],
 //     [Plugin.Keyword] and [Plugin.Regex].
 //  3. The message handlers of the Agent.
-//  4. Catch-all routes, registered with [Plugin.Raw].
-//  5. Other event handlers, registered with [Plugin.On].
+//  4. Other message handlers, registered with [Plugin.OnMessage] or [Plugin.On].
 //
-// A message recognized as a command skips stages 2 and 4. A route can also end
-// the processing of a message early.
+// A recognized path command skips stage 2. Any route can stop propagation.
 //
 // # Lifecycle
 //
@@ -423,11 +421,6 @@ func (r *pluginScope) fullMatch(patterns ...string) *textRoute[*MessageContext] 
 	return newTextRoute[*MessageContext](r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_FULLMATCH, Patterns: slices.Clone(patterns)}))
 }
 
-// raw starts a catch-all route in this scope.
-func (r *pluginScope) raw() *rawRoute[*MessageContext] {
-	return newRawRoute[*MessageContext](r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_RAW}))
-}
-
 // Group returns the command group called name, whose commands share a path prefix
 // and a default permission.
 //
@@ -614,31 +607,6 @@ func (r *Plugin) EndsWith(patterns ...string) *textRoute[*MessageContext] {
 func (r *Plugin) FullMatch(patterns ...string) *textRoute[*MessageContext] {
 	return r.scope.fullMatch(patterns...)
 }
-
-// Raw starts registering a catch-all handler for messages that are not recognized
-// as a command.
-//
-// Log that dispatch reached the Raw stage.
-//
-//	p.Raw().Handle(func(c *sdk.MessageContext) error {
-//		slog.Info("message reached the Raw stage", "session", c.Session())
-//		return nil
-//	})
-//
-// Offer help when a message addressed to the bot reaches Raw.
-//
-//	p.Raw().Rule(rule.ToMe()).Handle(func(c *sdk.MessageContext) error {
-//		return c.Reply("Try /help for a list of commands.")
-//	})
-//
-// Raw runs after text matches and the Agent while propagation continues.
-// An earlier reply can be followed by a Raw reply. An earlier handler can
-// call [MessageContext.StopPropagation] to end dispatch before Raw.
-//
-// See [Handle every message].
-//
-// [Handle every message]: https://alonabot.github.io/en/docs/advanced/matching#handle-every-message
-func (r *Plugin) Raw() *rawRoute[*MessageContext] { return r.scope.raw() }
 
 // On starts registering a handler for a platform event, such as a new member or an
 // edited message. Package event defines the standard event types.

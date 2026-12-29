@@ -20,10 +20,9 @@ Adapter 上报事件后，Core 重写事件 ID、来源和平台权限。插件�
 5. **多轮对话。** 有插件正在等待这个用户的下一句话时，消息交给它，分发结束。
 6. **命令。** 先找路径命令，没有找到时再尝试文本匹配。
 7. **Agent。** 调用 Agent 的消息事件路由。
-8. **Raw 命令。** 第 6 步识别到路径命令时跳过。
-9. **其余消息事件。**
+8. **其余消息事件。** 调用其他组件的消息事件路由。
 
-第 6 步之后，任何一条路由返回 `STOP` 都会结束分发。其他类型的事件没有第 5～8 步。
+从第 6 步起，任何一条路由返回 `STOP` 都会结束分发。其他类型的事件没有第 5～7 步。
 
 调用组件前，Core 先唤醒休眠的组件，再核对一次代次、路由和权限，然后签发媒体令牌。组件回复时经过的步骤见[发送步骤](../architecture/runtime/message-delivery.md#发送步骤)。
 
@@ -41,13 +40,21 @@ Adapter 上报事件后，Core 重写事件 ID、来源和平台权限。插件�
 
 ## 命令怎样匹配
 
-路径命令只选择匹配路径最长的一条。文本匹配有正则、关键词、前缀、后缀和全文五种，与 Raw 命令和事件路由一样，按 `(priority, plugin_id, route_id)` 升序尝试。
+Core 按会话的命令前缀识别路径命令，只选择匹配路径最长的一条。文本匹配有正则、关键词、前缀、后缀和全文五种，与事件路由一样，按 `(priority, plugin_id, route_id)` 升序尝试。
 
-识别到路径命令后，无论它是否被拒绝或执行失败，Core 都不再尝试文本匹配和 Raw 命令，也不会改为调用被它遮蔽的命令。消息仍会交给 Agent 和其余事件路由，除非命令返回 `STOP`。
+识别到路径命令后，无论它是否被拒绝或执行失败，Core 都不再尝试文本匹配，也不会改为调用被它遮蔽的命令。消息仍会交给 Agent 和其余事件路由，除非命令返回 `STOP`。
 
 识别到路径命令，或文本命令通过 Rule 检查后，消息带上 `CommandConsumed` 标记。Agent 通过 `rule.NotCommand()` 跳过这些消息，避免对命令再回复一次。Agent 没有使用这条规则时，仍可能在[命令拒绝提示](../reference/management/access/settings.md#命令拒绝提示)之外另外回复。
 
-过滤分两处执行：Core 在调用前判断路由声明的消息过滤（`MessageFilter`），组件进程在执行 Handler 前检查 Rule。用法见[消息匹配](https://alonabot.github.io/docs/advanced/matching)与[规则](https://alonabot.github.io/docs/advanced/permissions#规则)。
+过滤分两处执行：Core 在调用前判断路由声明的消息过滤（`MessageFilter`），组件进程在执行 Handler 前检查 Rule。路径命令在检查 Rule 前就绑定参数，绑定失败时可能按命令配置回复用法。用法见[消息匹配](https://alonabot.github.io/docs/advanced/matching)与[规则](https://alonabot.github.io/docs/advanced/permissions#规则)。
+
+## 从 Raw 迁移到 OnMessage
+
+旧插件二进制注册 `COMMAND_MATCH_RAW`（编号 3）时，Core 会以 `INVALID_ARGUMENT` 拒绝整份注册。请升级 SDK，把源码中的 `Plugin.Raw()` 或 `SubPlugin.Raw()` 改为 `OnMessage()`，重新构建并替换插件。
+
+- **命令消费。** 原先识别到路径命令就跳过 Raw。`OnMessage()` 默认接收继续传播的消息，自身不消费命令。加上 `.Rule(rule.NotCommand())` 会跳过路径命令和通过 Rule 的文本匹配。
+- **顺序。** 原先 Raw 在 Agent 之后、其他消息事件之前执行。迁移后，插件与其他消息事件一起排序。用 `.Priority(...)` 调整先后，数值越小越早执行。
+- **权限。** 事件路由不继承子插件的默认权限，也不受[命令策略覆盖](../reference/management/conversations/policies.md#约束范围)。请在路由上用 `.Permission(...)` 显式声明所需权限。
 
 ## Hook 的边界
 

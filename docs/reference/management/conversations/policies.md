@@ -60,7 +60,7 @@
 | 字段 | 说明 |
 | --- | --- |
 | `route_id`、`descriptions` | 命令标识与各语言的说明 |
-| `match` | 匹配方式：`path`、`regex`、`keyword`、`startswith`、`endswith`、`fullmatch` 或 `raw` |
+| `match` | 匹配方式：`path`、`regex`、`keyword`、`startswith`、`endswith` 或 `fullmatch` |
 | `regex`、`patterns`、`ignore_case` | 正则、文本模式，以及是否忽略大小写 |
 | `enabled` | 应用策略后是否启用 |
 | `dynamic_availability` | 是否登记了 `AvailableWhen` |

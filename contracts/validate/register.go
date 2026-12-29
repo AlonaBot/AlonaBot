@@ -328,15 +328,11 @@ func registerCommand(command *pb.CommandSpec, routeID string) error {
 				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "command route %q has an empty pattern", routeID)
 			}
 		}
-	case pb.CommandMatch_COMMAND_MATCH_RAW:
-		if command.GetRegex() != "" || len(command.GetPatterns()) != 0 {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "raw route %q contains regex or patterns", routeID)
-		}
 	default:
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "command route %q has an invalid match mode", routeID)
 	}
 	if command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH && len(command.GetParams()) != 0 {
-		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "text or raw route %q contains command parameters", routeID)
+		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "text route %q contains command parameters", routeID)
 	}
 
 	if command.GetUsageMode() == pb.UsageMode_USAGE_MODE_CUSTOM && command.GetUsageKey() == "" {

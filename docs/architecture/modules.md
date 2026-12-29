@@ -115,7 +115,7 @@ Core、SDK 与契约在本仓库的 `github.com/AlonaBot/AlonaBot` module 中。
 | `packages` | 组件的安装、启停、版本与页面 | `component` |
 | `preferences` | 语言、下载来源、GitHub 与渲染服务设置 | `preferences`、`render` |
 | `profiles` | 配置文件与会话指派 | `profile/edit`、`profile` |
-| `system` | Core 状态、更新、重启与停机 | `selfupdate`、`lifecycle`、`telemetry` |
+| `system` | Core 状态、存储清理、更新、重启与停机 | `selfupdate`、`lifecycle`、`storage`、`telemetry` |
 | `tasks` | 后台任务 | `tasks` |
 | `tools` | 工具授权 | `tool`、`tool/policies` |
 | `usage` | 模型用量 | `usage` |
@@ -206,6 +206,7 @@ Core、SDK 与契约在本仓库的 `github.com/AlonaBot/AlonaBot` module 中。
 | 包 | 负责 | 相关职责 |
 | --- | --- | --- |
 | `state` 及子包 | 打开状态库、迁移、组合业务 Store、协调跨表事务，见[状态归属](state-ownership.md) | 业务准入归调用方 |
+| `storage` | 按存储桶查询占用和清理，见[存储管理](../reference/management/api.md#存储管理) | `app` 装配回调，`logging`、`tracing` 和 `build` 各自管理文件与写入 |
 | `logging` | 汇集 Core 与组件的日志，写入控制台、文件和近期缓冲 | 组件日志的调用身份由 SDK 提供 |
 | `logging/admin` | 查询历史日志，保存和同步日志级别 | 写日志归 `logging` |
 | `tracing` | 记录调用步骤并单独存库，见[调用追踪](observability.md#调用追踪) | 业务结果由各入口报告 |

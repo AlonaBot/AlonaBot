@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-发送普通文字或图片，插件会原样回送文字和入站图片。识别到命令、文本匹配或 Raw 后，事件回声通过 `rule.NotCommand()` 读取 Core 的消费状态，避免重复回复。
+发送普通文字或图片，插件会原样回送文字和入站图片。识别到命令或文本匹配后，事件回声通过 `rule.NotCommand()` 读取 Core 的消费状态，避免重复回复。
 
 在仓库根目录检查并构建：
 
@@ -38,10 +38,6 @@ Regex 通过 `c.Match()` 读取两个捕获，回复 `Rolling 2d6.`，展示捕�
 ### `ECHO EXAMPLE KEYWORD`
 
 专属关键词加 `IgnoreCase`，返回一次自动回复。
-
-### `echo example raw`
-
-Raw 的 Go Rule 仅接受这个专属输入，其他普通文本和图片继续原有回声。
 
 ### `/ask`
 

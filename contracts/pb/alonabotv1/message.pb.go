@@ -1009,7 +1009,7 @@ func (x *CommandMenuReadyPayload) GetChatId() string {
 	return ""
 }
 
-// CommandInvokedPayload 记录路径命令与文本匹配的调用结果，不携带参数与聊天内容；Raw 不产生该事件。
+// CommandInvokedPayload 记录路径命令与文本匹配的调用结果，不携带参数与聊天内容。
 type CommandInvokedPayload struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	PluginId string                 `protobuf:"bytes,1,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
