@@ -80,6 +80,7 @@
 | 调试调用与事件注入 | [调试接口](observability/debug.md) |
 | 诊断包 | [诊断包](observability/diagnostics.md) |
 | **本页** | |
+| 存储占用与在线清理 | [存储管理](#存储管理) |
 | Core 信息、管理员、定时任务、遥测与生命周期 | [Core 信息](#core-信息)及以下各节 |
 
 路由在 [`internal/api/routes.go`](../../../internal/api/routes.go) 中按业务注册，命令行与服务端共用 [HTTP 路径和实例请求](../../../internal/shared/httpapi)及[安装请求](../../../internal/core/packages/install.go)。[管理集成测试](../../../tests/e2e/manage_e2e_test.go)通过真实的 Core 验证这些端点。
@@ -87,6 +88,23 @@
 ## Core 信息
 
 `GET /api/v1/core` 返回 `version`、`listen`、`admin_api_major` 和 `started_at`。
+
+## 存储管理
+
+| 端点 | 作用 |
+| --- | --- |
+| `GET /api/v1/core/storage` | 按登记顺序返回 `items`，响应禁止缓存 |
+| `DELETE /api/v1/core/storage/{id}` | 清理一个存储桶，请求体为空。成功返回 `id` 和已释放的 `freed_bytes` |
+
+每项包含 `id`、占用字节数 `bytes` 与是否提供清理操作的 `clearable`。`busy` 只在查询时忙碌的情况下返回，实际准入以清理请求为准。
+
+| `id` | 占用与附加字段 | 清理范围 |
+| --- | --- | --- |
+| `logs` | 轮转日志文件，`item_count` 为文件数 | 先切换新卷，再删除旧卷并同步日志索引。近期日志缓冲和调用追踪保留 |
+| `trace_db` | `trace.sqlite` 和 WAL、SHM 文件，`attributes.enabled` 表示追踪库已打开，`attributes.running` 为库中运行的调用数 | 清除已结束的追踪、相关执行记录、采集缺口和日志索引。保留运行中调用和磁盘日志，后续从现有文件末尾继续索引 |
+| `build_cache` | `<data_dir>/cache` 与 `<data_dir>/staging` 合计 | 清理构建缓存和暂存目录，保留 Go 工具链 |
+
+清理未知存储桶返回 404，未启用相应清理操作时返回 412。清理构建缓存与生命周期操作或组件管理工作冲突时返回 409。若已释放部分空间后发生错误，错误体保留 `code`、`safe_message`，并在 `result` 中返回 `id` 和 `freed_bytes`。重新查询占用可确认剩余量。
 
 ## Core 管理员
 

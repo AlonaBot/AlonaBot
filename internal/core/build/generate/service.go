@@ -535,7 +535,7 @@ func (w *rpcSchemaWalker) inspect(source ast.Node, params *types.TypeParamList, 
 					method, _ = resolved.(*types.Func)
 				}
 				if method != nil {
-					err = w.method(method, node.Pos(), params, args)
+					err = w.method(method, node.Sel, params, args)
 				}
 			}
 		}
@@ -563,8 +563,8 @@ func (w *rpcSchemaWalker) constructor(fn *types.Func, ident *ast.Ident, params *
 }
 
 // method 展开包装接收者的方法；Agent 钩子入口按返回构造器发布 Schema，RPC Call 交由构造器本身处理。
-func (w *rpcSchemaWalker) method(method *types.Func, pos token.Pos, params *types.TypeParamList, args []types.Type) error {
-	if err := w.agentHook(method, pos); err != nil {
+func (w *rpcSchemaWalker) method(method *types.Func, sel *ast.Ident, params *types.TypeParamList, args []types.Type) error {
+	if err := w.agentHook(method, sel, params, args); err != nil {
 		return err
 	}
 	receiver := method.Signature().Recv().Type()
@@ -581,10 +581,16 @@ func (w *rpcSchemaWalker) method(method *types.Func, pos token.Pos, params *type
 	return nil
 }
 
-// agentHook 识别 Plugin 与 SubPlugin 上返回 Agent 钩子构造器的独立方法，按需发布其输入输出 Schema。
-func (w *rpcSchemaWalker) agentHook(method *types.Func, pos token.Pos) error {
+// agentHook 识别 Plugin 与 SubPlugin 上返回 Agent 钩子构造器的方法，按调用点实例化结果按需发布其输入输出 Schema。
+func (w *rpcSchemaWalker) agentHook(method *types.Func, sel *ast.Ident, params *types.TypeParamList, args []types.Type) error {
 	if method.Pkg() == nil || method.Pkg().Path() != sdkPath {
 		return nil
+	}
+	sig := method.Signature()
+	if inst, ok := w.info.Instances[sel]; ok {
+		if instSig, ok := inst.Type.(*types.Signature); ok {
+			sig = instSig
+		}
 	}
 	recv := types.Unalias(method.Signature().Recv().Type())
 	if pointer, ok := recv.(*types.Pointer); ok {
@@ -593,7 +599,7 @@ func (w *rpcSchemaWalker) agentHook(method *types.Func, pos token.Pos) error {
 	if namedType(recv, sdkPath, "Plugin") == nil && namedType(recv, sdkPath, "SubPlugin") == nil {
 		return nil
 	}
-	results := method.Signature().Results()
+	results := sig.Results()
 	if results.Len() != 1 {
 		return nil
 	}
@@ -602,7 +608,11 @@ func (w *rpcSchemaWalker) agentHook(method *types.Func, pos token.Pos) error {
 		result = pointer.Elem()
 	}
 	if named := namedType(result, sdkPath, "agentHookBuilder"); named != nil {
-		return w.builder.publishRPCSchemas(slices.Collect(named.TypeArgs().Types()), pos, false)
+		resolved := instantiateTypes(named.TypeArgs(), params, args)
+		if containsTypeParam(resolved) {
+			return nil
+		}
+		return w.builder.publishRPCSchemas(resolved, sel.Pos(), false)
 	}
 	if named := namedType(result, sdkPath, "agentObserverBuilder"); named != nil {
 		fields, ok := named.Underlying().(*types.Struct)
@@ -619,11 +629,25 @@ func (w *rpcSchemaWalker) agentHook(method *types.Func, pos token.Pos) error {
 				serviceType = pointer.Elem()
 			}
 			if rpcBuilder := namedType(serviceType, sdkPath, "rpcBuilder"); rpcBuilder != nil {
-				return w.builder.publishRPCSchemas(slices.Collect(rpcBuilder.TypeArgs().Types()), pos, false)
+				resolved := instantiateTypes(rpcBuilder.TypeArgs(), params, args)
+				if containsTypeParam(resolved) {
+					return nil
+				}
+				return w.builder.publishRPCSchemas(resolved, sel.Pos(), false)
 			}
 		}
 	}
 	return nil
+}
+
+// containsTypeParam 报告类型列表中是否仍存在未实例化的泛型类型参数。
+func containsTypeParam(list []types.Type) bool {
+	for _, typ := range list {
+		if _, ok := types.Unalias(typ).(*types.TypeParam); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // instantiateTypes 以外层包装的实参替换下一层声明中的类型参数，保留实参顺序。

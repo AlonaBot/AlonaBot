@@ -70,6 +70,13 @@ func (c *Gate) TryBeginWork() (func(), error) {
 	}, nil
 }
 
+// Busy 报告当前是否存在进行中的生命周期操作或组件管理工作。
+func (c *Gate) Busy() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.activeAction != "" || c.activeWork > 0
+}
+
 // Release 在传入操作与当前持有者一致时归还 Core 生命周期操作权。
 func (c *Gate) Release(action string) {
 	c.mu.Lock()

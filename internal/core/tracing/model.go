@@ -2,7 +2,7 @@ package tracing
 
 // captureRow 是追踪库唯一的采集状态记录。追踪库除 executions 外，时刻均为 Unix 纳秒。
 // Epoch 标识本追踪库，查询游标据此判断是否仍属于同一个库；Seq 是最近提交的变更序号，各表的 FirstSeq 与 LastSeq 取自它。
-// LocationRevision 在日志文件变短并重建索引时递增，Clean 表示上次采集正常关闭。
+// LocationRevision 在日志文件变短或在线清理重置索引时递增，Clean 表示上次采集正常关闭。
 type captureRow struct {
 	ID                              int
 	Version                         int

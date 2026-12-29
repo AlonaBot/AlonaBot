@@ -84,9 +84,9 @@ Go 子进程只继承 Core 的 `PATH`、`HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PRO
 ```
 
 - `go_source` 为 `host`（本机的 Go）或 `downloaded`（Core 下载的 Go），`go_version` 是它的版本。两者都没有时，这两个字段为空串。
-- 占用只统计 `<data_dir>` 下的目录。工具链约占 250 MiB，缓存随构建增长。
+- 占用只统计 `<data_dir>` 下的目录。工具链约占 250 MiB，`cache_bytes` 包括 `cache` 与 `staging`，口径见[存储管理](../api.md#存储管理)。
 
-`DELETE /api/v1/core/build-environment?part=toolchain|cache` 删除 `<data_dir>` 下的工具链或缓存，返回新的占用。省略 `part` 时两者都删除。本机的 Go 与缓存不受影响。有构建在运行时返回 412。
+`DELETE /api/v1/core/build-environment?part=toolchain|cache` 删除 `<data_dir>` 下的工具链或缓存，返回新的占用。省略 `part` 时两者都删除。本机的 Go 与缓存不受影响。清理缓存时会一并删除暂存目录，与生命周期操作或组件管理工作冲突时返回 409。构建锁已被占用时返回 412。
 
 ## 构建内存
 
