@@ -1,153 +1,113 @@
 # 服务调用与流式传输
 
-本页说明 Core 通用服务调用、服务发现、受控重入、流式传输及相关能力协商与协议字段，面向声明、提供或调用 RPC 服务的组件作者与维护者。
+本页说明 Core 如何转发组件之间的服务调用，面向实现 SDK 或排查服务调用的维护者。
 更新时机：服务目标格式、Schema 规则、能力名或服务相关协议字段变化时。
 
-Core 已实现下列通用运行时，通过认证 Session 的能力交集检查发现与流式请求。各 SDK 入口对应的服务目标见[SDK 包与服务目标](../agent/README.md#sdk-包与服务目标)。
-
-## 普通方法
-
-使用 `rpc.JSON[In, Out](target)` 或 `rpc.Proto[In, Out](target)` 声明普通方法，提供方通过 `owner.RPC(method).Handle(handler)` 登记，调用方通过 `method.Call(ctx, in)` 获取结果。
-
-Handler 接收 `*sdk.RPCContext`，直接传入 `c` 可继承当前父调用，关联在 Handler 返回时撤销。普通方法与流式方法都可同时返回有效结果和业务错误。
-
-回调签名：
-
-- 普通 RPC：`func(*sdk.RPCContext, In) (Out, error)`
-- 流式 RPC：`func(*sdk.RPCContext, In, func(Delta) error) (Out, error)`
-
-RPC Handler 可读取继承的可信用户与会话。将结果返回调用方，由调用方回复消息或执行平台动作：
-
-```go
-p.RPC(rpc.JSON[Note, Note]("/echo")).Handle(
-    func(c *sdk.RPCContext, note Note) (Note, error) {
-        slog.Info("echo requested", "caller", c.Caller())
-        return note, nil
-    })
-```
+声明、注册和调用服务的写法见[类型化 RPC](https://alonabot.github.io/docs/advanced/services#typed-rpc)。各 SDK 入口使用的服务名见[SDK 包与服务目标](../agent/README.md#sdk-包与服务目标)。转发由 [`internal/core/broker`](../../../internal/core/broker) 实现，字段见 [service.proto](../../../contracts/proto/alonabot/v1/service.proto)、[route.proto](../../../contracts/proto/alonabot/v1/route.proto) 与 [invocation.proto](../../../contracts/proto/alonabot/v1/invocation.proto)。
 
 ## 服务目标与登记
 
-`rpc.JSON` 与 `StreamJSON` 的 target 使用 `plugin_id/service_name`；服务端以 `/service_name` 声明本插件自有服务，身份由 Core 的认证 Session 决定。稳定 ID 必须非空并使最终服务名满足既有命名规则。
+服务的调用目标是 `plugin_id/service_name`。组件注册时只提交服务名，所属组件由 Core 按认证 Session 确定，不能冒充其他组件。
 
-完整与流式模式分别登记目标；LLM 与 Run 的流式服务名追加 `.stream`。`p.RPCStream(stream)` 的 Handler 需要流式调用上下文。
+同一个服务的完整与流式版本分别注册为两个目标。
 
 ## 父事件上下文
 
-Service 调用通过 `InvocationContext` 继承父事件的 `actor`、`default_target` 和 `chat_type`（编号为 8）。Service Handler 通过 `c.User()`、`c.Session()` 和 `c.ChatType()` 读取这些字段。没有真实入站事件时，`chat_type` 为 `UNSPECIFIED`。
+服务调用继承父调用的用户（`actor`）、会话（`default_target`）和会话类型（`chat_type`）。这些值取自 Core 的记录，不采用组件回传的同名值。
 
-没有真实入站事件时，`c.ChatType()` 返回 `message.ChatUnspecified`。
+定时任务等没有入站事件的调用中，用户与会话为空，`chat_type` 为 `UNSPECIFIED`。
 
 ## Schema 标识与编码
 
-JSON Schema ID 为包导入路径加 `.` 加类型名，版本默认是 1，由类型的 `SchemaVersion() uint32` 覆盖。例如 `github.com/AlonaBot/AlonaBot/sdk/agent.RunRequest`、`sdk/agent/hook.RequestInput`（后者也使用完整模块前缀）。
+Core 按 Schema ID 和版本核对请求与响应：
 
-生成器追踪 `rpc.JSON`、`rpc.StreamJSON` 与 Agent 封装中的构造声明。`rpc.Proto` 沿用消息描述符和版本 1。`json.RawMessage` 表示原始 JSON，`time.Time` 编码为 RFC3339 字符串。工具输入要求 JSON 对象。
+- **JSON** 的 Schema ID 为 `包导入路径.类型名`，例如 `github.com/AlonaBot/AlonaBot/sdk/agent.RunRequest`。版本缺省为 1，由类型的 `SchemaVersion()` 覆盖。
+- **Protobuf** 使用消息描述符的名称，版本固定为 1。
 
-普通 Go 构建与 CLI 共用 Service、流式 Service 和工具的推导规则，保留精确整数端点和可空容器。按钮与事件总线沿用 JSON 编解码。
+`go build` 与 `alonabot build` 使用同一套规则推导 Schema。
+
+## 访问权限
+
+`RouteDescriptor.permission` 是一棵条件树：叶子为 `anyone`、`user`、`caller` 或 `request`，用 `all` 和 `any` 组合。
+
+注册和从休眠恢复时，Core 检查整棵树。缺少必填条件、有未知字段、分组为空或条件不适用于这类路由时拒绝注册。服务和工具的每条放行路径都必须检查调用方：
+
+- `all` 中至少有一项检查调用方。
+- `any` 中的每一项都要检查调用方。
+
+判断时，Core 与提供方自己总能通过调用方条件。用户条件按父调用中的可信用户判断，没有可信用户时不成立。
 
 ## 服务发现
 
-```text
-rpc.Discover(ctx, rpc.Filter{InputSchemaID: inputID})
-```
+`core.service.discover` 返回当前调用方可以调用的服务。
 
-`Filter` 按输入／输出 Schema ID 及版本筛选，空 Schema ID 或零版本表示该字段不限。
+- **筛选**：可以按输入、输出的 Schema ID 与版本筛选，空 ID 或零版本表示不限。
+- **范围**：包括休眠组件的服务，查询不会唤醒它们。停用或卸载的组件不在其中。
+- **用户条件**在查询时视为可能满足，实际调用时才判断。因此能查到的服务，调用时仍可能返回 `PERMISSION_DENIED`。
+- **排序**：依次按 `priority`、`plugin_id`、`route_id` 升序。
 
-`Descriptor` 返回 Target、PluginID、RouteID、Priority、Encoding、InputSchemaID/Version、OutputSchemaID/Version、DeltaSchemaID/Version、Reentrant 与 Optional。delta Schema 为空表示普通服务。
-
-`RouteDescriptor.permission` 用 `anyone`、`user`、`caller`、`request` 叶子和 `all`、`any` 分组表达条件。注册和休眠恢复均拒绝缺失的必填条件、未知字段或节点、空组、空名称及错误维度。RPC 和工具的每条成功路径都须检查调用方。`all` 至少一个子项覆盖调用方，`any` 每个子项都要覆盖。
-
-Core 与服务提供方自身满足调用方叶子。发现服务和列出工具时，具名用户条件视为可能满足。实际调用按可信父调用提供的用户权限检查全部条件，缺少可信用户时所有具名用户条件均为假。
-
-发现结果限定为当前调用身份可访问的有效服务，并覆盖可被按需唤醒的注册快照；排除停用或未安装插件，发现过程不唤醒插件。结果按 `(priority, plugin_id, route_id)` 排序。
-
-调用方应按已知输入与输出 Schema 选择服务，并用匹配该服务契约的 `rpc.JSON` 或 `rpc.Proto` 声明调用。
-
-AI 阶段通过共享 Schema 识别，阶段定义保存在 Agent 契约中。
+`delta_schema_id` 为空的是普通服务，不为空的是流式服务。
 
 ## 受控回调重入
 
-```text
-owner.RPC(method).Reentrant().Handle(handler)
-owner.RPC(method).Priority(10).Handle(handler)
-owner.RPC(method).Optional().Handle(handler)
-RPCContext.Reentrant() bool
-```
+调用链中已经出现过的组件不能再被调用，Core 返回 `CALL_CYCLE`。服务声明 `reentrant` 后不受这个限制，因此插件调用 Agent 时，Agent 可以回调这个插件的钩子和工具。
 
-- 服务显式声明可重入。
-- 重入调用继续检查直接调用方、权限、调用深度、期限和有效 Session。
-- 普通服务保留原有调用环检查。
-- `caller.ID` 支持角色别名 `@agent`，由 Core 按当前安装身份解析。
-- `c.Reentrant()` 在本次调用的祖先插件链已包含接收方自身 ID 时返回 true。
-- `Optional()` 声明允许调用方在调用级错误时跳过本服务，缺省为 required；`Descriptor.Optional` 返回该声明。Core 只保存和回传 optional，跳过策略由调用方执行。
+重入只放开循环检查。调用方权限、期限、Session 与调用深度照常检查，深度上限为 `CALL_CHAIN_MAX_DEPTH`。
 
-由此支持 `A → Agent.Run → A 的钩子／工具服务`，授权范围由 A 的服务声明决定。
+`optional` 声明调用失败时可以跳过这个服务。Core 只保存和返回它，是否跳过由调用方决定。
 
 ## 服务延续
 
-```text
-RPCContext.Continue(func(*ContinuationContext) error) error
-```
+普通服务可以先返回结果，再用一次延续在后台继续工作。流式服务、工具与 Hook 不支持延续。
 
-- 普通 Service Handler 执行期间可以请求一次延续，用于先返回结果、再在后台完成工作。声明了增量 Schema 的流式 Service、工具与 Hook 不提供延续，Core 拒绝其登记。
-- 服务 Handler 成功返回且 Core 校验输出契约通过后，Core 以带 `ServiceInvocation.continuation_of` 的请求重发到同一服务路由启动延续，调用方收到响应与延续开始执行之间没有先后保证；SDK 只运行登记的回调，不再调用原 Handler；回调成功时返回 `Matched` 的 `HandlerOutcome`，与事件延续一致。原调用失败、输出不符合契约、被取消或 Session 释放时丢弃登记。
-- 延续沿用原服务调用的可信上下文：插件链、权限范围、禁止发送标记、Profile、`actor`、`default_target` 与 `chat_type`。回调作为活跃父调用发起工具调用、授权、确认、派生服务调用和发送，直接调用方仍是原调用方。回调没有入站事件。
-- 定时任务等没有真实入站事件的调用，`actor` 与 `default_target` 为空，延续照常登记。工具仍按访问策略、Actor 权限与确认条件检查，需要用户权限或交互确认的工具会被拒绝；回调不能回复默认会话，也不能 `Wait`。
-- 延续与事件 Handler 的延续共用 `CONTINUATION_MAX` 名额与 `CONTINUATION_TIMEOUT` 期限，延续内不能再次请求延续。
-- Core 在登记响应 `ContinuationStartResponse.timeout_ms` 中返回取整毫秒的 `CONTINUATION_TIMEOUT`。原 Handler 期限加上这段时长是两端共用的保留截止时刻：Core 的延续执行期限不晚于该时刻；重发因预算不足等原因没有送达时，SDK 过了该时刻就丢弃登记的回调，Session 结束时也一并清空。事件与服务延续相同。
-- 同步 RPC 仍把结果交给调用方，由调用方发送受理回执。约定异步交付的服务（例如 `turn.Run`）可以由延续发送最终消息；双方需约定谁发送最终消息，避免重复回复。
+### 启动
+
+1. Handler 运行期间，SDK 用 `core.continuation.start` 登记，每次调用只能登记一次。
+2. Handler 成功返回，且结果符合输出 Schema 后，Core 用同一路由再发一次请求，`continuation_of` 为原调用的 `call_id`。
+3. SDK 执行登记的回调，不会再次执行 Handler。
+
+延续可能在调用方收到响应之前开始。原调用失败、被取消或 Session 结束时，登记作废。
+
+### 上下文
+
+延续沿用原调用的用户、会话、配置文件、权限范围和禁止发送标记，没有入站事件。
+
+原调用没有用户与会话时，延续仍可运行，但不能回复会话或等待下一条消息，需要用户权限或确认的工具会被拒绝。
+
+### 限额与期限
+
+延续与事件 Handler 的延续共用限额：每个 Session 最多 `CONTINUATION_MAX` 个，每个最长运行 `CONTINUATION_TIMEOUT`。延续中不能再登记延续。
+
+登记的响应带有 `timeout_ms`。原 Handler 的期限加上这段时间，是双方共用的截止时刻：Core 最晚在此时结束延续，SDK 到时仍没有收到请求就丢弃回调。
 
 ## 通用流式服务
 
-```text
-rpc.StreamJSON[In, Delta, Out](target)
-owner.RPCStream(declaration)
-declaration.Call(ctx, in, onDelta)
-```
+流式调用在返回最终结果之前，可以逐段发送增量：
 
-服务端 Handler：
+1. 调用方通过 `core.service.stream.call` 发起调用，请求在返回最终结果之前一直有效。
+2. 提供方通过 `core.service.stream.emit` 发送一段增量，Core 转发给调用方。
+3. 调用方处理完这一段后确认，提供方才能发送下一段。
 
-```text
-func(c *sdk.RPCContext, in In, emit func(Delta) error) (Out, error)
-```
+- **顺序**：增量序号从 0 开始连续递增。编号、编码或 Schema 不符时返回 `INVALID_ARGUMENT`。
+- **归属**：提供方看到的 `stream_id` 由 Core 分配，只用来核对是不是同一条流。Core 按 Session 和仍在进行的父调用确认发送方，调用结束后再发增量返回 `NOT_FOUND`。
+- **中止**：调用方处理增量时出错会取消整个调用。SDK 同时返回本地错误和已经收到的远端错误。
+- **部分结果**：最终结果可以与错误同时返回。
 
-传输规范采用已有双向 REQUEST／RESPONSE：
-
-- 初始请求保持在途，终态 RESPONSE 返回最终结果。
-- 提供方通过与原调用绑定的增量交付接口发送数据。
-- Core 根据认证 Session 和在途父调用定位接收方。
-- 接收方处理完成后确认本段，`emit` 随后返回，形成背压。
-- 增量按调用内顺序交付，使用独立序号。
-- `onDelta` 返回错误时取消流式调用，返回值保留本地错误及已收到的远端错误。
-- 取消、超时、断链沿用原调用链。
-- 最终结果和错误允许同时存在。
-- 沿用既有帧大小、在途预算及期限规则。
-
-提供方的 stream_id 由 Core 分配，并与接收方 SDK 的关联 ID、认证 Session 和在途父调用绑定。伪造 ID、序号错乱或调用结束后的增量返回具体错误。
+帧大小、在途限额与期限沿用[调用规则](session.md#调用与取消)。
 
 ## 能力协商与调用错误
 
-Core 广告服务发现、重入和流式传输三项 capability：能力名 `service_discover`、`service_reentrant`、`service_stream` 的版本均为 1，使用 HELLO/HELLO_ACK 的 supported/required/intersection 精确协商。Core 与 SDK 均广告支持，Core 按调用方认证 Session 的实际交集检查发现与流式请求。SDK 在登记和调用时协商所需的发现、重入和流式能力。
+发现、重入和流式各对应一项[协议能力](versioning.md#握手时的协商)。没有协商到时返回 `UNSUPPORTED`：
 
-流式调用和发现缺能力返回 `Unsupported`；声明重入或流式服务的插件在激活前同样明确返回 `Unsupported`。
-
-`agent.run` 与 `agent.turn.*` 调用沿用真实服务查找的错误，服务缺失为 `NotFound`；当前 Agent 角色不可用时保留原有 `Unavailable`。完整 `llm.Generate` 调用 `@agent/ai.generate`。
-
-## 协议字段
-
-通用协议源：
-
-- [service.proto](../../../contracts/proto/alonabot/v1/service.proto)
-- [route.proto](../../../contracts/proto/alonabot/v1/route.proto)
-- [invocation.proto](../../../contracts/proto/alonabot/v1/invocation.proto)
-
-`ServiceSpec` 声明重入（`reentrant`）、增量 Schema（`delta_schema_id`、`delta_schema_version`）与可选（`optional`）；排序使用已有的 `RouteDescriptor.priority`。`ServiceInvocation.stream_id` 由 Core 绑定真实在途调用；`ServiceInvocation.continuation_of` 只在服务延续中出现，值为原服务调用的 call_id。流式调用与增量消息的字段见 [service.proto](../../../contracts/proto/alonabot/v1/service.proto)。
-
-父调用、Session、权限、期限、序号在 Core 边界复核；stream_id 是关联值，认证由 Session 与在途父调用提供。
+- **发现与流式调用**在请求时检查。流式调用要求调用方与提供方都支持。
+- **提供重入或流式服务的组件**在激活前检查，缺少能力时启动失败。
 
 ## Adapter 批量入站
 
-`core.adapter.deliver` 接收同一平台更新产生的有序事件列表，绑定实例及启动代次。请求的 `update_cursor` 具有存在性：省略时不更新、空字节序列清空。只有游标而无事件时使用 `core.adapter.cursor`。
+`core.adapter.deliver` 一次提交同一平台更新产生的全部事件，事件按发生顺序排列。
 
-Core 先验证整批的身份、事件声明和消息资源；错误使用从 0 开始的事件下标。验证后用同一事务写入会话、菜单成员状态及游标，再依次尝试入队并返回 `admissions`。单项入队失败不回滚事务或中断后续事件。游标已写而内存队列尚未处理时，进程退出仍可能丢失事件；该协议不提供恰好一次执行。
+1. **校验**：任何一条事件不合法就拒绝整批，错误中的事件下标从 0 开始。
+2. **保存**：会话、菜单成员状态与游标在同一事务中写入。省略 `update_cursor` 时保留原游标，传空字节时清空。
+3. **入队**：依次放入内存队列，`admissions` 按顺序返回每条是否成功。某条失败不影响后面的事件，也不回滚已经保存的内容。
+
+保存之后、处理之前进程退出时，事件会丢失，协议不保证恰好处理一次。只更新游标、没有事件时使用 `core.adapter.cursor`。
