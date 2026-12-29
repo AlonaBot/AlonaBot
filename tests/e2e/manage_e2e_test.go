@@ -701,8 +701,13 @@ func TestManagementLifecycle(t *testing.T) {
 		}
 		status, raw = fixtureHTTP(t, c, dir, http.MethodGet, "/api/v1/profiles/"+created.ID+"/plugins")
 		var plugins []profile.Plugin
-		if status != http.StatusOK || json.Unmarshal(raw, &plugins) != nil || len(plugins) != 1 || string(plugins[0].Overrides["city"]) != `"北京"` {
-			t.Fatalf("overrides: %d %s", status, raw)
+		if status != http.StatusOK || json.Unmarshal(raw, &plugins) != nil || len(plugins) != 1 || plugins[0].PresetID == "" {
+			t.Fatalf("plugin bindings: %d %s", status, raw)
+		}
+		status, raw = fixtureHTTP(t, c, dir, http.MethodGet, "/api/v1/plugins/weather/presets")
+		var weatherPresets []profile.Preset
+		if status != http.StatusOK || json.Unmarshal(raw, &weatherPresets) != nil || len(weatherPresets) != 1 || weatherPresets[0].ID != plugins[0].PresetID || string(weatherPresets[0].Overrides["city"]) != `"北京"` {
+			t.Fatalf("preset overrides: %d %s", status, raw)
 		}
 		token, err := os.ReadFile(filepath.Join(dir, "admin_token"))
 		if err != nil {

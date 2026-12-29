@@ -99,7 +99,24 @@ func (s *Service) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// 绑定以空串表示基础配置，状态库无法用外键约束其余方案 ID。
+	type presetKey struct{ pluginID, presetID string }
+	presets := make(map[presetKey]bool, len(snapshot.Presets))
+	for _, preset := range snapshot.Presets {
+		presets[presetKey{preset.PluginID, preset.ID}] = true
+	}
+	for _, binding := range snapshot.Plugins {
+		if binding.PresetID != "" && !presets[presetKey{binding.PluginID, binding.PresetID}] {
+			return fmt.Errorf("profile %q references missing preset %q for plugin %q", binding.ProfileID, binding.PresetID, binding.PluginID)
+		}
+	}
 	slices.SortFunc(snapshot.Profiles, func(a, b profile.Profile) int { return cmp.Compare(a.Sequence, b.Sequence) })
+	slices.SortFunc(snapshot.Presets, func(a, b profile.Preset) int {
+		if c := cmp.Compare(a.PluginID, b.PluginID); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Sequence, b.Sequence)
+	})
 	s.snapshot = snapshot
 	return nil
 }

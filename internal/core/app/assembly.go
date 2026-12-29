@@ -355,8 +355,12 @@ func (s *startup) assembleSlots(lifetime context.Context, a *assembly, profiles 
 }
 
 // bindPluginRPC 在组件启动前注册固定服务。插件和 HTTP 入口使用同一组编辑器和写锁。
-func (a *assembly) bindPluginRPC(installer *componentops.Installer, config *apply.Editor, profiles *edit.Editor) {
-	(&configuration.RPCHandler{PatchOwn: config.PatchOwn}).Register(a.mux)
+func (a *assembly) bindPluginRPC(installer *componentops.Installer, profiles *edit.Editor) {
+	(&configuration.RPCHandler{
+		PatchOwn: func(ctx context.Context, caller router.Caller, baseRevision uint64, profileID string, patch []byte) (apply.Result, error) {
+			return profiles.PatchOwnConfig(ctx, installer.CatalogLock, installer.InstanceLock, caller, baseRevision, profileID, patch)
+		},
+	}).Register(a.mux)
 	(&packageapi.RPCHandler{
 		Installer: installer, Inventory: installer.Inventory, Policy: a.policy,
 	}).Register(a.mux)

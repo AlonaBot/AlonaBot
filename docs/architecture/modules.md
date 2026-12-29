@@ -192,7 +192,7 @@ Core、SDK 与契约在本仓库的 `github.com/AlonaBot/AlonaBot` module 中。
 | `permission` | 按可信身份求值权限条件，结果为通过、拒绝或等待组件回调 | 执行回调归 SDK |
 | `policy` | 命令策略、全局拒绝名单与实例许可 | 命令派发归 `router` |
 | `policy/operators` | 在同一把锁内更新管理员名单与全局拒绝名单 | 判定归 `policy` |
-| `profile` | 配置文件快照、会话指派、插件开关与覆盖 | 通知在线组件归 `component/slots` |
+| `profile` | 配置文件快照、会话指派、组件开关、方案绑定与覆盖 | 通知在线组件归 `component/slots` |
 | `profile/edit` | 校验并写入覆盖，发布后重载受影响的组件 | 读取归 `profile` |
 | `settings` | 读写与校验 `core_config.json` | 组件配置归 `config` |
 | `preferences` | 缺省语言、下载来源与 GitHub 设置 | 文件读写归 `settings` |

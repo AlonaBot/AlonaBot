@@ -24,20 +24,21 @@ type Profile struct {
 // TableName 指定配置文件表。
 func (Profile) TableName() string { return "profile" }
 
-// Snapshot 提供同一状态库快照中的配置文件与全部管理设置。
+// Snapshot 提供同一状态库快照中的配置文件、组件方案与全部管理设置。
 type Snapshot struct {
-	Profiles    []Profile
-	Assignments []Assignment
-	Overrides   []Override
-	Plugins     []Plugin
-	Tools       []Tool
+	Profiles        []Profile
+	Assignments     []Assignment
+	Presets         []Preset
+	PresetOverrides []PresetOverride
+	Plugins         []Plugin
+	Tools           []Tool
 }
 
 // Snapshot 在一个事务中读取配置文件管理快照。
 func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 	var result Snapshot
 	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		for _, rows := range []any{&result.Profiles, &result.Assignments, &result.Overrides, &result.Plugins, &result.Tools} {
+		for _, rows := range []any{&result.Profiles, &result.Assignments, &result.Presets, &result.PresetOverrides, &result.Plugins, &result.Tools} {
 			if err := tx.Find(rows).Error; err != nil {
 				return err
 			}
@@ -47,7 +48,7 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 	return result, err
 }
 
-// Create 分配创建顺序并复制来源的设置，会话指定留在来源。复制后的全部覆盖由 validate 校验，失败时回滚。
+// Create 分配创建顺序并复制来源的装配设置（沿用相同组件方案引用），会话指定留在来源。
 func (s *Store) Create(ctx context.Context, row Profile, copyFrom string, validate OverrideValidator) error {
 	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 为新配置文件分配顺序和身份。
@@ -63,26 +64,18 @@ func (s *Store) Create(ctx context.Context, row Profile, copyFrom string, valida
 			return nil
 		}
 
-		// 2. 保留来源的原始设置，包括历史覆盖和会话访问列表。
+		// 2. 复制来源的插件开关、配置方案绑定、平台设置、工具策略与会话访问列表。
 		var source Profile
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: copyFrom}).Take(&source).Error; err != nil {
 			return err
 		}
-		var values []Override
 		var plugins []Plugin
 		var tools []Tool
 		for _, query := range []struct{ key, rows any }{
-			{&Override{ProfileID: copyFrom}, &values},
 			{&Plugin{ProfileID: copyFrom}, &plugins},
 			{&Tool{ProfileID: copyFrom}, &tools},
 		} {
 			if err := tx.Where(query.key).Find(query.rows).Error; err != nil {
-				return err
-			}
-		}
-		for _, value := range values {
-			value.ProfileID = row.ID
-			if err := tx.Create(&value).Error; err != nil {
 				return err
 			}
 		}
@@ -105,7 +98,6 @@ func (s *Store) Create(ctx context.Context, row Profile, copyFrom string, valida
 			return err
 		}
 
-		// 3. 校验实际复制结果，任一插件超限便撤销整次创建。
 		return ValidateOverrides(tx, "", validate)
 	})
 }

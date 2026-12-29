@@ -159,7 +159,7 @@ func (p *Plugin) applyConfigUpdate(ctx context.Context, update *configUpdate) wi
 	if update.result.Mode == string(configschema.ReloadHot) {
 		// 1. Build new profile views from the candidate base while readers still use the current snapshot.
 		next := &configState{schema: update.prepared.Schema, base: config.Config(update.prepared.Config), raw: update.prepared.JSON, revision: update.result.Revision}
-		next, err := next.withOverrides(current.overrides)
+		next, err := next.withOverrides(current.overrides, current.presets)
 		if err != nil {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 		}
@@ -231,10 +231,11 @@ type configState struct {
 	revision  uint64
 	values    map[string]config.Config
 	overrides map[string]map[string]json.RawMessage
+	presets   *pb.ConfigPresets
 }
 
 // setProfileOverrides validates and publishes the complete override snapshot.
-func (p *Plugin) setProfileOverrides(ctx context.Context, raw string) error {
+func (p *Plugin) setProfileOverrides(ctx context.Context, raw string, presets *pb.ConfigPresets) error {
 	// 1. Decode the complete replacement before locking the current snapshot.
 	var overrides map[string]map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(raw), &overrides); err != nil {
@@ -248,7 +249,7 @@ func (p *Plugin) setProfileOverrides(ctx context.Context, raw string) error {
 	p.configMu.Lock()
 	defer p.configMu.Unlock()
 	current := p.configState.Load()
-	views, err := current.withOverrides(overrides)
+	views, err := current.withOverrides(overrides, presets)
 	if err != nil {
 		return err
 	}
@@ -261,25 +262,56 @@ func (p *Plugin) setProfileOverrides(ctx context.Context, raw string) error {
 	return nil
 }
 
-// withOverrides builds a snapshot with new profile views and the same base values, JSON and revision.
-func (current *configState) withOverrides(overrides map[string]map[string]json.RawMessage) (*configState, error) {
-	views := &configState{schema: current.schema, base: current.base, raw: current.raw, revision: current.revision,
-		overrides: overrides, values: make(map[string]config.Config, len(overrides))}
+// withOverrides keeps the public profile map and builds each shared preset once.
+func (current *configState) withOverrides(overrides map[string]map[string]json.RawMessage, presets *pb.ConfigPresets) (*configState, error) {
+	// 1. Older Core versions supply only profile IDs. New versions also send unbound presets.
+	fieldsByID := make(map[string]map[string]json.RawMessage)
+	if raw := presets.GetUnboundOverridesJson(); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &fieldsByID); err != nil {
+			return nil, fmt.Errorf("decode unbound overrides: %w", err)
+		}
+		if fieldsByID == nil {
+			return nil, fmt.Errorf("unbound overrides must be a JSON object")
+		}
+	}
 	for id, fields := range overrides {
-		if id == "" || id == "default" {
+		if id == "" || (id == "default" && presets == nil) {
 			return nil, fmt.Errorf("profile %q cannot have overrides", id)
 		}
+		if presets != nil {
+			presetID := presets.Bindings[id]
+			if presetID == "" {
+				return nil, fmt.Errorf("missing preset binding for profile %q", id)
+			}
+			id = presetID
+		}
+		fieldsByID[id] = fields
+	}
+
+	// 2. Rebuild views against the same base before publishing the snapshot.
+	views := &configState{schema: current.schema, base: current.base, raw: current.raw, revision: current.revision, overrides: overrides, presets: presets, values: make(map[string]config.Config, len(fieldsByID))}
+	for id, fields := range fieldsByID {
 		if fields == nil {
-			return nil, fmt.Errorf("profile %q overrides must be a JSON object", id)
+			return nil, fmt.Errorf("preset %q overrides must be a JSON object", id)
 		}
 		values, err := current.base.WithOverrides(fields)
 		if err != nil {
-			return nil, fmt.Errorf("profile %q: %w", id, err)
+			return nil, fmt.Errorf("preset %q: %w", id, err)
 		}
 		views.values[id] = values
 	}
-	// The caller can publish the complete snapshot once every view has been built.
 	return views, nil
+}
+
+// presetFor resolves the component's own binding from the same snapshot as its values.
+func (current *configState) presetFor(profileID string) string {
+	if current.presets == nil {
+		return profileID
+	}
+	if profileID == "" {
+		profileID = "default"
+	}
+	return current.presets.Bindings[profileID]
 }
 
 // changeProfileOverrides replaces the profile views with the override snapshot from Core.
@@ -288,19 +320,79 @@ func (p *Plugin) changeProfileOverrides(ctx context.Context, in *wire.Inbound) w
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
-	if err := p.setProfileOverrides(ctx, request.GetProfileOverridesJson()); err != nil {
+	if err := p.setProfileOverrides(ctx, request.GetProfileOverridesJson(), request.GetConfigPresets()); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	return session.ProtoResponse(&pb.ProfileSetOverridesResponse{}, nil)
 }
 
-// freezeProfile captures the selected profile and its configuration for this invocation.
+// profileContextKey attaches the invocation's frozen profile, config preset, and snapshot to context.Context.
+type profileContextKey struct{}
+
+type profileContextValue struct {
+	plugin    *Plugin
+	profileID string
+	presetID  string
+	config    config.Config
+}
+
+// freezeProfile captures the selected profile and config preset snapshot for this invocation.
 func (c *invocation) freezeProfile(invocation *pb.InvocationContext) {
 	c.profileID = invocation.GetProfileId()
 	views := c.plugin.configState.Load()
+	c.presetID = views.presetFor(c.profileID)
 	c.config = views.base
-	if values, ok := views.values[c.profileID]; ok {
+	if values, ok := views.values[c.presetID]; ok {
 		c.config = values
+	}
+	if c.ctx != nil {
+		c.ctx = context.WithValue(c.ctx, profileContextKey{}, profileContextValue{
+			plugin:    c.plugin,
+			profileID: c.profileID,
+			presetID:  c.presetID,
+			config:    c.config,
+		})
+	}
+}
+
+// configForTarget resolves a read-only configuration view for 0 arguments, nil, a preset ID string, or a context.Context.
+func (p *Plugin) configForTarget(target ...any) config.Config {
+	current := p.configState.Load()
+	if current == nil {
+		panic("config is not prepared")
+	}
+	if len(target) == 0 {
+		return current.base
+	}
+	if len(target) > 1 {
+		panic("Config accepts at most one target (context.Context, string, or nil)")
+	}
+	switch v := target[0].(type) {
+	case nil:
+		return current.base
+	case string:
+		if v == "" || v == "default" {
+			return current.base
+		}
+		if view, ok := current.values[v]; ok {
+			return view
+		}
+		return current.base
+	case context.Context:
+		if v == nil {
+			return current.base
+		}
+		if bound, ok := v.Value(profileContextKey{}).(profileContextValue); ok {
+			if bound.plugin == p {
+				return bound.config
+			}
+			if view, exists := current.values[current.presetFor(bound.profileID)]; exists {
+				return view
+			}
+		}
+		return current.base
+	default:
+		panic(fmt.Sprintf("Config target must be context.Context, string, or nil; got %T", target[0]))
 	}
 }
 

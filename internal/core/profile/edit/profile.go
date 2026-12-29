@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
+	"maps"
 	"slices"
 	"strings"
 
@@ -53,21 +53,30 @@ func (s *Editor) ProfileSchema(ctx context.Context, id string) (*configschema.Sc
 	})
 }
 
-// ProfileSummary 按 ID 查询配置文件及其当前会话数。
-func ProfileSummary(ctx context.Context, profiles *profile.Service, selectedID string) (*pb.ProfileSummary, error) {
+// ProfileSummary 按 ID 查询配置文件及其当前会话数；指定 pluginID 时附带该组件绑定的配置方案 ID。
+func ProfileSummary(ctx context.Context, profiles *profile.Service, selectedID, pluginID string) (*pb.ProfileSummary, error) {
 	all, err := profiles.ListWithSessions(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return profileSummary(all, profiles, selectedID, pluginID)
+}
+
+// profileSummary 从同一份会话统计中提取当前配置文件及组件方案。
+func profileSummary(all []profile.Summary, profiles *profile.Service, selectedID, pluginID string) (*pb.ProfileSummary, error) {
 	for _, p := range all {
 		if p.ID == selectedID {
-			return &pb.ProfileSummary{Id: p.ID, Name: p.Name, Sessions: uint64(p.Sessions)}, nil
+			summary := &pb.ProfileSummary{Id: p.ID, Name: p.Name, Sessions: uint64(p.Sessions)}
+			if pluginID != "" {
+				summary.PresetId = profiles.PluginPresetID(p.ID, pluginID)
+			}
+			return summary, nil
 		}
 	}
 	return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "profile not found: " + selectedID}
 }
 
-// SetServiceProfileField 保存当前配置文件的字段。默认配置文件写入 Pending，在父调用结束后重载。
+// SetServiceProfileField 保存当前配置文件的字段。默认方案写入 Pending，在父调用结束后重载。
 // partialErr 保留提交后的错误，err 表示无法构造成功响应。
 func (s *Editor) SetServiceProfileField(ctx context.Context, profiles *profile.Service, pluginID string, schema *configschema.Schema, selectedID string, parent *router.Invocation, request *pb.ProfileSetRequest) (result *pb.ProfileSetResponse, partialErr, err error) {
 	// 1. 验证配置文件字段和值，移除覆盖时允许 JSON null。
@@ -81,13 +90,27 @@ func (s *Editor) SetServiceProfileField(ctx context.Context, profiles *profile.S
 			return nil, nil, err
 		}
 	}
-	current, err := ProfileSummary(ctx, profiles, selectedID)
+	all, err := profiles.ListWithSessions(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	current, err := profileSummary(all, profiles, selectedID, pluginID)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	// 2. 默认配置写入 Pending，其余配置文件即时发布覆盖。
-	reloading := selectedID == profile.Default
+	// 2. 确定目标组件当前绑定的配置方案：使用默认方案时写入 Pending 并重载，使用命名方案时直接更新该共享方案。
+	presetID := current.PresetId
+	reloading := presetID == ""
+	var presetName string
+	var affectedProfileIDs []string
+	var affectedSessions uint64
+	for _, item := range all {
+		if profiles.PluginPresetID(item.ID, pluginID) == presetID {
+			affectedProfileIDs = append(affectedProfileIDs, item.ID)
+			affectedSessions += uint64(item.Sessions)
+		}
+	}
 	if reloading {
 		if err := s.Config.ReconcileBeforeWrite(ctx, pluginID); err != nil {
 			return nil, nil, err
@@ -139,15 +162,27 @@ func (s *Editor) SetServiceProfileField(ctx context.Context, profiles *profile.S
 			})
 		})
 	} else {
+		preset, err := profiles.PresetByID(pluginID, presetID)
+		if err != nil {
+			return nil, nil, err
+		}
+		presetName = preset.Name
 		partialErr = s.ChangeProfileOverrides(ctx, profiles, pluginID, func() error {
-			return profiles.PatchPlugin(ctx, selectedID, pluginID, profile.PluginPatch{Overrides: map[string]json.RawMessage{request.Path: value}})
+			return profiles.UpdatePreset(ctx, pluginID, presetID, profile.PresetPatch{Overrides: map[string]json.RawMessage{request.Path: value}})
 		})
 		var committed *profile.CommittedError
 		if partialErr != nil && !errors.As(partialErr, &committed) {
 			return nil, nil, partialErr
 		}
 	}
-	return &pb.ProfileSetResponse{Profile: current, Reloading: reloading}, partialErr, nil
+	return &pb.ProfileSetResponse{
+		Profile:            current,
+		Reloading:          reloading,
+		PresetId:           presetID,
+		PresetName:         presetName,
+		AffectedProfileIds: affectedProfileIDs,
+		AffectedSessions:   affectedSessions,
+	}, partialErr, nil
 }
 
 // ReplaceServiceProfileField 替换配置文件、Pending 与基础配置中的匹配值。
@@ -210,17 +245,24 @@ func (s *Editor) ReplaceServiceProfileField(ctx context.Context, profiles *profi
 	result = &pb.ProfileReplaceFieldResponse{
 		UpdatedPending: rewritten.UpdatedPending,
 	}
-	for _, id := range rewritten.UpdatedProfileIDs {
-		item := byID[id]
-		result.UpdatedProfiles = append(result.UpdatedProfiles, &pb.ProfileSummary{Id: id, Name: item.Name, Sessions: uint64(item.Sessions)})
+	seenProfiles := make(map[string]bool)
+	for _, presetID := range rewritten.UpdatedPresetIDs {
+		for _, id := range profiles.PresetProfileIDs(pluginID, presetID) {
+			if seenProfiles[id] {
+				continue
+			}
+			seenProfiles[id] = true
+			item := byID[id]
+			result.UpdatedProfiles = append(result.UpdatedProfiles, &pb.ProfileSummary{Id: id, Name: item.Name, Sessions: uint64(item.Sessions), PresetId: presetID})
+		}
 	}
 
-	if len(rewritten.UpdatedProfileIDs) > 0 {
+	if len(rewritten.UpdatedPresetIDs) > 0 {
 		partialErr = s.notifyProfileOverrides(ctx, pluginID)
 	}
 	if rewritten.UpdatedBase || previous != nil {
 		applied, err := s.publishRewrittenBase(ctx, pluginID, request.AdminGrant, rewritten)
-		if err != nil && len(rewritten.UpdatedProfileIDs) == 0 && !rewritten.UpdatedPending {
+		if err != nil && len(rewritten.UpdatedPresetIDs) == 0 && !rewritten.UpdatedPending {
 			return nil, nil, err
 		}
 		result.UpdatedBase = applied && rewritten.UpdatedBase
@@ -241,12 +283,12 @@ func (s *Editor) PatchProfilePlugin(ctx context.Context, profiles *profile.Servi
 			s.CancelAgentProfile(pluginID, profileID)
 		}
 		// 单独切换开关只刷新命令，覆盖变更由 changeProfileOverrides 统一发布。
-		if len(patch.Overrides) == 0 && s.Router != nil {
+		if patch.PresetID == nil && len(patch.Overrides) == 0 && s.Router != nil {
 			s.Router.CommandsChanged()
 		}
 		return err
 	}
-	if len(patch.Overrides) == 0 {
+	if patch.PresetID == nil && len(patch.Overrides) == 0 {
 		return change()
 	}
 	return s.ChangeProfileOverrides(ctx, profiles, pluginID, change)
@@ -254,9 +296,9 @@ func (s *Editor) PatchProfilePlugin(ctx context.Context, profiles *profile.Servi
 
 // ChangeProfileOverrides 在写入提交后刷新命令与在线覆盖，并汇总提交后发生的错误。
 func (s *Editor) ChangeProfileOverrides(ctx context.Context, profiles *profile.Service, pluginID string, change func() error) error {
-	// 1. 全局编辑需要比较各插件的有效覆盖，单插件编辑直接通知目标。
+	// 1. 复制和删除配置文件时比较各插件的方案绑定，单插件编辑直接通知目标。
 	ids := []string{pluginID}
-	before := make(map[string]map[string]map[string]json.RawMessage)
+	before := make(map[string]map[string]string)
 	if pluginID == "" {
 		plugins, err := profiles.Plugins(profile.Default)
 		if err != nil {
@@ -265,7 +307,7 @@ func (s *Editor) ChangeProfileOverrides(ctx context.Context, profiles *profile.S
 		ids = nil
 		for _, plugin := range plugins {
 			ids = append(ids, plugin.PluginID)
-			before[plugin.PluginID] = profiles.Overrides(plugin.PluginID)
+			before[plugin.PluginID] = profiles.PresetBindings(plugin.PluginID)
 		}
 	}
 
@@ -282,7 +324,7 @@ func (s *Editor) ChangeProfileOverrides(ctx context.Context, profiles *profile.S
 	// 3. 刷新失败时跳过旧快照比较，在线通知会重新读取已提交的覆盖。
 	var failures []error
 	for _, id := range ids {
-		if changeErr != nil || pluginID != "" || !reflect.DeepEqual(before[id], profiles.Overrides(id)) {
+		if changeErr != nil || pluginID != "" || !maps.Equal(before[id], profiles.PresetBindings(id)) {
 			failures = append(failures, s.notifyProfileOverrides(ctx, id))
 		}
 	}
@@ -292,9 +334,9 @@ func (s *Editor) ChangeProfileOverrides(ctx context.Context, profiles *profile.S
 	return changeErr
 }
 
-// notifyProfileOverrides 交付已提交的覆盖更新，并保留通知错误及其插件身份。
+// notifyProfileOverrides 在提交后脱离请求取消，保留响应关联，交付仍随运行队列停止。
 func (s *Editor) notifyProfileOverrides(ctx context.Context, pluginID string) error {
-	if err := s.Notifications.NotifyProfileOverrides(ctx, pluginID); err != nil {
+	if err := s.Notifications.NotifyProfileOverrides(context.WithoutCancel(ctx), pluginID); err != nil {
 		return fmt.Errorf("notify profile overrides for %s: %w", pluginID, err)
 	}
 	return nil

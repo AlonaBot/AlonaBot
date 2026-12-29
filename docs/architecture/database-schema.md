@@ -28,8 +28,9 @@
 | `plugin_adapter_permission` | `state/component` | 组件限定访问时可用的 Adapter 实例 |
 | `profile` | `state/profile` | Profile 身份、平台覆盖和会话访问设置 |
 | `profile_assignment` | `state/profile` | 会话或实例使用哪个 Profile |
-| `profile_override` | `state/profile` | Profile 对组件配置字段的覆盖 |
-| `profile_plugin` | `state/profile` | Profile 内的组件开关 |
+| `plugin_preset` | `state/profile` | 组件内的命名配置方案和创建顺序 |
+| `plugin_preset_override` | `state/profile` | 每个方案按字段路径保存的原始 JSON 值，含已失效的覆盖 |
+| `profile_plugin` | `state/profile` | Profile 内的组件开关与方案绑定，缺行时启用组件并使用基础配置 |
 | `profile_tool` | `state/profile` | Profile 内工具或确认操作的策略 |
 | `chat` | `state/chat` | 见过的会话、标题和观察时间 |
 | `adapter_cursor` | `state/chat` | Adapter 实例的接收游标 |

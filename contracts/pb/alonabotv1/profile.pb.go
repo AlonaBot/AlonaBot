@@ -29,6 +29,7 @@ type ProfileSummary struct {
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	Sessions      uint64                 `protobuf:"varint,3,opt,name=sessions,proto3" json:"sessions,omitempty"`
+	PresetId      string                 `protobuf:"bytes,4,opt,name=preset_id,json=presetId,proto3" json:"preset_id,omitempty"` // 调用方组件在该配置文件绑定的配置方案 ID，空表示使用默认方案。
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -82,6 +83,13 @@ func (x *ProfileSummary) GetSessions() uint64 {
 		return x.Sessions
 	}
 	return 0
+}
+
+func (x *ProfileSummary) GetPresetId() string {
+	if x != nil {
+		return x.PresetId
+	}
+	return ""
 }
 
 // ProfileListRequest 承载配置文件服务的输入。
@@ -383,13 +391,17 @@ func (x *ProfileSetRequest) GetValueJson() string {
 	return ""
 }
 
-// ProfileSetResponse 承载配置文件服务的结果。
+// ProfileSetResponse 返回字段写入结果与受影响的配置方案及配置文件范围。
 type ProfileSetResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Profile       *ProfileSummary        `protobuf:"bytes,1,opt,name=profile,proto3" json:"profile,omitempty"`
-	Reloading     bool                   `protobuf:"varint,2,opt,name=reloading,proto3" json:"reloading,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Profile            *ProfileSummary        `protobuf:"bytes,1,opt,name=profile,proto3" json:"profile,omitempty"`
+	Reloading          bool                   `protobuf:"varint,2,opt,name=reloading,proto3" json:"reloading,omitempty"`
+	PresetId           string                 `protobuf:"bytes,3,opt,name=preset_id,json=presetId,proto3" json:"preset_id,omitempty"`
+	PresetName         string                 `protobuf:"bytes,4,opt,name=preset_name,json=presetName,proto3" json:"preset_name,omitempty"`
+	AffectedProfileIds []string               `protobuf:"bytes,5,rep,name=affected_profile_ids,json=affectedProfileIds,proto3" json:"affected_profile_ids,omitempty"`
+	AffectedSessions   uint64                 `protobuf:"varint,6,opt,name=affected_sessions,json=affectedSessions,proto3" json:"affected_sessions,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ProfileSetResponse) Reset() {
@@ -436,10 +448,39 @@ func (x *ProfileSetResponse) GetReloading() bool {
 	return false
 }
 
+func (x *ProfileSetResponse) GetPresetId() string {
+	if x != nil {
+		return x.PresetId
+	}
+	return ""
+}
+
+func (x *ProfileSetResponse) GetPresetName() string {
+	if x != nil {
+		return x.PresetName
+	}
+	return ""
+}
+
+func (x *ProfileSetResponse) GetAffectedProfileIds() []string {
+	if x != nil {
+		return x.AffectedProfileIds
+	}
+	return nil
+}
+
+func (x *ProfileSetResponse) GetAffectedSessions() uint64 {
+	if x != nil {
+		return x.AffectedSessions
+	}
+	return 0
+}
+
 // ProfileSetOverridesRequest 承载配置文件服务的输入。
 type ProfileSetOverridesRequest struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
 	ProfileOverridesJson string                 `protobuf:"bytes,1,opt,name=profile_overrides_json,json=profileOverridesJson,proto3" json:"profile_overrides_json,omitempty"`
+	ConfigPresets        *ConfigPresets         `protobuf:"bytes,2,opt,name=config_presets,json=configPresets,proto3" json:"config_presets,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -479,6 +520,13 @@ func (x *ProfileSetOverridesRequest) GetProfileOverridesJson() string {
 		return x.ProfileOverridesJson
 	}
 	return ""
+}
+
+func (x *ProfileSetOverridesRequest) GetConfigPresets() *ConfigPresets {
+	if x != nil {
+		return x.ConfigPresets
+	}
+	return nil
 }
 
 // ProfileSetOverridesResponse 承载配置文件服务的结果。
@@ -652,11 +700,12 @@ var File_alonabot_v1_profile_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_profile_proto_rawDesc = "" +
 	"\n" +
-	"\x19alonabot/v1/profile.proto\x12\valonabot.v1\"P\n" +
+	"\x19alonabot/v1/profile.proto\x12\valonabot.v1\x1a\x19alonabot/v1/control.proto\"m\n" +
 	"\x0eProfileSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
-	"\bsessions\x18\x03 \x01(\x04R\bsessions\"\x14\n" +
+	"\bsessions\x18\x03 \x01(\x04R\bsessions\x12\x1b\n" +
+	"\tpreset_id\x18\x04 \x01(\tR\bpresetId\"\x14\n" +
 	"\x12ProfileListRequest\"N\n" +
 	"\x13ProfileListResponse\x127\n" +
 	"\bprofiles\x18\x01 \x03(\v2\x1b.alonabot.v1.ProfileSummaryR\bprofiles\"\x17\n" +
@@ -670,12 +719,18 @@ const file_alonabot_v1_profile_proto_rawDesc = "" +
 	"\x11ProfileSetRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
-	"value_json\x18\x02 \x01(\tR\tvalueJson\"i\n" +
+	"value_json\x18\x02 \x01(\tR\tvalueJson\"\x86\x02\n" +
 	"\x12ProfileSetResponse\x125\n" +
 	"\aprofile\x18\x01 \x01(\v2\x1b.alonabot.v1.ProfileSummaryR\aprofile\x12\x1c\n" +
-	"\treloading\x18\x02 \x01(\bR\treloading\"R\n" +
+	"\treloading\x18\x02 \x01(\bR\treloading\x12\x1b\n" +
+	"\tpreset_id\x18\x03 \x01(\tR\bpresetId\x12\x1f\n" +
+	"\vpreset_name\x18\x04 \x01(\tR\n" +
+	"presetName\x120\n" +
+	"\x14affected_profile_ids\x18\x05 \x03(\tR\x12affectedProfileIds\x12+\n" +
+	"\x11affected_sessions\x18\x06 \x01(\x04R\x10affectedSessions\"\x95\x01\n" +
 	"\x1aProfileSetOverridesRequest\x124\n" +
-	"\x16profile_overrides_json\x18\x01 \x01(\tR\x14profileOverridesJson\"\x1d\n" +
+	"\x16profile_overrides_json\x18\x01 \x01(\tR\x14profileOverridesJson\x12A\n" +
+	"\x0econfig_presets\x18\x02 \x01(\v2\x1a.alonabot.v1.ConfigPresetsR\rconfigPresets\"\x1d\n" +
 	"\x1bProfileSetOverridesResponse\"\x9d\x01\n" +
 	"\x1aProfileReplaceFieldRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12$\n" +
@@ -715,17 +770,19 @@ var file_alonabot_v1_profile_proto_goTypes = []any{
 	(*ProfileSetOverridesResponse)(nil), // 10: alonabot.v1.ProfileSetOverridesResponse
 	(*ProfileReplaceFieldRequest)(nil),  // 11: alonabot.v1.ProfileReplaceFieldRequest
 	(*ProfileReplaceFieldResponse)(nil), // 12: alonabot.v1.ProfileReplaceFieldResponse
+	(*ConfigPresets)(nil),               // 13: alonabot.v1.ConfigPresets
 }
 var file_alonabot_v1_profile_proto_depIdxs = []int32{
-	0, // 0: alonabot.v1.ProfileListResponse.profiles:type_name -> alonabot.v1.ProfileSummary
-	0, // 1: alonabot.v1.ProfileCurrentResponse.profile:type_name -> alonabot.v1.ProfileSummary
-	0, // 2: alonabot.v1.ProfileSetResponse.profile:type_name -> alonabot.v1.ProfileSummary
-	0, // 3: alonabot.v1.ProfileReplaceFieldResponse.updated_profiles:type_name -> alonabot.v1.ProfileSummary
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	0,  // 0: alonabot.v1.ProfileListResponse.profiles:type_name -> alonabot.v1.ProfileSummary
+	0,  // 1: alonabot.v1.ProfileCurrentResponse.profile:type_name -> alonabot.v1.ProfileSummary
+	0,  // 2: alonabot.v1.ProfileSetResponse.profile:type_name -> alonabot.v1.ProfileSummary
+	13, // 3: alonabot.v1.ProfileSetOverridesRequest.config_presets:type_name -> alonabot.v1.ConfigPresets
+	0,  // 4: alonabot.v1.ProfileReplaceFieldResponse.updated_profiles:type_name -> alonabot.v1.ProfileSummary
+	5,  // [5:5] is the sub-list for method output_type
+	5,  // [5:5] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_profile_proto_init() }
@@ -733,6 +790,7 @@ func file_alonabot_v1_profile_proto_init() {
 	if File_alonabot_v1_profile_proto != nil {
 		return
 	}
+	file_alonabot_v1_control_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

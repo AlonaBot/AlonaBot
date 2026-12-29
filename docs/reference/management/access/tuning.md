@@ -34,4 +34,4 @@
 
 ## 不能调整的限额
 
-配置文件中单个插件的覆盖，总大小固定不能超过一帧，即 4 MiB。`core.profile.*` 与 `sdk.profile.set_overrides` 使用普通 RPC 的期限与 Session 预算，没有单独的参数。
+Core 按组件校验覆盖更新请求的大小，上限为 4 MiB。共享方案按配置文件展开后计入大小，绑定索引和未绑定方案的有效覆盖也计入。`core.profile.*` 与 `sdk.profile.set_overrides` 使用普通 RPC 的期限与 Session 预算，没有单独的参数。

@@ -11,7 +11,7 @@
 
 - 插件、Adapter、Agent 和带后台进程的 WebUI 都要匹配主版本 3。
 - 静态 WebUI 不握手，只校验 Admin API 主版本。
-- Protobuf 包路径 `alonabot/v1` 与载荷的 `schemaVersion=1` 不随协议版本变化。
+- Protobuf 包路径为 `alonabot/v1`。载荷的 `schema_version` 独立于协议版本。`core.config.patch` 写基础配置时使用版本 1，指定命名方案时使用版本 2，响应均为版本 1。详见[组件写回自己的配置](../management/components/config-updates.md#组件写回自己的配置)。
 
 ## 启动前的检查
 

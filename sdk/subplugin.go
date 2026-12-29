@@ -77,28 +77,31 @@ func (s *SubPlugin) Permission(p permissionapi.Permission) *SubPlugin {
 	return s
 }
 
-// Config returns a live view of the base configuration object named after the subplugin.
+// Config returns a view of the configuration object named after the subplugin.
 //
-//	values := sub.Config()
 //	sub.Command("limit").Handle(func(c *sdk.CommandContext) error {
-//		slog.Info("Configured limit", "limit", values.Int("limit"))
+//		slog.Info("Configured limit", "limit", sub.Config(c).Int("limit"))
 //		return nil
 //	})
 //
-// Request the view during registration so the SDK can check the same-named
-// object in the generated config schema. Save the view then, but read its
-// values only after preparation. Earlier reads panic. Use [Plugin.Config] to
-// read the plugin's full base configuration.
+// Call sub.Config() during registration so the SDK can verify the matching
+// object in the generated config schema, or pass an optional target
+// ([context.Context], preset ID string, or nil) following [Plugin.Config].
+// Values may be read only after preparation; earlier reads panic.
 //
 // See [Subplugin configuration].
 //
 // [Subplugin configuration]: https://alonabot.github.io/en/docs/advanced/subplugins#subplugin-configuration
-func (s *SubPlugin) Config() config.Config {
+func (s *SubPlugin) Config(target ...any) config.Config {
 	if !s.scope.plugin.running.Load() {
 		s.usesConfig = true
 	}
+	if len(target) > 0 && s.scope.plugin.running.Load() {
+		return s.scope.plugin.Config(target...).Object(s.scope.subID)
+	}
+	selected := append([]any(nil), target...)
 	view := registry.BindConfig(func() registry.Config {
-		return registry.Config(s.scope.plugin.Config().Object(s.scope.subID))
+		return registry.Config(s.scope.plugin.Config(selected...).Object(s.scope.subID))
 	})
 	return config.Config(view)
 }

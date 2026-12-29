@@ -33,7 +33,7 @@ func (s *startup) prepareComponents(ctx context.Context) error {
 	installer := s.newInstaller(ctx, bundles)
 	editor := c.configEditor(installer)
 	profileEditor := c.profileEditor(installer, editor, grants)
-	c.assembly.bindPluginRPC(installer, editor, profileEditor)
+	c.assembly.bindPluginRPC(installer, profileEditor)
 
 	// 2. 按预装与配置启用的结果重读安装记录，供组件启动使用。
 	if !s.options.Embedded {

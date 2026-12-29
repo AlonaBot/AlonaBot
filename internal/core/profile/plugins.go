@@ -1,11 +1,11 @@
 package profile
 
 import (
-	"bytes"
-	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -15,6 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
+	"google.golang.org/protobuf/proto"
 )
 
 // Invalid 定位插件更新后失效的覆盖；原值留在状态库供清理。
@@ -23,18 +24,17 @@ type Invalid struct {
 	Reason string `json:"reason"`
 }
 
-// Plugin 返回配置文件内的插件开关、允许覆盖的字段与可公开的已保存覆盖。
+// Plugin 返回配置文件内的组件启停状态与绑定的配置方案 ID。
 type Plugin struct {
-	PluginID  string                     `json:"plugin_id"`
-	Enabled   bool                       `json:"enabled"`
-	Fields    []string                   `json:"fields"`
-	Overrides map[string]json.RawMessage `json:"overrides"`
-	Invalid   []Invalid                  `json:"invalid"`
+	PluginID string `json:"plugin_id"`
+	Enabled  bool   `json:"enabled"`
+	PresetID string `json:"preset_id"`
 }
 
-// PluginPatch 同时编辑插件开关与字段覆盖；JSON null 删除覆盖。
+// PluginPatch 同时编辑插件开关、所选配置方案及兼容性的直接字段覆盖；JSON null 删除覆盖。
 type PluginPatch struct {
 	Enabled   *bool                      `json:"enabled"`
+	PresetID  *string                    `json:"preset_id"`
 	Overrides map[string]json.RawMessage `json:"overrides"`
 }
 
@@ -52,42 +52,43 @@ func invalidReason(schema *configschema.Schema, path string, value json.RawMessa
 	return ""
 }
 
-// Overrides 返回全部配置文件中仍符合 Active schema 的覆盖值副本。
+// Overrides 返回指定插件全部组件配置方案中仍符合 Active schema 的覆盖值副本（按 presetID 索引）。
 func (s *Service) Overrides(pluginID string) map[string]map[string]json.RawMessage {
-	return effectiveOverrides(s.schemas[pluginID], pluginID, s.snapshot.Overrides)
+	return effectiveOverrides(s.schemas[pluginID], pluginID, s.snapshot.PresetOverrides)
 }
 
-// effectiveOverrides 投影指定插件实际下发的非默认配置文件覆盖，省略空配置文件。
-func effectiveOverrides(schema *configschema.Schema, pluginID string, rows []profile.Override) map[string]map[string]json.RawMessage {
+// effectiveOverrides 投影指定插件实际下发的方案覆盖，省略空方案。
+func effectiveOverrides(schema *configschema.Schema, pluginID string, rows []profile.PresetOverride) map[string]map[string]json.RawMessage {
 	result := map[string]map[string]json.RawMessage{}
 	for _, row := range rows {
 		value := json.RawMessage(row.Value)
-		if row.PluginID != pluginID || row.ProfileID == Default || invalidReason(schema, row.Path, value) != "" {
+		if row.PluginID != pluginID || row.PresetID == "" || row.PresetID == Default || invalidReason(schema, row.Path, value) != "" {
 			continue
 		}
-		if result[row.ProfileID] == nil {
-			result[row.ProfileID] = map[string]json.RawMessage{}
+		if result[row.PresetID] == nil {
+			result[row.PresetID] = map[string]json.RawMessage{}
 		}
-		result[row.ProfileID][row.Path] = bytes.Clone(value)
+		result[row.PresetID][row.Path] = append(json.RawMessage(nil), value...)
 	}
 	return result
 }
 
-// OverrideValidator 绑定当前 Schema，返回只读取候选覆盖行的插件预算校验回调。
+// OverrideValidator 绑定当前 Schema，按事务中的覆盖和绑定校验下发预算。
 func OverrideValidator(pluginID string, schema *configschema.Schema) profile.OverrideValidator {
-	return func(rows []profile.Override) error {
-		return checkOverridesLimit(effectiveOverrides(schema, pluginID, rows))
+	return func(rows []profile.PresetOverride, bindings []profile.Plugin) error {
+		_, err := overrideRequest(pluginID, effectiveOverrides(schema, pluginID, rows), bindings)
+		return err
 	}
 }
 
-// validateCopiedOverrides 按插件校验事务中实际复制后的覆盖全集。
-func (s *Service) validateCopiedOverrides(rows []profile.Override) error {
-	byPlugin := make(map[string][]profile.Override)
+// validateCopiedOverrides 按插件校验事务中实际覆盖全集。
+func (s *Service) validateCopiedOverrides(rows []profile.PresetOverride, bindings []profile.Plugin) error {
+	byPlugin := make(map[string][]profile.PresetOverride)
 	for _, row := range rows {
 		byPlugin[row.PluginID] = append(byPlugin[row.PluginID], row)
 	}
 	for pluginID, schema := range s.schemas {
-		if err := OverrideValidator(pluginID, schema)(byPlugin[pluginID]); err != nil {
+		if err := OverrideValidator(pluginID, schema)(byPlugin[pluginID], bindings); err != nil {
 			return fmt.Errorf("validate copied overrides for %s: %w", pluginID, err)
 		}
 	}
@@ -110,7 +111,7 @@ func (s *Service) PluginEnabled(id, pluginID string) bool {
 	return true
 }
 
-// Plugins 列出已安装插件与 Agent，另列失效覆盖；秘密及 schema 不可用时的原值不公开。
+// Plugins 列出已安装插件与 Agent 在该配置文件下的启停状态与方案绑定。
 func (s *Service) Plugins(id string) ([]Plugin, error) {
 	if _, err := s.find(id); err != nil {
 		return nil, err
@@ -121,27 +122,11 @@ func (s *Service) Plugins(id string) ([]Plugin, error) {
 		if in.Uninstalled || in.Role != component.RolePlugin && in.Role != component.RoleAgent {
 			continue
 		}
-		plugin := Plugin{PluginID: in.PluginID, Enabled: s.PluginEnabled(id, in.PluginID), Fields: []string{}, Overrides: map[string]json.RawMessage{}, Invalid: []Invalid{}}
-		if schema := s.schemas[in.PluginID]; schema != nil {
-			plugin.Fields = schema.ProfilePaths()
-		}
-
-		if id != Default {
-			for _, row := range s.snapshot.Overrides {
-				if row.ProfileID == id && row.PluginID == in.PluginID {
-					value := json.RawMessage(row.Value)
-					if s.publicOverride(in.PluginID, row.Path) {
-						plugin.Overrides[row.Path] = value
-					}
-					if reason := invalidReason(s.schemas[in.PluginID], row.Path, value); reason != "" {
-						plugin.Invalid = append(plugin.Invalid, Invalid{row.Path, reason})
-					}
-				}
-			}
-		}
-
-		slices.SortFunc(plugin.Invalid, func(a, b Invalid) int { return cmp.Compare(a.Path, b.Path) })
-		result = append(result, plugin)
+		result = append(result, Plugin{
+			PluginID: in.PluginID,
+			Enabled:  s.PluginEnabled(id, in.PluginID),
+			PresetID: s.PluginPresetID(id, in.PluginID),
+		})
 	}
 	return result, nil
 }
@@ -169,9 +154,10 @@ func (s *Service) publicOverride(pluginID, path string) bool {
 	return true
 }
 
-// PatchPlugin 校验新值并原子提交开关与覆盖；更新后的插件覆盖集合超限时回滚。
+// PatchPlugin 校验并提交配置文件的插件开关、配置方案绑定及兼容性的直接覆盖写入。
 func (s *Service) PatchPlugin(ctx context.Context, id, pluginID string, patch PluginPatch) error {
-	if _, err := s.find(id); err != nil {
+	prof, err := s.find(id)
+	if err != nil {
 		return err
 	}
 	if _, err := s.plugin(pluginID); err != nil {
@@ -181,67 +167,92 @@ func (s *Service) PatchPlugin(ctx context.Context, id, pluginID string, patch Pl
 		return invalid("default overrides must be edited through pending config")
 	}
 
-	// 1. null 允许移除已失效的旧字段；新覆盖必须按 Active schema 校验。
-	schema := s.schemas[pluginID]
-	normalized := make(map[string]json.RawMessage, len(patch.Overrides))
-	for path, value := range patch.Overrides {
-		if !bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			if schema == nil {
-				return invalid("profile validation failed at " + path + ": active schema is unavailable")
-			}
-			if err := schema.ValidateProfileValue(path, value); err != nil {
+	// 1. 在管理锁保护的快照上确定目标，显式绑定优先于原有方案。
+	row := profile.Plugin{ProfileID: id, PluginID: pluginID, Enabled: s.PluginEnabled(id, pluginID), PresetID: s.PluginPresetID(id, pluginID)}
+	if patch.Enabled != nil {
+		row.Enabled = *patch.Enabled
+	}
+	if patch.PresetID != nil {
+		row.PresetID = *patch.PresetID
+		if row.PresetID == Default {
+			row.PresetID = ""
+		}
+		if row.PresetID != "" {
+			if _, err := s.findPreset(pluginID, row.PresetID); err != nil {
 				return err
 			}
 		}
-		var compact bytes.Buffer
-		if err := json.Compact(&compact, value); err != nil {
-			return err
-		}
-		normalized[path] = compact.Bytes()
 	}
 
-	// 2. 与开关一起提交覆盖，并在事务内校验插件的完整有效集合。
-	if err := s.opt.Store.Profile.PatchPlugin(ctx, id, pluginID, patch.Enabled, normalized, OverrideValidator(pluginID, schema)); err != nil {
+	// 2. 兼容直接提交覆盖的请求，首次写入时为该配置文件创建方案。
+	values, err := s.normalizeOverrides(pluginID, patch.Overrides)
+	if err != nil {
 		return err
 	}
+	var create *profile.Preset
+	if len(values) > 0 && row.PresetID == "" {
+		row.PresetID = rand.Text()
+		create = &profile.Preset{PluginID: pluginID, ID: row.PresetID, Name: s.nextUniquePresetName(pluginID, prof.Name)}
+	}
 
-	// 3. 刷新读快照，保留已提交写入的状态。
+	// 3. 提交后只刷新一次，事务失败时保留原快照。
+	var validate profile.OverrideValidator
+	if patch.PresetID != nil || len(values) > 0 {
+		validate = OverrideValidator(pluginID, s.schemas[pluginID])
+	}
+	if err := s.opt.Store.Profile.PatchPlugin(ctx, row, create, values, validate); err != nil {
+		return err
+	}
 	return s.refreshAfterCommit(ctx)
 }
 
-// checkOverridesLimit 用下发 JSON 的完整字节数校验一个插件的覆盖预算。
-func checkOverridesLimit(all map[string]map[string]json.RawMessage) error {
-	raw, err := json.Marshal(all)
+// overrideRequest 将有效覆盖按配置文件展开，保留未绑定方案供 SDK 按方案 ID 读取。
+func overrideRequest(pluginID string, presets map[string]map[string]json.RawMessage, bindings []profile.Plugin) (*pb.ProfileSetOverridesRequest, error) {
+	// 1. 共享方案按配置文件展开一次，空方案也要传递绑定，供首次写入定位。
+	unbound := maps.Clone(presets)
+	byProfile := make(map[string]map[string]json.RawMessage)
+	index := &pb.ConfigPresets{Bindings: make(map[string]string)}
+	for _, row := range bindings {
+		if row.PluginID != pluginID || row.PresetID == "" {
+			continue
+		}
+		index.Bindings[row.ProfileID] = row.PresetID
+		delete(unbound, row.PresetID)
+		if len(presets[row.PresetID]) > 0 {
+			byProfile[row.ProfileID] = presets[row.PresetID]
+		}
+	}
+
+	// 2. 共享方案展开后可能超出单帧预算，按实际下发载荷校验。
+	raw, err := json.Marshal(byProfile)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if len(raw) > wire.MaxFrame {
-		return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, Message: "profile overrides exceed the frame limit"}
+	if len(unbound) > 0 {
+		other, err := json.Marshal(unbound)
+		if err != nil {
+			return nil, err
+		}
+		index.UnboundOverridesJson = string(other)
 	}
-	return nil
+	request := &pb.ProfileSetOverridesRequest{ProfileOverridesJson: string(raw), ConfigPresets: index}
+	if proto.Size(request) > wire.MaxFrame {
+		return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, Message: "profile overrides exceed the frame limit"}
+	}
+	return request, nil
 }
 
-// Prune 删除此快照中失效的覆盖，提交后的刷新失败仍返回已删除路径。
+// Prune 删除当前配置文件绑定方案中已失效的覆盖；使用默认方案时无操作。
 func (s *Service) Prune(ctx context.Context, id, pluginID string) ([]string, error) {
-	plugins, err := s.Plugins(id)
-	if err != nil {
+	if _, err := s.find(id); err != nil {
 		return nil, err
 	}
 	if _, err := s.plugin(pluginID); err != nil {
 		return nil, err
 	}
-	removed := []string{}
-	values := map[string]json.RawMessage{}
-	for _, plugin := range plugins {
-		if plugin.PluginID == pluginID {
-			for _, item := range plugin.Invalid {
-				removed = append(removed, item.Path)
-				values[item.Path] = json.RawMessage("null")
-			}
-		}
+	presetID := s.PluginPresetID(id, pluginID)
+	if presetID == "" {
+		return []string{}, nil
 	}
-	if err := s.opt.Store.Profile.PatchPlugin(ctx, id, pluginID, nil, values, nil); err != nil {
-		return nil, err
-	}
-	return removed, s.refreshAfterCommit(ctx)
+	return s.PrunePreset(ctx, pluginID, presetID)
 }
