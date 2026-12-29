@@ -85,9 +85,10 @@ func (r Reader) profileView(ctx context.Context, id string, target *pb.Target) (
 			return View{}, err
 		}
 		selected := targetProfile(profiles, target)
+		presetID := profiles.PluginPresetID(selected.ID, id)
 		view := View{ProfileID: selected.ID, Enabled: profiles.PluginEnabled(selected.ID, id)}
 
-		// 3. 以同一代次的有效配置为基础合并覆盖，供消息匹配使用。
+		// 3. 以同一代次的有效配置为基础合并该组件所选方案的覆盖，供消息匹配使用。
 		if r.CodeConfig != nil {
 			view.Config = r.CodeConfig(id)
 		}
@@ -98,27 +99,28 @@ func (r Reader) profileView(ctx context.Context, id string, target *pb.Target) (
 			}
 			view.Config = json.RawMessage(raw)
 		}
-		if overrides := profiles.Overrides(id)[selected.ID]; len(overrides) > 0 {
-			view.Config, err = schema.ApplyProfile(view.Config, overrides)
-			if err != nil {
-				return View{}, err
+		if presetID != "" {
+			if overrides := profiles.Overrides(id)[presetID]; len(overrides) > 0 {
+				view.Config, err = schema.ApplyProfile(view.Config, overrides)
+				if err != nil {
+					return View{}, err
+				}
 			}
 		}
 		return view, nil
 	})
 }
 
-// ReadOverridesJSON 按传入的 Schema 读取并编码组件的有效覆盖。Schema 为 nil 时返回空 JSON 对象。
-func ReadOverridesJSON(ctx context.Context, store *state.Store, file *settings.File, id string, schema *configschema.Schema) ([]byte, error) {
+// ReadOverrides 同时读取有效覆盖与方案绑定，供启动和在线替换使用。
+func ReadOverrides(ctx context.Context, store *state.Store, file *settings.File, id string, schema *configschema.Schema) (*pb.ProfileSetOverridesRequest, error) {
 	profiles, err := NewScoped(ctx, store, file, id, schema)
 	if err != nil {
 		return nil, err
 	}
-
-	return json.Marshal(profiles.Overrides(id))
+	return overrideRequest(id, profiles.Overrides(id), profiles.snapshot.Plugins)
 }
 
-// BootstrapProfiles 将组件在各 Profile 下的有效配置覆盖项写入 boot.ProfileOverridesJson。
+// BootstrapProfiles 将组件的有效覆盖和方案绑定一起写入启动参数。
 // boot 必须非 nil；其余字段保持原值，返回错误时 boot 保持不变。
 // 组件由代码配置或 schema 为 nil 时写入空 JSON 对象（"{}"）。
 func (r Reader) BootstrapProfiles(ctx context.Context, id string, schema *configschema.Schema, boot *pb.Bootstrap) error {
@@ -127,13 +129,14 @@ func (r Reader) BootstrapProfiles(ctx context.Context, id string, schema *config
 	if r.CodeConfig != nil && r.CodeConfig(id) != nil {
 		schema = nil
 	}
-	raw, err := ReadOverridesJSON(ctx, r.Store, r.Settings, id, schema)
+	request, err := ReadOverrides(ctx, r.Store, r.Settings, id, schema)
 	if err != nil {
 		return err
 	}
 
 	// 2. 全部准备成功后再写回目标字段。
-	boot.ProfileOverridesJson = string(raw)
+	boot.ProfileOverridesJson = request.ProfileOverridesJson
+	boot.ConfigPresets = request.ConfigPresets
 	return nil
 }
 

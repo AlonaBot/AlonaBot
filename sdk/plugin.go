@@ -326,21 +326,23 @@ func (p *Plugin) OnConfigLoad(fn func(context.Context, json.RawMessage) (json.Ra
 	p.onConfigLoad = fn
 }
 
-// Config returns the plugin's current base configuration, which is read-only.
+// Config returns the plugin's read-only configuration view for the optional target.
 //
-//	limit := p.Config().Int("limit")
+//	limit := p.Config().Int("limit")           // base configuration
+//	provider := p.Config(c).String("provider") // active request's profile (same snapshot as c.Config())
+//	other := p.Config("news").String("provider")
 //
-// It is available from [Plugin.OnStart] on and panics before that. Inside a
-// handler, use the Config method of the handler's context instead: it also applies
-// the overrides of the current chat's profile. See [Read values].
+// Pass no arguments, nil, "", or "default" to read the base configuration. Pass a
+// [context.Context] (such as a handler context or derived context) to read the
+// active request's profile view, falling back to "default" outside requests.
+// Pass a preset ID string to read that preset's merged view. Passing more
+// than one argument or an unsupported type panics.
+//
+// It is available from [Plugin.OnStart] on and panics before that. See [Read values].
 //
 // [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
-func (p *Plugin) Config() config.Config {
-	current := p.configState.Load()
-	if current == nil {
-		panic("config is not prepared")
-	}
-	return current.base
+func (p *Plugin) Config(target ...any) config.Config {
+	return p.configForTarget(target...)
 }
 
 // OnConfigChanged registers fn to apply a configuration change without restarting

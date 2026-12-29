@@ -18,7 +18,7 @@
 | `<data_dir>/core.lock`、数据库连接、文件权限与事务入口 | `state/database`，由 `state` 组合 |
 | 迁移与历史表结构 | `state/migration` |
 | 安装、代次、启用状态、生效配置、Pending、配置发布、秘密引用、Journal、路由快照、运行状态、Adapter 实例授权、预装标记与组件操作锁 | `state/component` |
-| 配置文件（Profile）、会话指派、字段覆盖、组件与工具开关、会话访问设置 | `state/profile` |
+| 配置文件（Profile）、会话指派、组件方案与字段覆盖、方案绑定、组件与工具开关、会话访问设置 | `state/profile` |
 | 聊天目录、命令菜单、Adapter 接收游标 | `state/chat` |
 | 命令策略、全局拒绝名单、工具策略 | `state/policy` |
 | 静态任务状态、动态任务 | `state/schedule` |
@@ -83,7 +83,7 @@
 | `DeleteUnreferencedGeneration` | 确认没有引用后，删除代次和秘密路径 |
 | `DeleteInstanceState` | 已删除实例的游标、会话指派和访问名单引用 |
 | `DeleteChat` | 聊天目录条目和它的会话指派 |
-| `RewriteProfileFieldReferences` | 配置文件覆盖和 Pending 中对旧值的引用 |
+| `RewriteProfileFieldReferences` | 组件方案覆盖和 Pending 中对旧值的引用 |
 | `SetToolPolicy` | 核对安装记录后保存整批工具策略 |
 
 `PurgeObjects` 只列出卸载会清理的内容，供管理员确认。完全清理还会删除引用这个组件的配置文件记录，管理层另外查询并列出它们。
@@ -122,4 +122,4 @@
 
 垃圾回收会保留生效配置、Pending 和未完成操作引用的秘密。
 
-SDK 把基础配置、Profile 覆盖和修订号放在同一份快照中一次替换。每个 Context 在创建时读取一次，所以一次调用中看到的配置不变。连接等资源由组件在 `OnConfigChanged` 中切换。
+SDK 在同一份快照中保存基础配置、修订号、[方案绑定与有效覆盖](runtime/profile-resolution.md#把覆盖下发给组件)。每个 Context 在创建时读取一次，所以一次调用中看到的配置不变。连接等资源由组件在 `OnConfigChanged` 中切换。

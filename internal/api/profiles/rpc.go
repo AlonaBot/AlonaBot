@@ -108,11 +108,15 @@ func (s *RPCHandler) callProfile(ctx context.Context, caller router.Caller, in *
 		}
 		result := &pb.ProfileListResponse{}
 		for _, p := range all {
-			result.Profiles = append(result.Profiles, &pb.ProfileSummary{Id: p.ID, Name: p.Name, Sessions: uint64(p.Sessions)})
+			summary := &pb.ProfileSummary{Id: p.ID, Name: p.Name, Sessions: uint64(p.Sessions)}
+			if caller.PluginID != "" {
+				summary.PresetId = profiles.PluginPresetID(p.ID, caller.PluginID)
+			}
+			result.Profiles = append(result.Profiles, summary)
 		}
 		response = result
 	case *pb.ProfileCurrentRequest:
-		current, err := edit.ProfileSummary(ctx, profiles, selected.ID)
+		current, err := edit.ProfileSummary(ctx, profiles, selected.ID, caller.PluginID)
 		if err != nil {
 			return profileFailure(err)
 		}
@@ -137,7 +141,7 @@ func (s *RPCHandler) callProfile(ctx context.Context, caller router.Caller, in *
 		selected = profiles.Resolve(instance, message.SID(instance, chatType, chat, thread))
 		response = wrapperspb.Bool(profiles.PluginEnabled(selected.ID, caller.PluginID))
 	case *wrapperspb.BoolValue:
-		current, err := edit.ProfileSummary(ctx, profiles, selected.ID)
+		current, err := edit.ProfileSummary(ctx, profiles, selected.ID, caller.PluginID)
 		if err != nil {
 			return profileFailure(err)
 		}

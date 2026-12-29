@@ -57,7 +57,8 @@ import (
 type invocation struct {
 	plugin          *Plugin
 	subID           string
-	profileID       string          // selected profile ID; empty selects the base configuration
+	profileID       string          // selected session profile ID; empty for the default profile
+	presetID        string          // selected plugin config preset ID; empty selects the base configuration
 	config          config.Config   // complete configuration snapshot for this invocation
 	ctx             context.Context // context carrying the invocation lifetime and component
 	propagationMu   sync.Mutex      // serializes the final propagation snapshot with StopPropagation

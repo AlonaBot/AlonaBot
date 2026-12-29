@@ -12,9 +12,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// RewriteFieldResult 记录一次 Profile 字段引用清理或替换的影响范围。
+// RewriteFieldResult 记录一次字段引用清理或替换的影响范围。
 type RewriteFieldResult struct {
-	UpdatedProfileIDs []string
+	UpdatedPresetIDs []string
 	component.ConfigFieldRewrite
 }
 
@@ -42,12 +42,12 @@ func (s *Store) RewriteProfileFieldReferences(ctx context.Context, pluginID, pat
 	}
 
 	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		// 1. 更新匹配旧值的 Profile 字段覆盖。
+		// 1. 更新匹配旧值的组件配置方案覆盖。
 		updated, err := profile.RewriteOverrides(tx, pluginID, path, oldVal, canonicalNew, remove)
 		if err != nil {
 			return err
 		}
-		result.UpdatedProfileIDs = updated
+		result.UpdatedPresetIDs = updated
 
 		// 2. 同步计算基础配置候选并改写 Pending 草稿。
 		var prior *component.ConfigFieldRewrite

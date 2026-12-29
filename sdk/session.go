@@ -114,7 +114,7 @@ func prepare(conn *wire.Conn, l session.Launch, ack *pb.HelloAck, root *Plugin, 
 	}
 	root.setConfig(preparedConfig, boot.GetConfigRevision())
 	l.Runtime.BindProfiles(&root.configState)
-	if err := root.setProfileOverrides(l.Runtime.Ctx(), boot.GetProfileOverridesJson()); err != nil {
+	if err := root.setProfileOverrides(l.Runtime.Ctx(), boot.GetProfileOverridesJson(), boot.GetConfigPresets()); err != nil {
 		return session.SessionFailure(conn, sid, minor, l.PluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK,
 			pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid profile overrides", err)
 	}

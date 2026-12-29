@@ -1,6 +1,9 @@
 package wire
 
-import "github.com/AlonaBot/AlonaBot/contracts/adapterops"
+import (
+	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+)
 
 const (
 	// ServiceDiscover 查询按调用身份过滤的有效服务。
@@ -212,5 +215,14 @@ const ServiceDescribeMessage = "core.message.describe"
 // ServiceAdapterCheckMessage 调用实例可选的只读组合预检。
 const ServiceAdapterCheckMessage = adapterops.CheckMessageRPC
 
-// ServiceConfigPatch 热更新调用插件的基础配置。
+// ServiceConfigPatch 更新调用组件的基础配置或指定配置方案。
 const ServiceConfigPatch = "core.config.patch"
+
+// ConfigPatchSchemaVersion 让只认识基础配置的旧 Core 在解码前拒绝指定方案的写入。
+func ConfigPatchSchemaVersion(presetID string) uint32 {
+	const presetVersion = 2
+	if presetID == "" || presetID == "default" {
+		return validate.SchemaVersion
+	}
+	return presetVersion
+}

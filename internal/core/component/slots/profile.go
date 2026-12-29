@@ -39,11 +39,10 @@ func (a *Controller) notifyProfileOverrides(ctx context.Context, id string) (err
 	if err != nil {
 		return err
 	}
-	raw, err := profile.ReadOverridesJSON(ctx, a.Registry.store, a.settings, id, schema)
+	request, err := profile.ReadOverrides(ctx, a.Registry.store, a.settings, id, schema)
 	if err != nil {
 		return err
 	}
-	request := &pb.ProfileSetOverridesRequest{ProfileOverridesJson: string(raw)}
 	encoded, err := proto.Marshal(request)
 	if err != nil {
 		return err
