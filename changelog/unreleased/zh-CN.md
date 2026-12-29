@@ -23,7 +23,7 @@
 - **SDK 不兼容变更**：`PreEvent`、`sdk.PreEventContext` 和 `sdk.AccountPreEventContext` 改名为 `BeforeEvent`、`sdk.BeforeEventContext` 和 `sdk.AccountBeforeEventContext`。 ([#571](https://github.com/AlonaBot/AlonaBot/pull/571))
 - **SDK 不兼容变更**：声明广播主题改用 `pubsub.New[T](name)`，返回类型改名为 `pubsub.Topic[T]`，替代原来的 `pubsub.Topic[T](name)` 和 `pubsub.Event[T]`。 ([#571](https://github.com/AlonaBot/AlonaBot/pull/571))
 - Agent 处理聊天消息时，只能对收到这条消息的平台账号执行平台动作，不能再操作其他平台或账号。定时任务和插件直接调用平台动作不受影响。 ([#561](https://github.com/AlonaBot/AlonaBot/pull/561))
-- 平台设置中的自动提及、引用和前缀现在只用于命令的第一条回复。Agent 在普通对话中的回答，以及插件处理消息事件或 `Raw` 消息时的回复，不再自动添加这些内容。组件用新版 SDK 重新构建后，`c.Stream` 的输出也不再添加。插件需要时，可在 `send.Options` 中设置 `Mention` 或 `Quote`。长消息仍按平台设置合并转发；使用 `c.Send` 的插件可用新增的 `ForwardConfig` 启用这项设置。 ([#567](https://github.com/AlonaBot/AlonaBot/pull/567))
+- 平台设置中的自动提及、引用和前缀现在只用于命令的第一条回复。Agent 在普通对话中的回答，以及插件处理消息事件时的回复，不再自动添加这些内容。组件用新版 SDK 重新构建后，`c.Stream` 的输出也不再添加。插件需要时，可在 `send.Options` 中设置 `Mention` 或 `Quote`。长消息仍按平台设置合并转发；使用 `c.Send` 的插件可用新增的 `ForwardConfig` 启用这项设置。 ([#567](https://github.com/AlonaBot/AlonaBot/pull/567))
 - 向不支持 Markdown 的平台（例如 OneBot 11）发送或编辑 `message.Markdown` 时，Core 会自动改为纯文本，不再返回 `Unsupported`，插件无需单独处理。纯文本中的标题和引用不再带 `#`、`>` 标记。在支持 Markdown 的平台上，含图片或原始 HTML 的内容仍会被拒绝。 ([#562](https://github.com/AlonaBot/AlonaBot/pull/562))
 - 从源码安装组件时，如果 `PATH` 中有 Go 1.21 或更新版本，Core 会直接使用它和已有的构建缓存，不再另外下载 Go。`GET /api/v1/core/build-environment` 新增 `go_source`，说明使用的是本机的 Go 还是 Core 下载的 Go。 ([#559](https://github.com/AlonaBot/AlonaBot/pull/559))
 - 日志更容易看出涉及的对象：账号启动、断开和重连时会记录平台、实例和账号，消息摘要会标明发送消息的插件和消息 ID，按钮点击会标明处理它的插件。组件用新版 SDK 重新构建后，受管 SQLite 的慢查询日志会直接显示耗时。依赖日志正文或级别的告警规则需要调整。 ([#568](https://github.com/AlonaBot/AlonaBot/pull/568))
@@ -31,6 +31,10 @@
 - 对于以独立进程运行的开发组件，`GET /api/v1/plugins/{id}/sleep-policy` 返回的不可休眠原因由 `in_process` 改为 `development`。读取该字段的客户端需要识别新值。 ([#561](https://github.com/AlonaBot/AlonaBot/pull/561))
 - `alonabot init --role agent` 现在生成 Agent 专用的入口文件 `agent.go`，不再使用插件模板。 ([#561](https://github.com/AlonaBot/AlonaBot/pull/561))
 
+### Removed
+
+- Core 已移除 `Plugin.Raw()` 和 `SubPlugin.Raw()`。仍注册 Raw 路由的旧插件会启动失败。请升级 SDK，改用 `OnMessage()`，在事件路由上明确设置权限和优先级后重新构建。要跳过已消费的命令和文本匹配，可加上 `.Rule(rule.NotCommand())`。 ([#579](https://github.com/AlonaBot/AlonaBot/pull/579))
+
 ### Fixed
 
-- 普通聊天消息不再因为插件注册了 `Raw` 而计为命令调用，WebUI 首页的命令触发次数和热门插件只统计命令与文本匹配。`Raw` 也不再产生 `command.invoked` 事件。已保存的旧计数不会改写。 ([#557](https://github.com/AlonaBot/AlonaBot/pull/557))
+- WebUI 首页的命令触发次数和热门插件只统计路径命令与文本匹配。普通消息事件不计入命令调用，也不产生 `command.invoked` 事件。已保存的旧计数不会改写。 ([#557](https://github.com/AlonaBot/AlonaBot/pull/557))

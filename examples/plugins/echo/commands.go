@@ -20,7 +20,6 @@ import (
 const (
 	askTimeout    = time.Minute
 	keywordPhrase = "echo example keyword"
-	rawPhrase     = "echo example raw"
 )
 
 // Calculation 以结构体标签声明必需参数和默认参数。
@@ -73,9 +72,6 @@ func registerCommands(p *sdk.Plugin) {
 	p.Keyword(keywordPhrase).IgnoreCase().Handle(func(c *sdk.MessageContext) (message.Content, error) {
 		return message.Text(c.T("echo.keyword")), nil
 	})
-	p.Raw().Rule(func(c *sdk.RuleContext) (bool, error) {
-		return c.Text() == rawPhrase, nil
-	}).Handle(func(c *sdk.MessageContext) error { return c.Reply(c.T("echo.raw")) })
 	p.Command("ask").Menu().Permission(permissionapi.User).Continue().Handle(ask)
 
 	// 2. 暴露当前笔记列表，并让订阅维护最近一次接收的列表。

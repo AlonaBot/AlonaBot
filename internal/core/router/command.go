@@ -47,10 +47,8 @@ func (r *Router) cacheCommands(pluginID string, source routeSnapshot) {
 }
 
 // dispatchCommands 先尝试路径命令，未识别路径时再按 priority、plugin_id、route_id 尝试
-// Regex、Keyword、StartsWith、EndsWith、FullMatch 文本匹配；某个命令返回 STOP 时第二个返回值为 true。
-// 未识别路径命令时，第一个返回值按同一顺序保留全部 Raw 路由，交给 [Router.dispatchRaw] 在 Agent 阶段之后调用；
-// 已识别路径命令或读取命令前缀失败时返回 nil，本条消息不再执行 Raw。
-func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trustedEvent) ([]commandRoute, bool) {
+// Regex、Keyword、StartsWith、EndsWith、FullMatch 文本匹配；某个命令返回 STOP 时返回 true。
+func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trustedEvent) bool {
 	// 1. 在 r.mu 内取路径索引并复制全部命令路由后立即解锁；后续读取前缀和调用插件都在锁外进行。
 	r.mu.Lock()
 	index := r.commands
@@ -60,7 +58,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 	}
 	r.mu.Unlock()
 
-	// 2. 取出纯文本供文本匹配使用，再按命令前缀把消息开头切成路径 token；前缀读取失败时本条消息不执行任何命令与 Raw。
+	// 2. 取出纯文本供文本匹配使用，再按命令前缀把消息开头切成路径 token；前缀读取失败时本条消息不执行任何命令。
 	var content strings.Builder
 	for _, segment := range ev.GetEventPayload().GetMessageCreated().GetChain().GetSegments() {
 		content.WriteString(segment.GetText().GetText())
@@ -76,10 +74,10 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		}
 		slices.Sort(plugins)
 		slog.Warn(fmt.Sprintf("Failed to read command prefixes for components %s: %v", strings.Join(slices.Compact(plugins), ", "), err), "target", event.retained.GetTarget(), "plugin_ids", slices.Compact(plugins), "error", err)
-		return nil, false
+		return false
 	}
 
-	// 3. 路径命中时只调用该路由，结果即本条命令的结果，不再尝试文本匹配与 Raw。
+	// 3. 路径命中时只调用该路由，结果即本条命令的结果，不再尝试文本匹配。
 	tokens, prefix := r.commandTokens(head, ev, prefixes)
 	if len(tokens) != 0 {
 		if entry, consumed, ok := index.Lookup(tokens); ok {
@@ -94,7 +92,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 					deniedCommand = prefix + strings.Join(entry.Path, " ")
 				}
 				if !r.commandAllowed(ctx, &route.candidate, ev, event.dispatch, deniedCommand) {
-					return nil, false
+					return false
 				}
 				tail := strings.TrimPrefix(head, prefix)
 				for range consumed {
@@ -118,13 +116,13 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 					invocation.Path = entry.Path
 					return invocation, nil
 				}
-				return nil, r.invokeCommand(ctx, route.candidate, ev, event, bind, prefix)
+				return r.invokeCommand(ctx, route.candidate, ev, event, bind, prefix)
 			}
-			return nil, false
+			return false
 		}
 	}
 
-	// 4. 未命中路径时按 priority、plugin_id、route_id 依次尝试文本匹配；Raw 路由按同一顺序收集后返回，交给 Agent 之后的阶段。
+	// 4. 未命中路径时按 priority、plugin_id、route_id 依次尝试文本匹配。
 	slices.SortFunc(routes, func(a, b commandRoute) int {
 		if order := cmp.Compare(a.route.GetPriority(), b.route.GetPriority()); order != 0 {
 			return order
@@ -135,7 +133,6 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		return cmp.Compare(a.route.GetRouteId(), b.route.GetRouteId())
 	})
 
-	var raw []commandRoute
 	for _, route := range routes {
 		spec := route.route.GetCommand()
 		invocation := &pb.CommandInvocation{}
@@ -146,9 +143,6 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		case pb.CommandMatch_COMMAND_MATCH_REGEX:
 			invocation.RegexGroups = route.regex.FindStringSubmatch(text)
 			matched = invocation.RegexGroups != nil
-		case pb.CommandMatch_COMMAND_MATCH_RAW:
-			raw = append(raw, route)
-			continue
 		default:
 			for _, pattern := range spec.GetPatterns() {
 				if matchPattern(text, pattern, spec.GetMatch(), spec.GetIgnoreCase()) {
@@ -158,17 +152,6 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 			}
 		}
 		if matched && r.commandAllowed(ctx, &route.candidate, ev, event.dispatch, "") && r.invokeCommand(ctx, route.candidate, ev, event, func(*pb.Event) (*pb.CommandInvocation, error) { return invocation, nil }, "") {
-			return nil, true
-		}
-	}
-	return raw, false
-}
-
-// dispatchRaw 按 routes 的顺序调用 Raw 路由，运行在 Agent 阶段之后、其余消息事件之前。
-// 每条路由仍经命令策略检查，并以空 CommandInvocation 调用；某条返回 STOP 时立即返回 true，结束原消息的分发链。
-func (r *Router) dispatchRaw(ctx context.Context, ev *pb.Event, event *trustedEvent, routes []commandRoute) bool {
-	for _, route := range routes {
-		if r.commandAllowed(ctx, &route.candidate, ev, event.dispatch, "") && r.invokeCommand(ctx, route.candidate, ev, event, func(*pb.Event) (*pb.CommandInvocation, error) { return &pb.CommandInvocation{}, nil }, "") {
 			return true
 		}
 	}
@@ -438,10 +421,9 @@ func (r *Router) runCommand(ctx context.Context, c candidate, ev *pb.Event, even
 	return dispatch
 }
 
-// CommandFeedback 报告当前调用是否来自命令路由。Raw 订阅和命令派生的服务调用均无命令反馈资格。
+// CommandFeedback 报告当前调用是否来自命令路由。命令派生的服务调用无命令反馈资格。
 func (inv *Invocation) CommandFeedback() bool {
-	command := inv.candidate.route.GetCommand()
-	return command != nil && command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_RAW
+	return inv.candidate.route.GetCommand() != nil
 }
 
 // sendReply 把 chain 回复到触发事件的会话。parent 为 nil 时按该路由的 Profile 新建调用上下文；
