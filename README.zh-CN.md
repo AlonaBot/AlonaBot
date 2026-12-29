@@ -20,6 +20,7 @@
   <a href="https://alonabot.github.io/">文档</a> ·
   <a href="https://alonabot.github.io/docs/tutorial/project">插件开发</a> ·
   <a href="changelog/README.zh-CN.md">更新日志</a> ·
+  <a href="docs/upgrading/upgrade-v0.8.md">v0.8 升级指南</a> ·
   <a href="CONTRIBUTING.zh-CN.md">参与贡献</a> ·
   <a href="https://github.com/AlonaBot/AlonaBot/wiki">Wiki</a> ·
   <a href="https://github.com/AlonaBot/AlonaBot/discussions">讨论区</a> ·
