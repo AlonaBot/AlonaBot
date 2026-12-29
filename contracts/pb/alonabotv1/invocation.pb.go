@@ -141,9 +141,11 @@ type InvocationContext struct {
 	// 本次调用的配置文件；default 编码为空串。
 	ProfileId string `protobuf:"bytes,7,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
 	// 原事件的会话类型；没有真实入站事件时为 UNSPECIFIED。
-	ChatType      ChatType `protobuf:"varint,8,opt,name=chat_type,json=chatType,proto3,enum=alonabot.v1.ChatType" json:"chat_type,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ChatType ChatType `protobuf:"varint,8,opt,name=chat_type,json=chatType,proto3,enum=alonabot.v1.ChatType" json:"chat_type,omitempty"`
+	// 本次调用该组件绑定的配置方案 ID；使用默认方案时为空串。
+	ConfigPresetId string `protobuf:"bytes,9,opt,name=config_preset_id,json=configPresetId,proto3" json:"config_preset_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *InvocationContext) Reset() {
@@ -230,6 +232,13 @@ func (x *InvocationContext) GetChatType() ChatType {
 		return x.ChatType
 	}
 	return ChatType_CHAT_TYPE_UNSPECIFIED
+}
+
+func (x *InvocationContext) GetConfigPresetId() string {
+	if x != nil {
+		return x.ConfigPresetId
+	}
+	return ""
 }
 
 // HandlerRequest 描述命令、事件、scheduled 与按钮 Handler 的请求。
@@ -1415,7 +1424,7 @@ var File_alonabot_v1_invocation_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_invocation_proto_rawDesc = "" +
 	"\n" +
-	"\x1calonabot/v1/invocation.proto\x12\valonabot.v1\x1a\x1aalonabot/v1/envelope.proto\x1a\x18alonabot/v1/errors.proto\x1a\x1aalonabot/v1/identity.proto\x1a\x19alonabot/v1/message.proto\"\xd9\x02\n" +
+	"\x1calonabot/v1/invocation.proto\x12\valonabot.v1\x1a\x1aalonabot/v1/envelope.proto\x1a\x18alonabot/v1/errors.proto\x1a\x1aalonabot/v1/identity.proto\x1a\x19alonabot/v1/message.proto\"\x83\x03\n" +
 	"\x11InvocationContext\x12(\n" +
 	"\x05actor\x18\x01 \x01(\v2\x12.alonabot.v1.ActorR\x05actor\x12:\n" +
 	"\x0edefault_target\x18\x02 \x01(\v2\x13.alonabot.v1.TargetR\rdefaultTarget\x12\x16\n" +
@@ -1425,7 +1434,8 @@ const file_alonabot_v1_invocation_proto_rawDesc = "" +
 	"\x10command_consumed\x18\x06 \x01(\bR\x0fcommandConsumed\x12\x1d\n" +
 	"\n" +
 	"profile_id\x18\a \x01(\tR\tprofileId\x122\n" +
-	"\tchat_type\x18\b \x01(\x0e2\x15.alonabot.v1.ChatTypeR\bchatType\"\x8b\x02\n" +
+	"\tchat_type\x18\b \x01(\x0e2\x15.alonabot.v1.ChatTypeR\bchatType\x12(\n" +
+	"\x10config_preset_id\x18\t \x01(\tR\x0econfigPresetId\"\x8b\x02\n" +
 	"\x0eHandlerRequest\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x128\n" +
 	"\acontext\x18\x02 \x01(\v2\x1e.alonabot.v1.InvocationContextR\acontext\x12(\n" +

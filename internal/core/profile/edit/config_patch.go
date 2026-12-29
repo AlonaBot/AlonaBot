@@ -93,7 +93,7 @@ func (s *Editor) PatchOwnConfig(
 	if err != nil {
 		return apply.Result{}, err
 	}
-	if _, err := ProfileSummary(ctx, profiles, profileID); err != nil {
+	if _, err := profiles.PresetByID(caller.PluginID, profileID); err != nil {
 		return apply.Result{}, err
 	}
 
@@ -136,10 +136,10 @@ func (s *Editor) PatchOwnConfig(
 		}
 	}
 
-	// 6. 原子写入并立即推送目标 Profile 的覆盖变更。
+	// 6. 原子写入并立即推送目标配置方案的覆盖变更。
 	if len(profileOverrides) > 0 {
 		err := s.ChangeProfileOverrides(ctx, profiles, caller.PluginID, func() error {
-			return profiles.PatchPlugin(ctx, profileID, caller.PluginID, profile.PluginPatch{Overrides: profileOverrides})
+			return profiles.UpdatePreset(ctx, caller.PluginID, profileID, profile.PresetPatch{Overrides: profileOverrides})
 		})
 		if err != nil {
 			var committed *profile.CommittedError

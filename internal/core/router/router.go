@@ -692,7 +692,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 
 	// 2. 在静态准入和唤醒完成后复查动态可用性，拒绝时不交付媒体或参数提示。
 	if c.route.GetCommand().GetDynamicAvailability() {
-		available, err := queryAvailability(ctx, &Invocation{Event: ev, DefaultTarget: ev.GetTarget(), Definitions: event.definitions}, []candidate{*c})
+		available, err := r.queryAvailability(ctx, &Invocation{Event: ev, DefaultTarget: ev.GetTarget(), Definitions: event.definitions}, []candidate{*c})
 		if err != nil {
 			return wire.Response{}, err
 		}
@@ -728,6 +728,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		Actor: proto.CloneOf(event.retained.GetActor()), DefaultTarget: proto.CloneOf(event.retained.GetTarget()),
 		ChatType:        event.retained.GetChatType(),
 		ProfileId:       encodedProfile(profileID),
+		ConfigPresetId:  r.PresetForProfile(ctx, c.pluginID, profileID),
 		CommandConsumed: c.route.GetKind() == pb.RouteKind_ROUTE_KIND_EVENT && event.commandConsumed,
 	}}
 

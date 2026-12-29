@@ -12,6 +12,15 @@ func (r *Router) Profile(ctx context.Context, pluginID string, target *pb.Target
 	return r.profiles.Resolve(ctx, pluginID, target)
 }
 
+// PresetForProfile 查询指定配置文件为目标组件绑定的配置方案 ID；默认方案返回空串。
+func (r *Router) PresetForProfile(ctx context.Context, pluginID, profileID string) string {
+	presetID, err := r.profiles.PresetForProfile(ctx, pluginID, profileID)
+	if err != nil {
+		return ""
+	}
+	return presetID
+}
+
 // CheckAgentAccess 在会话服务调用和消息投递时复核 Agent 开关。无会话的管理调用不受影响。
 func (r *Router) CheckAgentAccess(ctx context.Context, pluginID string, target *pb.Target) *pb.ErrorInfo {
 	if target.GetChatId() == "" || r.agent == nil {

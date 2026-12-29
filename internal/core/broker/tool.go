@@ -49,6 +49,7 @@ func (b *Broker) dispatchTool(ctx context.Context, caller, destination router.Ca
 	if invocation.ProfileID != "default" {
 		trusted.ProfileId = invocation.ProfileID
 	}
+	trusted.ConfigPresetId = b.router.PresetForProfile(ctx, destination.PluginID, invocation.ProfileID)
 	request := &pb.ToolInvocation{
 		RouteId: route.GetRouteId(), Context: trusted, SchemaId: route.GetInputSchemaId(), SchemaVersion: route.GetInputSchemaVersion(),
 		ArgumentsJson: arguments, CallerPluginId: caller.PluginID,

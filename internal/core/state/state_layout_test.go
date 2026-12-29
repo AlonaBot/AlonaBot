@@ -104,6 +104,26 @@ func TestStateLayoutUpgrade(t *testing.T) {
 	if len(snapshot.Assignments) != 1 || snapshot.Assignments[0].ProfileID != "custom" {
 		t.Fatalf("assignments = %+v", snapshot.Assignments)
 	}
+	// 旧 profile_override 非空覆盖自动迁入命名配置方案，并回填 profile_plugin.preset_id；复制配置文件共用同一方案。
+	if len(snapshot.Presets) != 1 || snapshot.Presets[0].PluginID != "demo" || snapshot.Presets[0].Name != "自定义" {
+		t.Fatalf("migrated presets = %+v", snapshot.Presets)
+	}
+	migratedPresetID := snapshot.Presets[0].ID
+	if len(snapshot.PresetOverrides) != 1 || snapshot.PresetOverrides[0].PresetID != migratedPresetID || snapshot.PresetOverrides[0].Path != "value" || snapshot.PresetOverrides[0].Value != `"override"` {
+		t.Fatalf("migrated preset overrides = %+v", snapshot.PresetOverrides)
+	}
+	var boundCustom, boundCopy string
+	for _, row := range snapshot.Plugins {
+		if row.ProfileID == "custom" && row.PluginID == "demo" {
+			boundCustom = row.PresetID
+		}
+		if row.ProfileID == "copy" && row.PluginID == "demo" {
+			boundCopy = row.PresetID
+		}
+	}
+	if boundCustom != migratedPresetID || boundCopy != migratedPresetID {
+		t.Fatalf("bound preset ids = custom:%q copy:%q, want %q", boundCustom, boundCopy, migratedPresetID)
+	}
 
 	// 2. 权限模式独立于启用标记；保留全部、指定与空名单三种含义。
 	all, instances, err := s.Component.AdapterInstanceAccess(ctx, "demo")
@@ -127,7 +147,7 @@ func TestStateLayoutUpgrade(t *testing.T) {
 	}
 
 	// 3. 升级与全新建库结构一致，旧表消失且其他业务记录和重开结果保留。
-	for _, table := range []string{"config_revision", "profile_platform", "profile_session_access", "plugin_adapter_restriction"} {
+	for _, table := range []string{"config_revision", "profile_platform", "profile_session_access", "plugin_adapter_restriction", "profile_override"} {
 		if s.db.Migrator().HasTable(table) {
 			t.Fatalf("previous table remains: %s", table)
 		}
@@ -148,7 +168,7 @@ func TestStateLayoutUpgrade(t *testing.T) {
 		t.Fatalf("fresh and upgraded schemas differ: %v", err)
 	}
 	tables, err := s.db.Migrator().GetTables()
-	if err != nil || len(tables) != 35 {
+	if err != nil || len(tables) != 36 {
 		t.Fatalf("tables = %v, %v", tables, err)
 	}
 	if err := s.Close(); err != nil {

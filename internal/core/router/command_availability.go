@@ -25,11 +25,11 @@ func (r *Router) listAvailability(ctx context.Context, parent *Invocation, batch
 			return nil, err
 		}
 	}
-	return queryAvailability(ctx, parent, batch)
+	return r.queryAvailability(ctx, parent, batch)
 }
 
 // queryAvailability 按候选顺序查询同一组件，目录与实际派发各自读取当前状态。
-func queryAvailability(ctx context.Context, parent *Invocation, batch []candidate) ([]bool, error) {
+func (r *Router) queryAvailability(ctx context.Context, parent *Invocation, batch []candidate) ([]bool, error) {
 	// 1. 从可信父调用继承身份与目标，配置取命令提供方的生效 Profile。
 	first := batch[0]
 	inv := &Invocation{PluginID: first.pluginID, ProfileID: first.profileID, Event: parent.Event, DefaultTarget: parent.DefaultTarget,
@@ -40,7 +40,7 @@ func queryAvailability(ctx context.Context, parent *Invocation, batch []candidat
 		inv.Chain = append(slices.Clone(parent.Chain), parent.PluginID)
 	}
 	request := &pb.CommandAvailabilityRequest{Context: &pb.InvocationContext{Actor: inv.Event.GetActor(), DefaultTarget: inv.DefaultTarget,
-		ChatType: inv.Event.GetChatType(), ProfileId: encodedProfile(inv.ProfileID), PluginChain: inv.Chain, Scopes: inv.Scopes, SendForbidden: inv.SendForbidden}}
+		ChatType: inv.Event.GetChatType(), ProfileId: encodedProfile(inv.ProfileID), ConfigPresetId: r.PresetForProfile(ctx, first.pluginID, inv.ProfileID), PluginChain: inv.Chain, Scopes: inv.Scopes, SendForbidden: inv.SendForbidden}}
 	for _, c := range batch {
 		request.RouteIds = append(request.RouteIds, c.route.GetRouteId())
 	}

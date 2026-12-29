@@ -283,7 +283,7 @@ func (b *Broker) invokeService(ctx context.Context, c router.Caller, in *wire.In
 	}
 
 	// 3. 按已核对的路由编码请求。流式调用还须核对目标 Session 的能力；未声明增量的普通服务可登记一次延续。
-	request, outbound, rejected := b.encodeServiceInvocation(destination, service, stream, payload, invocation, trusted)
+	request, outbound, rejected := b.encodeServiceInvocation(ctx, destination, service, stream, payload, invocation, trusted)
 	if rejected != nil {
 		return wire.Response{Err: rejected}
 	}
@@ -383,11 +383,12 @@ func (b *Broker) serviceInvocation(c router.Caller, pluginID string, in *wire.In
 }
 
 // encodeServiceInvocation 为目标 Session 构造并编码 ServiceInvocation，同时交回请求供服务延续重发；流式模式另写入增量契约。
-func (b *Broker) encodeServiceInvocation(destination router.Caller, service *pb.RouteDescriptor, stream *serviceStream, payload wire.Payload, invocation *router.Invocation, trusted *pb.InvocationContext) (*pb.ServiceInvocation, wire.Payload, *pb.ErrorInfo) {
+func (b *Broker) encodeServiceInvocation(ctx context.Context, destination router.Caller, service *pb.RouteDescriptor, stream *serviceStream, payload wire.Payload, invocation *router.Invocation, trusted *pb.InvocationContext) (*pb.ServiceInvocation, wire.Payload, *pb.ErrorInfo) {
 	spec := service.GetService()
 	if invocation.ProfileID != "default" {
 		trusted.ProfileId = invocation.ProfileID
 	}
+	trusted.ConfigPresetId = b.router.PresetForProfile(ctx, destination.PluginID, invocation.ProfileID)
 	trusted.PluginChain = invocation.Chain
 	trusted.Scopes = invocation.Scopes
 	trusted.SendForbidden = invocation.SendForbidden

@@ -75,7 +75,7 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 			Event: proto.CloneOf(parent.Event), DefaultTarget: proto.CloneOf(parent.DefaultTarget),
 			Chain: slices.Clone(parent.Chain), Scopes: slices.Clone(parent.Scopes), Depth: parent.Depth, SendForbidden: true}
 	}
-	request := &pb.AfterSendRequest{Context: invocationContext(snapshot, true), Target: proto.CloneOf(target), Chain: proto.CloneOf(chain), Operation: op, EditedPlatformMessageId: editedMessageID(op, edited)}
+	request := &pb.AfterSendRequest{Context: h.invocationContext(ctx, "", snapshot, true), Target: proto.CloneOf(target), Chain: proto.CloneOf(chain), Operation: op, EditedPlatformMessageId: editedMessageID(op, edited)}
 
 	// 3. complete、release 与 Runner 取消竞争同一次预留，只有获胜者负责最终归还。
 	var once sync.Once
@@ -104,12 +104,13 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 						return
 					}
 					request.RouteId = candidate.route.GetRouteId()
+					request.Context = h.invocationContext(observerCtx, candidate.caller.PluginID, snapshot, true)
 					if !h.current(candidate) {
 						slog.Warn(fmt.Sprintf("Skipped after-send hook %s of component %s because its Session ended", request.RouteId, candidate.caller.PluginID), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId)
 						continue
 					}
 					h.execute(observerCtx, candidate, request.Target, nil, func(ctx context.Context, _ string) hookResult {
-						safe := call(ctx, candidate, request, &pb.AfterSendResult{}, snapshot, true)
+						safe := h.call(ctx, candidate, request, &pb.AfterSendResult{}, snapshot, true)
 						if safe != nil {
 							slog.Warn(fmt.Sprintf("After-send hook %s of component %s failed: %s", request.RouteId, candidate.caller.PluginID, safe.SafeMessage), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId, "code", safe.Code, "error", safe.SafeMessage)
 						}

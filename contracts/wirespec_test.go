@@ -1146,8 +1146,8 @@ func TestProfileFieldNumbers(t *testing.T) {
 		names   []protoreflect.Name
 		kinds   []protoreflect.Kind
 	}{
-		{&pb.InvocationContext{}, []protoreflect.Name{"actor", "default_target", "scopes", "plugin_chain", "send_forbidden", "command_consumed", "profile_id", "chat_type"}, []protoreflect.Kind{protoreflect.MessageKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.BoolKind, protoreflect.StringKind, protoreflect.EnumKind}},
-		{&pb.ProfileSummary{}, []protoreflect.Name{"id", "name", "sessions"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.Uint64Kind}},
+		{&pb.InvocationContext{}, []protoreflect.Name{"actor", "default_target", "scopes", "plugin_chain", "send_forbidden", "command_consumed", "profile_id", "chat_type", "config_preset_id"}, []protoreflect.Kind{protoreflect.MessageKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.BoolKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind}},
+		{&pb.ProfileSummary{}, []protoreflect.Name{"id", "name", "sessions", "preset_id", "preset_name"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.Uint64Kind, protoreflect.StringKind, protoreflect.StringKind}},
 		{&pb.ProfileListRequest{}, nil, nil},
 		{&pb.ProfileListResponse{}, []protoreflect.Name{"profiles"}, []protoreflect.Kind{protoreflect.MessageKind}},
 		{&pb.ProfileCurrentRequest{}, nil, nil},

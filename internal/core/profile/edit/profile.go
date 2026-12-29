@@ -53,15 +53,24 @@ func (s *Editor) ProfileSchema(ctx context.Context, id string) (*configschema.Sc
 	})
 }
 
-// ProfileSummary 按 ID 查询配置文件及其当前会话数。
-func ProfileSummary(ctx context.Context, profiles *profile.Service, selectedID string) (*pb.ProfileSummary, error) {
+// ProfileSummary 按 ID 查询配置文件及其当前会话数；指定 pluginID 时附带该组件绑定的配置方案。
+func ProfileSummary(ctx context.Context, profiles *profile.Service, selectedID, pluginID string) (*pb.ProfileSummary, error) {
 	all, err := profiles.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range all {
 		if p.ID == selectedID {
-			return &pb.ProfileSummary{Id: p.ID, Name: p.Name, Sessions: uint64(p.Sessions)}, nil
+			summary := &pb.ProfileSummary{Id: p.ID, Name: p.Name, Sessions: uint64(p.Sessions)}
+			if pluginID != "" {
+				summary.PresetId = profiles.PluginPresetID(p.ID, pluginID)
+				if summary.PresetId != "" {
+					if preset, err := profiles.PresetByID(pluginID, summary.PresetId); err == nil {
+						summary.PresetName = preset.Name
+					}
+				}
+			}
+			return summary, nil
 		}
 	}
 	return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "profile not found: " + selectedID}
@@ -81,14 +90,24 @@ func (s *Editor) SetServiceProfileField(ctx context.Context, profiles *profile.S
 			return nil, nil, err
 		}
 	}
-	current, err := ProfileSummary(ctx, profiles, selectedID)
+	current, err := ProfileSummary(ctx, profiles, selectedID, pluginID)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	// 2. 默认配置写入 Pending，其余配置文件即时发布覆盖。
-	reloading := selectedID == profile.Default
+	// 2. 确定目标组件当前绑定的配置方案：使用默认方案时写入 Pending 并重载，使用命名方案时直接更新该共享方案。
+	presetID := profiles.PluginPresetID(selectedID, pluginID)
+	reloading := presetID == ""
 	if reloading {
+		if all, err := profiles.List(ctx); err == nil {
+			var total uint64
+			for _, item := range all {
+				if profiles.PluginPresetID(item.ID, pluginID) == "" {
+					total += uint64(item.Sessions)
+				}
+			}
+			current.Sessions = total
+		}
 		if err := s.Config.ReconcileBeforeWrite(ctx, pluginID); err != nil {
 			return nil, nil, err
 		}
@@ -139,8 +158,25 @@ func (s *Editor) SetServiceProfileField(ctx context.Context, profiles *profile.S
 			})
 		})
 	} else {
+		if preset, err := profiles.PresetByID(pluginID, presetID); err == nil {
+			refIDs := profiles.PresetProfileIDs(pluginID, presetID)
+			if all, err := profiles.List(ctx); err == nil {
+				var total uint64
+				for _, item := range all {
+					if slices.Contains(refIDs, item.ID) {
+						total += uint64(item.Sessions)
+					}
+				}
+				current.Sessions = total
+			}
+			current.PresetId = presetID
+			current.PresetName = preset.Name
+			if len(refIDs) > 1 {
+				current.Name = preset.Name
+			}
+		}
 		partialErr = s.ChangeProfileOverrides(ctx, profiles, pluginID, func() error {
-			return profiles.PatchPlugin(ctx, selectedID, pluginID, profile.PluginPatch{Overrides: map[string]json.RawMessage{request.Path: value}})
+			return profiles.UpdatePreset(ctx, pluginID, presetID, profile.PresetPatch{Overrides: map[string]json.RawMessage{request.Path: value}})
 		})
 		var committed *profile.CommittedError
 		if partialErr != nil && !errors.As(partialErr, &committed) {
@@ -210,17 +246,24 @@ func (s *Editor) ReplaceServiceProfileField(ctx context.Context, profiles *profi
 	result = &pb.ProfileReplaceFieldResponse{
 		UpdatedPending: rewritten.UpdatedPending,
 	}
-	for _, id := range rewritten.UpdatedProfileIDs {
-		item := byID[id]
-		result.UpdatedProfiles = append(result.UpdatedProfiles, &pb.ProfileSummary{Id: id, Name: item.Name, Sessions: uint64(item.Sessions)})
+	seenProfiles := make(map[string]bool)
+	for _, presetID := range rewritten.UpdatedPresetIDs {
+		for _, id := range profiles.PresetProfileIDs(pluginID, presetID) {
+			if seenProfiles[id] {
+				continue
+			}
+			seenProfiles[id] = true
+			item := byID[id]
+			result.UpdatedProfiles = append(result.UpdatedProfiles, &pb.ProfileSummary{Id: id, Name: item.Name, Sessions: uint64(item.Sessions)})
+		}
 	}
 
-	if len(rewritten.UpdatedProfileIDs) > 0 {
+	if len(rewritten.UpdatedPresetIDs) > 0 {
 		partialErr = s.notifyProfileOverrides(ctx, pluginID)
 	}
 	if rewritten.UpdatedBase || previous != nil {
 		applied, err := s.publishRewrittenBase(ctx, pluginID, request.AdminGrant, rewritten)
-		if err != nil && len(rewritten.UpdatedProfileIDs) == 0 && !rewritten.UpdatedPending {
+		if err != nil && len(rewritten.UpdatedPresetIDs) == 0 && !rewritten.UpdatedPending {
 			return nil, nil, err
 		}
 		result.UpdatedBase = applied && rewritten.UpdatedBase

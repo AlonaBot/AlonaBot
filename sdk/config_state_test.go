@@ -127,10 +127,13 @@ func TestConfigTargetResolution(t *testing.T) {
 		t.Fatalf("sub news limit = %d, want 25", got)
 	}
 
-	// 3. Invocation context and derived context.WithTimeout preserve frozen profile snapshot.
+	// 3. Invocation context and derived context.WithTimeout preserve frozen preset snapshot while keeping ProfileID distinct.
 	inv := &invocation{plugin: p, ctx: t.Context()}
-	inv.freezeProfile(&pb.InvocationContext{ProfileId: "news"})
+	inv.freezeProfile(&pb.InvocationContext{ProfileId: "chat-profile-1", ConfigPresetId: "news"})
 	cmdCtx := &CommandContext{callContext: callContext{call: inv}}
+	if cmdCtx.ProfileID() != "chat-profile-1" {
+		t.Fatalf("ProfileID() = %q, want chat-profile-1", cmdCtx.ProfileID())
+	}
 	derived, cancel := context.WithTimeout(cmdCtx, time.Second)
 	defer cancel()
 

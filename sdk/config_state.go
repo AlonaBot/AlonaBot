@@ -294,33 +294,36 @@ func (p *Plugin) changeProfileOverrides(ctx context.Context, in *wire.Inbound) w
 	return session.ProtoResponse(&pb.ProfileSetOverridesResponse{}, nil)
 }
 
-// profileContextKey attaches the invocation's frozen profile and configuration snapshot to context.Context.
+// profileContextKey attaches the invocation's frozen profile, config preset, and snapshot to context.Context.
 type profileContextKey struct{}
 
 type profileContextValue struct {
 	plugin    *Plugin
 	profileID string
+	presetID  string
 	config    config.Config
 }
 
-// freezeProfile captures the selected profile and its configuration for this invocation.
+// freezeProfile captures the selected profile and config preset snapshot for this invocation.
 func (c *invocation) freezeProfile(invocation *pb.InvocationContext) {
 	c.profileID = invocation.GetProfileId()
+	c.presetID = invocation.GetConfigPresetId()
 	views := c.plugin.configState.Load()
 	c.config = views.base
-	if values, ok := views.values[c.profileID]; ok {
+	if values, ok := views.values[c.presetID]; ok {
 		c.config = values
 	}
 	if c.ctx != nil {
 		c.ctx = context.WithValue(c.ctx, profileContextKey{}, profileContextValue{
 			plugin:    c.plugin,
 			profileID: c.profileID,
+			presetID:  c.presetID,
 			config:    c.config,
 		})
 	}
 }
 
-// configForTarget resolves a read-only configuration view for 0 arguments, nil, a profile ID string, or a context.Context.
+// configForTarget resolves a read-only configuration view for 0 arguments, nil, a preset ID string, or a context.Context.
 func (p *Plugin) configForTarget(target ...any) config.Config {
 	current := p.configState.Load()
 	if current == nil {
@@ -351,8 +354,8 @@ func (p *Plugin) configForTarget(target ...any) config.Config {
 			if bound.plugin == p {
 				return bound.config
 			}
-			if bound.profileID != "" && bound.profileID != "default" {
-				if view, exists := current.values[bound.profileID]; exists {
+			if bound.presetID != "" && bound.presetID != "default" {
+				if view, exists := current.values[bound.presetID]; exists {
 					return view
 				}
 			}

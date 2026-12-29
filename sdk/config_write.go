@@ -69,7 +69,7 @@ func (p *Plugin) UpdateConfig(target ...any) *ConfigUpdate {
 		if v != nil {
 			u.ctx = v
 			if bound, ok := v.Value(profileContextKey{}).(profileContextValue); ok {
-				u.profileID = bound.profileID
+				u.profileID = bound.presetID
 			}
 		}
 	default:

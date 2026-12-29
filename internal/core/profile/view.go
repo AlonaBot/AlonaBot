@@ -6,10 +6,11 @@ import (
 	"sync"
 )
 
-// View 保留一次插件准入及消息过滤共用的配置文件选择与有效配置。
+// View 保留一次插件准入及消息过滤共用的配置文件选择、组件配置方案与有效配置。
 // Config 只存活到本次匹配结束，不写入路由快照。
 type View struct {
 	ProfileID string
+	PresetID  string
 	Enabled   bool
 	Config    json.RawMessage
 }

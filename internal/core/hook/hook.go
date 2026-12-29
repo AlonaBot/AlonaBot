@@ -143,9 +143,9 @@ func (h *Runner) runPreEvent(ctx context.Context, candidate candidate, definitio
 	}
 
 	parent := &router.Invocation{Definitions: definitions, ProfileID: profileID, Event: current, DefaultTarget: current.Target, Depth: 0}
-	request := &pb.PreEventRequest{RouteId: candidate.route.GetRouteId(), Context: invocationContext(parent, false), Event: prepared}
+	request := &pb.PreEventRequest{RouteId: candidate.route.GetRouteId(), Context: h.invocationContext(ctx, candidate.caller.PluginID, parent, false), Event: prepared}
 	result := &pb.PreEventResult{}
-	safe := call(ctx, candidate, request, result, parent, false)
+	safe := h.call(ctx, candidate, request, result, parent, false)
 	if safe == nil && result.EventPayload != nil {
 		if !businessPayloadMatches(ev.GetEventType(), result.EventPayload) {
 			safe = failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "pre-event payload does not match event type "+ev.GetEventType())
@@ -223,10 +223,10 @@ func (h *Runner) BeforeSend(ctx context.Context, op pb.SendOperation, edited str
 		}
 		result := h.execute(ctx, candidate, target, nil, func(ctx context.Context, _ string) hookResult {
 			request := &pb.BeforeSendRequest{
-				RouteId: candidate.route.GetRouteId(), Context: invocationContext(parent, true),
+				RouteId: candidate.route.GetRouteId(), Context: h.invocationContext(ctx, candidate.caller.PluginID, parent, true),
 				Target: target, Chain: chain, Operation: op, EditedPlatformMessageId: editedMessageID(op, edited),
 			}
-			return runBeforeSend(ctx, candidate, request, parent, check)
+			return h.runBeforeSend(ctx, candidate, request, parent, check)
 		})
 		if result.safe != nil {
 			return nil, result.safe
@@ -239,9 +239,9 @@ func (h *Runner) BeforeSend(ctx context.Context, op pb.SendOperation, edited str
 }
 
 // runBeforeSend 调用并校验改写 Hook，未提供新链时由调用方保留当前链。
-func runBeforeSend(ctx context.Context, candidate candidate, request *pb.BeforeSendRequest, parent *router.Invocation, check func(*pb.MessageChain) *pb.ErrorInfo) hookResult {
+func (h *Runner) runBeforeSend(ctx context.Context, candidate candidate, request *pb.BeforeSendRequest, parent *router.Invocation, check func(*pb.MessageChain) *pb.ErrorInfo) hookResult {
 	result := &pb.BeforeSendResult{}
-	if safe := call(ctx, candidate, request, result, parent, true); safe != nil {
+	if safe := h.call(ctx, candidate, request, result, parent, true); safe != nil {
 		return hookResult{safe: safe}
 	}
 	if result.Chain != nil {
@@ -252,10 +252,12 @@ func runBeforeSend(ctx context.Context, candidate candidate, request *pb.BeforeS
 	return hookResult{chain: result.Chain}
 }
 
-// invocationContext 投影父调用保留的 Actor、目标和作用域，并写入本次发送禁令。
-func invocationContext(parent *router.Invocation, forbidden bool) *pb.InvocationContext {
+// invocationContext 投影父调用保留的 Actor、目标和作用域，写入本次发送禁令与目标组件绑定的配置方案。
+func (h *Runner) invocationContext(ctx context.Context, pluginID string, parent *router.Invocation, forbidden bool) *pb.InvocationContext {
 	trusted := &pb.InvocationContext{SendForbidden: forbidden}
+	profileID := ""
 	if parent != nil {
+		profileID = parent.ProfileID
 		if parent.ProfileID != "default" {
 			trusted.ProfileId = parent.ProfileID
 		}
@@ -266,6 +268,9 @@ func invocationContext(parent *router.Invocation, forbidden bool) *pb.Invocation
 		if parent.PluginID != "" {
 			trusted.PluginChain = append(slices.Clone(parent.Chain), parent.PluginID)
 		}
+	}
+	if pluginID != "" && h.router != nil {
+		trusted.ConfigPresetId = h.router.PresetForProfile(ctx, pluginID, profileID)
 	}
 	return trusted
 }
@@ -279,9 +284,9 @@ func editedMessageID(op pb.SendOperation, edited string) *string {
 }
 
 // call 在当前插件 Session 执行 Hook 并解码结果，出站调用继承 Core 的递归发送禁令。
-func call(ctx context.Context, candidate candidate, request, result proto.Message, parent *router.Invocation, forbidden bool) *pb.ErrorInfo {
+func (h *Runner) call(ctx context.Context, candidate candidate, request, result proto.Message, parent *router.Invocation, forbidden bool) *pb.ErrorInfo {
 	// 1. 附件只在 Core 内保存；出站调用的附件和协议上下文均携带禁令。
-	trusted := invocationContext(parent, forbidden)
+	trusted := h.invocationContext(ctx, candidate.caller.PluginID, parent, forbidden)
 	invocation := &router.Invocation{Definitions: adapter.EventDefinitions(ctx), ProfileID: "default", PluginID: candidate.caller.PluginID, RouteID: candidate.route.GetRouteId(), Chain: trusted.PluginChain, Scopes: trusted.Scopes, SendForbidden: forbidden, Depth: 1}
 	if parent != nil {
 		invocation.Definitions = parent.Definitions

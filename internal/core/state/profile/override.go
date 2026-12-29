@@ -8,38 +8,49 @@ import (
 	"gorm.io/gorm"
 )
 
-// Override 保留插件字段覆盖的原始 JSON，包括已失效的项。
-type Override struct {
-	ProfileID string `gorm:"column:profile_id;primaryKey"`
-	PluginID  string `gorm:"column:plugin_id;primaryKey"`
-	Path      string `gorm:"column:path;primaryKey"`
-	Value     string `gorm:"column:value"`
+// Preset 保存组件级独立配置方案的身份与创建顺序。
+type Preset struct {
+	PluginID string `gorm:"column:plugin_id;primaryKey"`
+	ID       string `gorm:"column:id;primaryKey"`
+	Name     string `gorm:"column:name"`
+	Sequence int64  `gorm:"column:preset_seq"`
 }
 
-// TableName 指定字段覆盖表。
-func (Override) TableName() string { return "profile_override" }
+// TableName 指定组件配置方案表。
+func (Preset) TableName() string { return "plugin_preset" }
 
-// OverrideValidator 校验事务中的候选覆盖，只读取传入的行与调用方已绑定的 Schema。
-type OverrideValidator func([]Override) error
+// PresetOverride 保留组件配置方案字段覆盖的原始 JSON，包括已失效的项。
+type PresetOverride struct {
+	PluginID string `gorm:"column:plugin_id;primaryKey"`
+	PresetID string `gorm:"column:preset_id;primaryKey"`
+	Path     string `gorm:"column:path;primaryKey"`
+	Value    string `gorm:"column:value"`
+}
 
-// ValidateOverrides 将当前事务的候选覆盖交给纯校验回调；pluginID 为空时读取所有插件。
+// TableName 指定组件配置方案覆盖表。
+func (PresetOverride) TableName() string { return "plugin_preset_override" }
+
+// OverrideValidator 校验事务中的候选方案覆盖，只读取传入的行与调用方已绑定的 Schema。
+type OverrideValidator func([]PresetOverride) error
+
+// ValidateOverrides 将当前事务的候选方案覆盖交给纯校验回调；pluginID 为空时读取所有插件。
 func ValidateOverrides(tx *gorm.DB, pluginID string, validate OverrideValidator) error {
 	if validate == nil {
 		return nil
 	}
 
-	var rows []Override
-	if err := tx.Where(&Override{PluginID: pluginID}).Find(&rows).Error; err != nil {
+	var rows []PresetOverride
+	if err := tx.Where(&PresetOverride{PluginID: pluginID}).Find(&rows).Error; err != nil {
 		return err
 	}
 	return validate(rows)
 }
 
-// RewriteOverrides 改写匹配旧值的配置文件字段覆盖，按 Profile ID 返回受影响记录。
+// RewriteOverrides 改写匹配旧值的配置方案字段覆盖，按 Preset ID 返回受影响记录。
 func RewriteOverrides(tx *gorm.DB, pluginID, path string, oldValue any, newJSON string, remove bool) ([]string, error) {
 	var updated []string
-	var overrides []Override
-	if err := tx.Where(&Override{PluginID: pluginID, Path: path}).Order("profile_id").Find(&overrides).Error; err != nil {
+	var overrides []PresetOverride
+	if err := tx.Where(&PresetOverride{PluginID: pluginID, Path: path}).Order("preset_id").Find(&overrides).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range overrides {
@@ -62,7 +73,7 @@ func RewriteOverrides(tx *gorm.DB, pluginID, path string, oldValue any, newJSON 
 				return nil, err
 			}
 		}
-		updated = append(updated, row.ProfileID)
+		updated = append(updated, row.PresetID)
 	}
 	return updated, nil
 }

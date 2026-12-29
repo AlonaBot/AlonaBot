@@ -63,6 +63,27 @@ func (r Reader) Resolve(ctx context.Context, id string, target *pb.Target) (stri
 	return view.ProfileID, view.Enabled, err
 }
 
+// ResolveWithPreset 返回目标配置文件 ID、该组件绑定的配置方案 ID 及启用状态。
+func (r Reader) ResolveWithPreset(ctx context.Context, id string, target *pb.Target) (profileID, presetID string, enabled bool, err error) {
+	view, err := r.profileView(ctx, id, target)
+	return view.ProfileID, view.PresetID, view.Enabled, err
+}
+
+// PresetForProfile 查询指定配置文件为目标组件绑定的配置方案 ID；默认方案返回空串。
+func (r Reader) PresetForProfile(ctx context.Context, pluginID, profileID string) (string, error) {
+	if r.Store == nil {
+		return "", nil
+	}
+	if profileID == "" {
+		profileID = Default
+	}
+	profiles, err := NewScoped(ctx, r.Store, r.Settings, "", nil)
+	if err != nil {
+		return "", err
+	}
+	return profiles.PluginPresetID(profileID, pluginID), nil
+}
+
 // profileView 在准入与过滤共用的 context 中冻结选择、开关、Active 和有效覆盖。
 func (r Reader) profileView(ctx context.Context, id string, target *pb.Target) (View, error) {
 	return ReadView(ctx, func() (View, error) {
@@ -85,9 +106,10 @@ func (r Reader) profileView(ctx context.Context, id string, target *pb.Target) (
 			return View{}, err
 		}
 		selected := targetProfile(profiles, target)
-		view := View{ProfileID: selected.ID, Enabled: profiles.PluginEnabled(selected.ID, id)}
+		presetID := profiles.PluginPresetID(selected.ID, id)
+		view := View{ProfileID: selected.ID, PresetID: presetID, Enabled: profiles.PluginEnabled(selected.ID, id)}
 
-		// 3. 以同一代次的有效配置为基础合并覆盖，供消息匹配使用。
+		// 3. 以同一代次的有效配置为基础合并该组件所选方案的覆盖，供消息匹配使用。
 		if r.CodeConfig != nil {
 			view.Config = r.CodeConfig(id)
 		}
@@ -98,10 +120,12 @@ func (r Reader) profileView(ctx context.Context, id string, target *pb.Target) (
 			}
 			view.Config = json.RawMessage(raw)
 		}
-		if overrides := profiles.Overrides(id)[selected.ID]; len(overrides) > 0 {
-			view.Config, err = schema.ApplyProfile(view.Config, overrides)
-			if err != nil {
-				return View{}, err
+		if presetID != "" {
+			if overrides := profiles.Overrides(id)[presetID]; len(overrides) > 0 {
+				view.Config, err = schema.ApplyProfile(view.Config, overrides)
+				if err != nil {
+					return View{}, err
+				}
 			}
 		}
 		return view, nil

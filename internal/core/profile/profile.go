@@ -99,6 +99,12 @@ func (s *Service) refresh(ctx context.Context) error {
 		return err
 	}
 	slices.SortFunc(snapshot.Profiles, func(a, b profile.Profile) int { return cmp.Compare(a.Sequence, b.Sequence) })
+	slices.SortFunc(snapshot.Presets, func(a, b profile.Preset) int {
+		if c := cmp.Compare(a.PluginID, b.PluginID); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Sequence, b.Sequence)
+	})
 	s.snapshot = snapshot
 	return nil
 }

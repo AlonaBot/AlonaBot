@@ -29,6 +29,8 @@ type ProfileSummary struct {
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	Sessions      uint64                 `protobuf:"varint,3,opt,name=sessions,proto3" json:"sessions,omitempty"`
+	PresetId      string                 `protobuf:"bytes,4,opt,name=preset_id,json=presetId,proto3" json:"preset_id,omitempty"`       // 调用方组件在该配置文件绑定的配置方案 ID，空表示使用默认方案。
+	PresetName    string                 `protobuf:"bytes,5,opt,name=preset_name,json=presetName,proto3" json:"preset_name,omitempty"` // 调用方组件在该配置文件绑定的配置方案名称，空表示使用默认方案。
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -82,6 +84,20 @@ func (x *ProfileSummary) GetSessions() uint64 {
 		return x.Sessions
 	}
 	return 0
+}
+
+func (x *ProfileSummary) GetPresetId() string {
+	if x != nil {
+		return x.PresetId
+	}
+	return ""
+}
+
+func (x *ProfileSummary) GetPresetName() string {
+	if x != nil {
+		return x.PresetName
+	}
+	return ""
 }
 
 // ProfileListRequest 承载配置文件服务的输入。
@@ -652,11 +668,14 @@ var File_alonabot_v1_profile_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_profile_proto_rawDesc = "" +
 	"\n" +
-	"\x19alonabot/v1/profile.proto\x12\valonabot.v1\"P\n" +
+	"\x19alonabot/v1/profile.proto\x12\valonabot.v1\"\x8e\x01\n" +
 	"\x0eProfileSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
-	"\bsessions\x18\x03 \x01(\x04R\bsessions\"\x14\n" +
+	"\bsessions\x18\x03 \x01(\x04R\bsessions\x12\x1b\n" +
+	"\tpreset_id\x18\x04 \x01(\tR\bpresetId\x12\x1f\n" +
+	"\vpreset_name\x18\x05 \x01(\tR\n" +
+	"presetName\"\x14\n" +
 	"\x12ProfileListRequest\"N\n" +
 	"\x13ProfileListResponse\x127\n" +
 	"\bprofiles\x18\x01 \x03(\v2\x1b.alonabot.v1.ProfileSummaryR\bprofiles\"\x17\n" +

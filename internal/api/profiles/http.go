@@ -102,7 +102,89 @@ func (s *HTTPHandler) Register(mux *http.ServeMux) {
 
 	profileAssignmentRoutes(register)
 	s.profileOverrideRoutes(register)
+	s.pluginPresetRoutes(register)
 	mux.HandleFunc("PUT "+httpapi.Prefix+"/profiles/"+profile.Default+"/tools", s.putDefaultProfileTools)
+}
+
+// pluginPresetRoutes 注册组件级独立配置方案的增删改查与失效清理入口。
+func (s *HTTPHandler) pluginPresetRoutes(register func(string, func(*profile.Service, http.ResponseWriter, *http.Request))) {
+	register("GET "+httpapi.Prefix+"/plugins/{plugin_id}/presets", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+		result, err := p.Presets(r.Context(), r.PathValue("plugin_id"))
+		reply.Respond(w, result, err)
+	})
+
+	register("POST "+httpapi.Prefix+"/plugins/{plugin_id}/presets", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+		pluginID := r.PathValue("plugin_id")
+		if s.Projection.CodeConfig(pluginID) != nil {
+			reply.Respond(w, nil, apply.ErrCodeComponentConfig)
+			return
+		}
+		var request struct {
+			Name      string                     `json:"name"`
+			CopyFrom  string                     `json:"copy_from"`
+			Overrides map[string]json.RawMessage `json:"overrides"`
+		}
+		if err := reply.Decode(r, &request); err != nil {
+			reply.Respond(w, nil, err)
+			return
+		}
+		var created profile.Preset
+		err := s.ProfilesEditor.ChangeProfileOverrides(r.Context(), p, pluginID, func() error {
+			var err error
+			created, err = p.CreatePreset(r.Context(), pluginID, request.Name, request.CopyFrom, request.Overrides)
+			return err
+		})
+		reply.Respond(w, struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}{ID: created.ID, Name: created.Name}, err)
+	})
+
+	register("PATCH "+httpapi.Prefix+"/plugins/{plugin_id}/presets/{preset_id}", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+		pluginID := r.PathValue("plugin_id")
+		if s.Projection.CodeConfig(pluginID) != nil {
+			reply.Respond(w, nil, apply.ErrCodeComponentConfig)
+			return
+		}
+		var request profile.PresetPatch
+		if err := reply.Decode(r, &request); err != nil {
+			reply.Respond(w, nil, err)
+			return
+		}
+		err := s.ProfilesEditor.ChangeProfileOverrides(r.Context(), p, pluginID, func() error {
+			return p.UpdatePreset(r.Context(), pluginID, r.PathValue("preset_id"), request)
+		})
+		reply.Respond(w, struct{}{}, err)
+	})
+
+	register("DELETE "+httpapi.Prefix+"/plugins/{plugin_id}/presets/{preset_id}", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+		pluginID := r.PathValue("plugin_id")
+		if s.Projection.CodeConfig(pluginID) != nil {
+			reply.Respond(w, nil, apply.ErrCodeComponentConfig)
+			return
+		}
+		err := s.ProfilesEditor.ChangeProfileOverrides(r.Context(), p, pluginID, func() error {
+			return p.DeletePreset(r.Context(), pluginID, r.PathValue("preset_id"))
+		})
+		reply.Respond(w, struct{}{}, err)
+	})
+
+	register("POST "+httpapi.Prefix+"/plugins/{plugin_id}/presets/{preset_id}/prune", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+		pluginID := r.PathValue("plugin_id")
+		if s.Projection.CodeConfig(pluginID) != nil {
+			reply.Respond(w, nil, apply.ErrCodeComponentConfig)
+			return
+		}
+		var removed []string
+		err := s.ProfilesEditor.ChangeProfileOverrides(r.Context(), p, pluginID, func() error {
+			var err error
+			removed, err = p.PrunePreset(r.Context(), pluginID, r.PathValue("preset_id"))
+			return err
+		})
+		reply.Respond(w, struct {
+			Removed []string `json:"removed"`
+		}{Removed: removed}, err)
+	})
 }
 
 // profileAssignmentRoutes 注册实例和会话的配置文件分配，沿用配置文件管理的请求锁。

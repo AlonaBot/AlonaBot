@@ -42,6 +42,7 @@ func (c *Catalog) resolveVisibility(ctx context.Context, parent *router.Invocati
 	if id != profile.Default {
 		trusted.ProfileId = id
 	}
+	trusted.ConfigPresetId = c.router.PresetForProfile(ctx, pluginID, id)
 	request := &pb.ToolVisibilityRequest{Context: trusted}
 	for _, candidate := range batch {
 		request.RouteIds = append(request.RouteIds, candidate.routeID)
