@@ -34,33 +34,14 @@
 
 ## 组件页面加载
 
-插件、Adapter 和 Agent 可以在 `plugin.yaml` 中声明静态页面：
-
-```yaml
-pages:
-  dir: frontend/dist
-  items:
-    - {id: mcp, title: MCP, icon: icons/mcp.svg, entry: mcp.html}
-    - {id: home, title: Home}
-```
-
-| 字段 | 规则 |
-| --- | --- |
-| `dir` | 必填，相对工程根的目录。打包时收录整个目录，只放可供页面读取的静态文件 |
-| `items` | 必填，至少一项 |
-| `id` | 组件内唯一，匹配 `^[a-z][a-z0-9_-]*$` |
-| `title` | 必须含非空白字符 |
-| `entry` | 相对 `dir` 的文件，缺省为 `index.html` |
-| `icon` | 可选，相对 `dir` 的文件 |
-
-路径用 `/` 分隔，不能是绝对路径，不能含 `.`、`..`、反斜杠和符号链接。
+插件、Adapter 和 Agent 在 `plugin.yaml` 的 `pages` 中声明静态页面，写法见[网页与 HTTP 接口](https://alonabot.github.io/docs/advanced/http#插件页面与页面套件)。
 
 ### 页面列表
 
 `GET /api/v1/packages` 在每个组件的 `pages` 中按声明顺序返回 `component_id`、`id`、`title`、`entry` 地址和可选的 `icon` 地址。
 
 - **保存用户的选择**：用组件 ID 和页面 ID，不要保存地址。
-- **标题的翻译**：按 `Accept-Language` 匹配，例如 `i18n/zh-CN.json` 中的 `{"pages":{"home":"首页"}}`。没有翻译时使用清单中的标题。
+- **标题的翻译**：按 `Accept-Language` 匹配组件的翻译，没有翻译时使用清单中的标题。
 
 ### 页面地址
 

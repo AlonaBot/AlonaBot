@@ -1,6 +1,6 @@
 # HTTP 入口与路由
 
-本页说明 Core 公开 HTTP 入口的监听与 Host 校验、插件响应头、Adapter 路由、容器内监听和远程访问，面向部署 Core 的运维者与编写 HTTP 路由的组件作者。
+本页说明 Core 公开 HTTP 入口的监听与 Host 校验、插件响应头、Adapter 路由和容器内监听，面向维护 HTTP 入口的贡献者与管理客户端作者。
 更新时机：监听与 Host 规则、插件响应头、代理凭证或容器监听变化时。
 
 Core 只有一个公开 HTTP 入口，管理接口、WebUI、插件路由和平台回调都经过它。
@@ -61,24 +61,12 @@ Core 统一处理 `/plugins/` 下的响应，包括 Core 自己返回的错误�
 
 ### Adapter 回调
 
-Adapter 按[接收平台的回调](https://alonabot.github.io/docs/develop/adapter-http#接收平台的回调)声明路由，对外地址为 `/plugins/<Adapter 包 ID>/...`，例如 OneBot 11 反向 WebSocket。它与插件共用[请求权限规则](authentication.md#私有插件路由认证)，默认私有：
+Adapter 的路由对外地址为 `/plugins/<Adapter 包 ID>/...`，例如 OneBot 11 反向 WebSocket。它与插件共用[请求权限规则](authentication.md#私有插件路由认证)，默认私有。组件如何声明路由见[接收平台的回调](https://alonabot.github.io/docs/develop/adapter-http#接收平台的回调)。
 
-- **完全公开**：显式声明 `.Permission(request.Anyone)`。
-- **平台签名校验**：声明 `.Permission(request.Check(verify))`。回调可以读取平台的 `Authorization`、方法、路径、原始查询串和远端地址，不能读取正文。`Decision` 零值表示拒绝，返回 403。
-
-`Bot.Handler` 独立监听时没有管理会话，`OwnPage` 和 `WebUI` 都视为不满足。
+Adapter 用 `Bot.Handler` 独立监听时没有管理会话，`OwnPage` 和 `WebUI` 都视为不满足。
 
 ## 容器内的监听
 
 官方镜像设置了 `ALONABOT_CONTAINER=1`，此时缺省监听改为 `0.0.0.0:7650`，`base_url` 仍为 `http://127.0.0.1:7650`。显式设置的 `listen` 优先。
 
-**端口只能发布到宿主机的 `127.0.0.1`。** 实际监听非回环地址、`base_url` 为本机 http 地址，且没有配置 `trusted_proxies` 时，Core 启动时输出一条 WARN 提醒这一点。首次领取令牌前的端口绑定要求见[管理认证](authentication.md#首次领取)。
-
-## 远程访问
-
-- **SSH 端口转发**：运行下面的命令，再打开本机地址。
-- **HTTPS 反向代理**：按[监听非回环地址](#监听非回环地址)配置 `base_url` 和 `trusted_proxies`。
-
-```fish
-ssh -N -L 7650:127.0.0.1:7650 user@host
-```
+实际监听非回环地址、`base_url` 为本机 http 地址，且没有配置 `trusted_proxies` 时，Core 启动时输出一条 WARN，提醒只把端口发布到宿主机的 `127.0.0.1`。部署方法见文档站的[安装](https://alonabot.github.io/docs/usage/install)与[通过域名访问](https://alonabot.github.io/docs/usage/settings#通过域名访问)。

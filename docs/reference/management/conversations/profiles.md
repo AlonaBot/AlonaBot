@@ -1,6 +1,6 @@
 # 配置文件与会话访问
 
-本页说明配置文件（Profile）的管理端点、指派规则、覆盖内容、聊天目录与会话访问，面向管理员与管理客户端作者。
+本页说明配置文件（Profile）的管理端点、指派规则、覆盖内容、聊天目录与会话访问，面向管理客户端作者与维护配置文件的贡献者。
 更新时机：配置文件端点、指派规则、会话访问判断或字段替换规则变化时。
 
 本页的路径省略 `/api/v1` 前缀。
@@ -46,14 +46,6 @@ Core 按以下顺序为会话选择配置文件：
 
 ```json
 {"instances": {"tg1": "work"}, "sessions": [{"session": "tg1:group:-100123", "profile": "work"}]}
-```
-
-命令行的最后一个参数不含冒号时，操作的是实例：
-
-```fish
-alonabot profile assign work tg1:group:-100123
-alonabot profile unassign tg1:group:-100123
-alonabot profile assign work tg1
 ```
 
 ## 插件开关与配置覆盖
@@ -146,7 +138,7 @@ Agent 也使用 `enabled`，缺省启用。关闭后，该配置文件下的会�
 它要求 `ProfileReplaceFieldRequest.admin_grant` 携带当前私有管理页请求的凭证：
 
 1. 请求依赖管理身份通过认证时，Core 签发 `X-Alonabot-Admin-Grant`。
-2. 插件在 handler 内用 `web.AdminGrant(r)` 读取凭证并传入。
+2. 插件在 handler 内[读取凭证](https://alonabot.github.io/docs/advanced/http#访问地址登录与管理员凭证)并传入。
 3. 请求返回后，凭证立即失效。
 
 凭证绑定插件与 Session 代次。只靠 `Anyone` 或 `Check` 通过的请求，以及转发给 WebUI 后台的请求，都没有凭证。

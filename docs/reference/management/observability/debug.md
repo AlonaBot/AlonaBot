@@ -1,7 +1,7 @@
 # 调试接口
 
-本页说明如何调用 Adapter 的操作、注入调试事件，面向开发 Adapter 的作者与排查问题的管理员。
-更新时机：调试端点、命令行参数或调试客户端字段变化时。
+本页说明如何调用 Adapter 的操作、注入调试事件，面向调试客户端作者与维护调试接口的贡献者。
+更新时机：调试端点或请求字段变化时。
 
 | 端点 | 作用 |
 | --- | --- |
@@ -13,23 +13,16 @@
 
 ## 调用 Adapter 操作
 
-| 操作范围 | 命令行 | 请求字段 |
-| --- | --- | --- |
-| 会话 `CHAT` | `alonabot adapter call <操作> --to 'tg1:group:-100123#45'` | `"to":"tg1:group:-100123#45"` |
-| 账号 `ACCOUNT` | `alonabot adapter call tg1 <操作>` | `"instance":"tg1"` |
+| 操作范围 | 请求字段 |
+| --- | --- |
+| 会话 `CHAT` | `"to":"tg1:group:-100123#45"` |
+| 账号 `ACCOUNT` | `"instance":"tg1"` |
 
 请求另外包含操作的 `name`、`version` 和 `params`。`to` 与 `instance` 同时出现、都省略或与操作范围不符时，返回 `INVALID_ARGUMENT`。
 
-```fish
-alonabot adapter actions tg1
-alonabot adapter call tg1 <操作> --params-file ./params.json
-```
-
-`alonabot adapter actions` 列出操作的声明。
-
 响应包含 `trace_id` 和 `payload`，失败时在 `error` 中给出 `code`、`message` 和 `details`。标准操作的 `params` 与 `payload` 使用 ProtoJSON，包括回执中的 `Target`。
 
-SDK 调试客户端的 `debug.Call.To` 为会话的 sid，`Instance` 只用于账号操作。
+命令行与 SDK 调试客户端调用同一端点，用法见 [CLI 参考](https://alonabot.github.io/docs/reference/cli#平台账号)与[测试运行中的 Core](https://alonabot.github.io/docs/advanced/testing#测试运行中的-core)。
 
 ### 命令菜单
 

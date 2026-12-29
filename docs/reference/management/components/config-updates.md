@@ -10,7 +10,7 @@
 
 普通配置页先保存 Pending，再应用。模型页保存后自动应用。插件、Agent、Adapter 与带后台进程的 WebUI 使用同一套规则。
 
-组件用代码写回自己的配置见[组件写回配置](config-writeback.md)。由库模式的宿主用代码提供的配置只能查看，不能编辑。
+由库模式的宿主用代码提供的配置只能查看，不能编辑。
 
 ## 端点一览
 
@@ -131,6 +131,15 @@ preparing → prepared → applying 或 restarting → applied
 - **错误详情**：响应中的原因已脱敏，完整错误保存在操作记录中，确定失败时还会写入 WARN 日志。
 
 开发组件提交时同步编辑文件。文件同步失败会保留错误，并阻止用旧文件启动。
+
+## 组件写回自己的配置
+
+SDK 的 [`UpdateConfig`](https://alonabot.github.io/docs/advanced/config#update-config) 通过组件的 Session 调用 [`core.config.patch`](../../../../contracts/proto/alonabot/v1/config.proto)，提交补丁和调用开始时的修订号。Core 从 Session 取得组件身份，因此组件只能修改自己的基础配置。
+
+- **只支持热更新**：改动含有 `restart` 字段时拒绝。
+- **不等待其他操作**：修订号已过期、已有 Pending，或组件正在执行管理操作时，返回 `FAILED_PRECONDITION`。
+- **部分成功**：已生效但同步编辑文件失败时，响应同时带有新的修订号和错误。
+- **与原请求无关**：写入属于组件的 Session，触发它的命令或 HTTP 请求取消后仍可能完成。
 
 ## 修订与回滚
 

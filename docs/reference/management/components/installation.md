@@ -1,6 +1,6 @@
 # 组件安装
 
-本页说明组件的安装来源、安装与启停端点、代次以及组件协议检查与升级，面向安装和维护组件的管理员与管理客户端作者。
+本页说明组件的安装来源、安装与启停端点、代次以及组件协议检查与升级，面向管理客户端作者与维护安装流程的贡献者。
 更新时机：安装来源、安装端点、代次行为或协议检查变化时。
 
 组件的安装与启停都由 Core 的管理服务执行。CLI 通过管理 API 操作：从 `--data-dir` 读取持久凭据，直连本机的监听地址，并沿用 `base_url` 的 Host。连接地址可用 `--admin-url` 覆盖。
@@ -9,15 +9,14 @@
 
 ## 安装来源
 
-| 来源 | 命令行 | 管理 API |
-| --- | --- | --- |
-| Core 主机上的归档 | `alonabot plugin install <归档>` 或 `--archive <归档>` | `Archive` |
-| 发行包随附的组件 | `alonabot plugin install <组件 ID>` | 用 `Archive` 指定随附归档 |
-| GitHub 最新 Release | `--source owner/repo` | `Source` |
-| GitHub 源码 | 无 | `Source` 与 `Build: true`，见[源码构建](source-build.md) |
-| 浏览器上传的归档 | 无 | `multipart/form-data`，见[上传归档](#浏览器上传归档) |
+| 来源 | 管理 API |
+| --- | --- |
+| Core 主机上的归档，包括发行包随附的组件 | `Archive` |
+| GitHub 最新 Release | `Source` |
+| GitHub 源码 | `Source` 与 `Build: true`，见[源码构建](source-build.md) |
+| 浏览器上传的归档 | `multipart/form-data`，见[上传归档](#浏览器上传归档) |
 
-命令行的位置参数、`--archive` 与 `--source` 互斥。
+命令行支持前两种来源，用法见 [CLI 参考](https://alonabot.github.io/docs/reference/cli)。
 
 ### 安装归档的选择
 
@@ -33,31 +32,15 @@
 
 ## 运行平台与适配器推荐
 
-组件工程的 `plugin.yaml` 可以限制运行平台，并推荐配套的 Adapter：
-
-```yaml
-platforms: [windows, linux/x64, macos/aarch64]
-adapters:
-  - qq:
-      source: github.com/example/qq
-      version: "^1.2.0"
-  - qq:
-      source: github.com/community/qq
-      version: ">=2.0.0"
-  - telegram
-```
+组件用 `plugin.yaml` 的 `platforms` 限制运行平台，用 `adapters` 推荐配套的 Adapter，写法见 [plugin.yaml 参考](https://alonabot.github.io/docs/reference/plugin-manifest#运行平台)。
 
 ### `platforms`
 
-- 只写系统名时，包含该系统的全部[发行目标](../../../../contracts/manifest/manifest.go)；`系统/架构` 只匹配这一个组合。
-- 可以使用别名：`macos` 即 `darwin`，`x64` 和 `x86_64` 即 `amd64`，`aarch64` 即 `arm64`。
-- 省略时不限制平台。静态 WebUI 的归档仍为 `any/any`。
 - 批量打包前检查全部目标。安装、启动、更新和回退时，Core 核对本机平台，不匹配时返回 501 / `UNSUPPORTED`。
 
 ### `adapters`
 
 - 只写平台名时，WebUI 从已配置的商店中查找该平台的 Adapter。
-- 指定某个实现时，必须同时写 `source` 和 SemVer 范围 `version`。同一平台的每个来源只能写一次。
 - 版本范围只用于比较同一来源的 Adapter。
 - 推荐列表不影响插件启用和消息订阅。
 
@@ -90,9 +73,7 @@ adapters:
 - **替换同类组件**：Agent、WebUI 和同一平台的 Adapter 各只能安装一个。没有 `Replace` 时返回 409 / `ALREADY_EXISTS`。替换会先卸载旧组件并保留它的数据；旧组件已启用时，新组件也会启用。
 - **替换 Adapter**：旧组件的实例配置会保留，但不会迁移给新组件。
 
-命令行会先列出这些影响，用 `--yes` 确认，用 `--replace` 允许替换。
-
-开发组件不能被替换。重新安装已卸载的组件时，来源和身份必须与保留的记录一致，否则返回 403 / `PERMISSION_DENIED`。仍保留着后台进程代次的 WebUI 不能换成静态 WebUI，除非用 `alonabot plugin uninstall --purge-data` 清除它的数据。
+开发组件不能被替换。重新安装已卸载的组件时，来源和身份必须与保留的记录一致，否则返回 403 / `PERMISSION_DENIED`。仍保留着后台进程代次的 WebUI 不能换成静态 WebUI，除非先用 `purge: 1` 卸载，清除它的数据。
 
 `Package.PublisherKeyID` 与 `Package.Signed` 只保留历史记录，新安装、更新或重装后分别为空和 `false`。
 
@@ -168,11 +149,11 @@ adapters:
 
 `purge` 决定清理范围，确认时会列出实际的清理对象：
 
-| `purge` | 命令行 | 删除内容 |
-| --- | --- | --- |
-| `0` | 缺省 | 只删除安装包，保留数据、配置与来源绑定 |
-| `1` | `--purge-data` | 另外删除代次、数据库与运行数据 |
-| `2` | `--purge` | 另外删除配置、安装绑定与它的 Adapter 实例 |
+| `purge` | 删除内容 |
+| --- | --- |
+| `0`（缺省） | 只删除安装包，保留数据、配置与来源绑定 |
+| `1` | 另外删除代次、数据库与运行数据 |
+| `2` | 另外删除配置、安装绑定与它的 Adapter 实例 |
 
 ### 代次
 
@@ -188,13 +169,9 @@ adapters:
 
 ## 组件协议与升级
 
-协议主版本低于 3 的插件、Agent、Adapter 和带后台进程的 WebUI 必须更新到协议 3.0：
+协议主版本低于 3 的插件、Agent、Adapter 和带后台进程的 WebUI 必须更新到协议 3.0。
 
-1. 备份整套新旧组件归档与状态目录。
-2. 运行 `alonabot plugin update <id> --archive <compatible-archive>`。
-3. 组件处于停用状态时，再运行 `alonabot plugin enable <id>`。
-
-更新保留配置与数据，并为使用路由快照的组件生成新快照。平台动作默认权限的变化与回退步骤见[组件协议 3.0 升级](../../../upgrading/upgrade-component-protocol-3.md)。
+更新保留配置与数据，并为使用路由快照的组件生成新快照。备份、更新与回退步骤见[组件协议 3.0 升级](../../../upgrading/upgrade-component-protocol-3.md)。
 
 ### 协议检查
 
@@ -255,19 +232,6 @@ WebUI 清单的 `admin_api_min_major` 到 `admin_api_max_major` 必须包含 3�
 
 安装或启用不兼容的 WebUI 返回 412 / `FAILED_PRECONDITION`，消息包含组件支持的范围、Core 当前的版本和更新说明。升级 Core 后，已启用但不兼容的 WebUI 停止提供管理页，访问首页会看到同样的说明。Core 与其他组件继续运行。
 
-**更新 WebUI**
+**更新**时换用兼容的归档，官方 WebUI 可以使用随附的新版本。原来已启用的 WebUI 更新后仍然启用，原来已停用的需要再启用。
 
-- 官方 WebUI，且随附版本更高：`alonabot plugin update alonabot-webui-admin --yes`
-- 使用本地归档：用新版 Core 的 CLI 执行 `alonabot plugin update <WebUI ID> --archive <兼容归档> --yes`
-
-原来已启用的 WebUI 更新后仍然启用；原来已停用的，再执行 `alonabot plugin enable <WebUI ID>`。客户端请求见[管理 API](../api.md)。
-
-**更新或回退被拒绝时**
-
-更新归档和回退目标的清单也必须包含 Admin API 3，否则返回 412，当前代次继续服务。更新时换用兼容的归档；回退时按以下步骤选择代次：
-
-1. 用 `GET /api/v1/plugins/{id}/generations` 查看保留的代次及其版本，确认目标包的清单包含 3。
-2. 执行 `alonabot plugin rollback <WebUI ID> <兼容代次 ID>` 查看影响。
-3. 确认后加 `--yes` 重试。
-
-没有兼容的保留代次时，用兼容归档更新。
+更新归档和回退目标的清单也必须包含 Admin API 3，否则返回 412，当前代次继续服务。回退前用 `GET /api/v1/plugins/{id}/generations` 查看保留的代次及其版本；没有兼容的代次时，改用兼容归档更新。
