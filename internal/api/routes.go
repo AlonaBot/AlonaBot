@@ -37,7 +37,6 @@ func (s *Routes) Handler(authentication *auth.Auth) http.Handler {
 	// 1. 在同一 ServeMux 中注册管理路由和未匹配时的响应。
 	mux := http.NewServeMux()
 	s.Configuration.Register(mux)
-	s.Configuration.SecretRoutes(mux, authentication)
 	s.Debug.Register(mux)
 	s.Access.RegisterAccess(mux)
 	s.Access.RegisterPolicies(mux)

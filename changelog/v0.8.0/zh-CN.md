@@ -38,6 +38,7 @@
 
 ### Removed
 
+- **管理权限变化**：Core 移除了直接查看密钥的开关和 `/api/v1/core/secret-reveal` 接口。所有已登录的管理会话都可读取已保存的密钥，即使旧配置中 `direct_secret_reveal` 为 `false`。管理客户端请用空请求体调用原有的 `POST` 读取接口，无需再次输入管理令牌。
 - Core 已移除 `Plugin.Raw()` 和 `SubPlugin.Raw()`。仍注册 Raw 路由的旧插件会启动失败。请升级 SDK，改用 `OnMessage()`，在事件路由上明确设置权限和优先级后重新构建。要跳过已消费的命令和文本匹配，可加上 `.Rule(rule.NotCommand())`。 ([#591](https://github.com/AlonaBot/AlonaBot/pull/591))
 
 ### Fixed
