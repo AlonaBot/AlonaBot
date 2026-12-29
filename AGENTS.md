@@ -37,7 +37,7 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 | 新增或修改代码注释 | [注释技能](.agents/skills/alonabot-code-commenting/SKILL.md)、[包文档与注释](docs/agent/standards/comments.md) | 包文档、文档注释、字段与 step 注释符合现状 |
 | 命名或在注释、文档中使用领域词 | [术语表](docs/agent/concepts/glossary.md)、[命名与常量](docs/agent/standards/naming.md) | 用表中叫法；新概念已补进术语表 |
 | 选择测试、复现失败或记录验证 | [测试技能](.agents/skills/alonabot-test/SKILL.md)、[测试提交规则](docs/agent/standards/tests.md)、[按影响范围选择测试](docs/agent/development/verification.md#按影响范围选择测试) | 新增的提交测试属于核心契约类别；其余写在 `*_local_test.go` |
-| 审查分支、commit 或 PR | [审查技能](.agents/skills/alonabot-review/SKILL.md) | 行为与规范两轴，问题有位置、影响和修复方案 |
+| 审查分支、commit 或 PR | [审查重点](REVIEW.md)、[审查技能](.agents/skills/alonabot-review/SKILL.md) | 行为与规范两轴，问题有位置、影响和修复方案 |
 | 准备或更新 PR、诊断 GitHub Actions | [PR 技能](.agents/skills/alonabot-pr/SKILL.md)、[提交 PR](CONTRIBUTING.zh-CN.md#提交-pr)、[GitHub Actions](docs/agent/development/github-actions.md) | 授权、模板、当前 head 的检查及真实未运行项 |
 | 修改文档、AGENTS/CLAUDE 或仓库技能 | [文档技能](.agents/skills/alonabot-docs/SKILL.md) | 权威单一、链接与锚点有效 |
 | 编写官方插件、Adapter、Agent 或示例 | [组件开发文档](https://alonabot.github.io/docs/tutorial/project)、[Adapter 开发](https://alonabot.github.io/docs/develop/adapter)、[消息模型](docs/reference/message/model.md)、[出站消息](docs/reference/message/outbound.md)、[Session 与调用](docs/reference/protocol/session.md) | 依赖、存储与常驻内存符合指南 |

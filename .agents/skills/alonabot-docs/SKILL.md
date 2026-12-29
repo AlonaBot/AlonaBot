@@ -19,6 +19,7 @@ description: 修改 AlonaBot 文档、AGENTS/CLAUDE 或仓库技能时使用；�
 - 管理 API 与运行管理：[`docs/reference/management/`](../../../docs/reference/management)；管理认证与登录：[管理认证](../../../docs/reference/management/access/authentication.md)；调优参数缺省值：[`internal/shared/tune/params.go`](../../../internal/shared/tune/params.go)，文档写参数名并链接[调优参数](../../../docs/reference/management/access/tuning.md)。
 - 组件作者的 SDK 用法：[组件开发文档](https://alonabot.github.io/docs/tutorial/project)与 `sdk/` 下各声明的 go doc 注释，本仓库不另写 SDK 用法页；Core 侧的消息与 Agent 契约：[`docs/reference/message/`](../../../docs/reference/message)、[`docs/reference/agent/`](../../../docs/reference/agent)。
 - 打包与发布：[发行维护](../../../docs/agent/releasing.md)。
+- 审查时先看什么、哪些意见不用提：[REVIEW.md](../../../REVIEW.md)，编码规则仍写在规范页。
 - 贡献流程：[CONTRIBUTING](../../../CONTRIBUTING.zh-CN.md)；版本变化：[changelog](../../../changelog/README.zh-CN.md)。
 - 代理入口：根 [AGENTS.md](../../../AGENTS.md) 只放路由与必要红线，`CLAUDE.md` 保留薄引用；重复的项目流程写成 `.agents/skills/alonabot-*/SKILL.md`。
 - 安装、使用和日常运维由文档站 [AlonaBot/alonabot.github.io](https://github.com/AlonaBot/alonabot.github.io) 维护，本仓库只链接。
