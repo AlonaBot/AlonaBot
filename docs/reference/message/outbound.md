@@ -1,27 +1,11 @@
 # 出站消息
 
-本页说明插件如何查询目标支持的消息格式、发送与编辑消息，Core 与 Adapter 的发送预检和出站协议字段，文本与 Markdown 的写法及出站渲染，以及物理回执与原始片段下标的关联规则，面向发送消息的插件作者、编写出站 Hook 的组件作者与实现消息能力和 Sender 的 Adapter 作者。
-更新时机：格式描述、预检规则、发送入口、出站协议字段、文本片段、Markdown 渲染、BeforeSend 格式处理、回执结构或片段下标规则变化时。
+本页说明出站消息的格式目录、发送与编辑预检、出站协议、Markdown 渲染，以及回执与原始片段下标的关联规则，面向维护消息链路、SDK 与 Adapter 契约的贡献者。
+更新时机：格式描述、预检规则、出站协议字段、Markdown 渲染、BeforeSend 格式处理、回执结构或片段下标规则变化时。
 
-交互回合用当前 Handler 的 Context 查询目标并发送。定时任务使用已保存的 SID，通过包级入口独立查询或发送。两种查询都沿用发送权限。Context 方法保留可信父调用、Actor 和原目标回复许可。
+插件如何查询格式、发送、编辑和流式输出见文档站的[消息进阶](https://alonabot.github.io/docs/advanced/messaging)，Adapter 如何实现发送接口与声明格式见[消息发送与格式声明](https://alonabot.github.io/docs/develop/adapter-messaging)。
 
-```go
-description, err := c.MessageFormats(c.Session())
-if err != nil {
-    return err
-}
-// description.Formats、Extensions 和 Combinations 可供本轮工具描述使用。
-_, err = c.Send(content, send.Options{ReplyConfig: true})
-return err
-```
-
-包级格式查询用 `send.MessageFormats(ctx, sid)`。发送的格式和组合检查由 Core 与 Adapter 的冻结注册表执行。检查拒绝时读取发送返回的错误及已有回执。
-
-## 包级发送与 Context 发送
-
-`sdk/send` 提供 `To`、`Text`、`Edit`、`Delete`、`MessageFormats` 和 `Options`。`send` 包级函数发起独立调用，Context 的 `Send`、`SendText` 等方法关联 Handler 的 inbound、Trace、权限、取消和期限。发送接收可选的 `send.Options`，部分成功同时返回已有回执和错误。`MessageFormats(sid)` 返回目标的可发送格式、平台扩展和组合规则。
-
-把实例写进会话 SID，直接发送并处理回执和错误。片段与 SID 的构造见[消息片段与会话 SID](model.md)，回复配置与默认目标见[回复](https://alonabot.github.io/docs/tutorial/messages#回复)与[回复配置](#回复配置)。
+格式查询与发送使用相同的目标准入规则。`sdk/send` 的包级函数发起独立调用。Handler 的 Context 方法则关联入站事件，保留可信父调用、Actor、权限、取消与期限。
 
 ## 标准格式
 
@@ -33,21 +17,19 @@ return err
 
 ### 格式状态与媒体来源
 
-描述 JSON 使用 snake_case。标准格式版本为 1；未声明的格式状态为 `unknown`，已声明的 `supported`/`unsupported` 保留。检查 `Capability.Name` 时使用 `message.SendCapability`。
+描述 JSON 使用 snake_case。标准格式版本为 1；没有声明的格式状态为 `unknown`。
 
 缺少格式声明的 Adapter，发送能力的 `TextLimit` 仍返回到 text/markdown，状态保持 `unknown`。
 
 `Sources` 使用 `https_url`、`media_ref`、`incoming`、`inline_base64`；Agent 将 `incoming` 显示为 `attachment`，并按管理员策略提供 `local_path`。
 
-校验 `send_message` 的媒体来源字段时，可用 `message.SourceAttachment` 和 `message.SourceLocalPath` 匹配这两个名称。
-
 `Sources` 缺省表示来源未知；`TextLimit`、`ButtonLabelLimit` 缺省表示未声明，存在时保留 SDK 的计量单位。同账号转发入站媒体时，Core 可为 Adapter 将来源解析为 `platform_file`。
 
 ## 扩展目录
 
-扩展目录保留完整名称、版本、用途、载荷 Schema、载荷例子和 AdapterID。Agent 将载荷例子包装为 `{"parts":[{"type":"<name>","version":1,"payload":{...}}]}`。
+扩展目录保留完整名称、版本、用途、载荷 Schema、载荷例子和 AdapterID。Agent 把载荷例子包装为 `{"parts":[{"type":"<name>","version":1,"payload":{...}}]}`。
 
-校验 part 字段时，可使用 `message.PartFieldType`、`message.PartFieldVersion` 和 `message.PartFieldPayload`。组合说明列出规则名、涉及的格式和发送例子。平台通过 `Registry.WithCheck` 执行实际判定。
+组合说明列出规则名、涉及的格式和发送例子，实际判定由 Adapter 登记的检查方法执行。
 
 ## 发送预检
 
@@ -61,25 +43,15 @@ return err
 
 ## 编辑正文
 
-编辑正文须恰为一条 text 或一条已声明 extension，可附既有 buttons；文本编辑的原消息 ID、实例编辑能力与回复修饰条件保持原样。Core 完成资源门禁和准备后调用一次 `Editor.Edit`，平台返回的回执与错误同时保留。
+编辑正文须恰为一条 text 或一条已声明的 extension，可以附带既有 buttons。Core 完成资源检查和准备后，只调用一次 `Editor.Edit`，平台返回的回执与错误同时保留。
 
 ### 流式回复
 
-`c.Stream(next)` 按发送顺序返回 `[]message.StreamMessage`。即使返回错误，也应先处理已有条目。按消息遍历 `Results` 可依次取得首发和每次编辑的回执：
+SDK 在 `Stream` 中把增量合并为若干次发送和编辑，每次编辑提交完整前缀。
 
-```go
-messages, err := c.Stream(next)
-for _, m := range messages {
-    for _, result := range m.Results {
-        recordReceipt(m.Ref, result)
-    }
-}
-return err
-```
-
-每条消息的 `Text` 包含已生成的正文。编辑节流会合并增量，每次编辑提交完整前缀。只有 `SendAccepted` 更新 `Accepted`，取消同时到达时也保留该确认。最后一次请求返回 `SendUnknown` 时，`Unknown` 为真。例如首发「今天」成功，编辑为「今天下雨」的结果未知，`Accepted` 仍为「今天」。
-
-平台未声明编辑能力时，SDK 缓冲到 `io.EOF` 后按文本限额分条发送，每条的 `Accepted` 为全文或空串。调用取消时，SDK 仍把回调已返回的增量填入当前消息，超出限额的部分按相同规则拆成后续条目。缓冲期间取消或回调报错时，全部缓冲正文也按此规则拆分。未发送的条目只含 `Text`，`Ref`、`Accepted` 和 `Results` 为空，`Unknown` 为假。
+- **确认范围**：只有平台明确接受的请求更新 `Accepted`。例如首发「今天」成功，编辑为「今天下雨」的结果未知，`Accepted` 仍为「今天」，`Unknown` 为真。
+- **不能编辑的平台**：SDK 缓冲到 `io.EOF`，再按文本限额分条发送。
+- **取消或回调报错**：已经返回的增量仍按限额拆分并写入结果。没有发送的条目只含 `Text`。
 
 ## 协议字段
 
@@ -107,43 +79,57 @@ Store 只读补齐授权 MIME 并保留来源类别和 token，预检状态与�
 
 ### 回复配置
 
-`ReplyConfig` 请求平台长消息转发阈值。Core 只给命令路由的首条配置反馈自动添加提及、引用和前缀，包括命令用法和拒绝提示。普通事件、Raw 订阅和派生服务调用保留显式消息段及发送选项。
+| 选项 | 作用 |
+| --- | --- |
+| `ReplyConfig` | 请求平台的长消息转发阈值。命令的首条反馈（包括用法和拒绝提示）还会自动加上提及、引用和前缀 |
+| `ForwardConfig` | 只请求转发阈值，不影响后续命令反馈的首条修饰。`Stream` 的每段首次发送都使用它 |
 
-生成正文（包括 `/ask` 的回答）用 `send.Options{ForwardConfig: true}` 只请求转发阈值。`Stream` 的每段首次发送也采用此选项，后续命令反馈仍有首条修饰资格。两种选项缺省关闭，均要求可信原会话。显式正数 `ForwardThreshold` 优先，正文超过阈值且平台支持时才合并转发。旧 Core 忽略 `forward_config`，应先升级 Core。
+两个选项缺省关闭，都要求可信的原会话。显式的正数 `ForwardThreshold` 优先。正文超过阈值且平台支持时才合并转发。旧版 Core 忽略 `forward_config`，应先升级 Core。
+
+普通事件、Raw 订阅和派生服务调用不会自动添加修饰，只保留显式的消息段与发送选项。
 
 ## 文本格式与出站渲染
 
-### 文本与 Markdown
+### 出站渲染
 
-普通文本用 `message.Text("原文")`，通用 Markdown 用 `message.Markdown("**原文**")`。已有富文本实体可继续通过 `message.TextSegment{Text: text, Entities: entities}` 发送。
+Core 在出站 Hook 之前统一渲染通用 Markdown，并应用回复前缀。
 
-Telegram MarkdownV2 等平台方言通过对应 Adapter 声明的 Action 发送，方言参数留在该 Action 的载荷中。
+| 目标实例 | 处理 |
+| --- | --- |
+| 支持 `message.markdown` | 核对格式策略后渲染为富文本，用 `TextSegment.core_markdown` 标记来源。图片和原始 HTML 返回 `UNSUPPORTED` |
+| 不支持 `message.markdown` | 降级为纯文本片段，再按 `text` 策略核对 |
+
+`core_markdown` 是内部字段，不出现在目录 Schema 中。Telegram MarkdownV2 等平台方言不经过这一步，由对应 Adapter 声明的动作发送。
 
 ### BeforeSend 与富文本
 
-普通 BeforeSend 接收已渲染的富文本及已加入的回复前缀。Core 每次收到 Hook 回包都会清除外部 `core_markdown`，仅为等值往返或唯一匹配的原文本恢复通用 Markdown 归属；正文改写后若仍需 Markdown 策略，Hook 返回显式 `message.Markdown(...)` 让 Core 重新渲染。
+BeforeSend 接收已渲染的富文本，以及已加入的回复前缀。每次 Hook 返回后，Core 依次处理：
 
-最终链的格式与限额检查见[发送预检](#最终链检查)。
+1. 补齐引用目标。
+2. 清除外部传入的 `core_markdown`。
+3. 内容没有变化，或能唯一匹配到原文本时，恢复 Markdown 标记。
 
-### 出站渲染
-
-Core 在出站 Hook 前统一处理通用 Markdown 并应用回复前缀。目标实例支持 `message.markdown` 时，Core 核对 Markdown 格式策略后将其渲染为带 `TextSegment.core_markdown` 归属的富文本，图片和原始 HTML 返回 `UNSUPPORTED`；目标实例不支持 `message.markdown` 时，Core 自动将通用 Markdown 降级为普通纯文本片段，交由后续 `text` 策略核对。每次 Hook 回包先补齐引用目标，再清除外部标记并从可追溯原文恢复归属；目录 Schema 隐藏该内部字段。`AdapterSendRequest` 只携带实例、目标、链和代次。
-
-Core 与 Adapter SDK 须配套构建。
+Hook 改写正文后仍需要 Markdown 策略时，应返回 `message.Markdown(...)`，由 Core 重新渲染。最终链的检查见[发送预检](#最终链检查)。
 
 ### 文本片段协议
 
-`TextSegment` 已删除的 `format` 字段在 [message.proto](../../../contracts/proto/alonabot/v1/message.proto) 中保留为 reserved。普通文本使用 `text`，富文本加上 `entities`，通用 Markdown 使用独立的 `Segment.markdown`。仍带该字段的二进制 Protobuf 消息链可以读取，该字段作为未知字段处理。
+普通文本使用 `text`，富文本加上 `entities`，通用 Markdown 使用独立的 `Segment.markdown`。
+
+`TextSegment` 已删除的 `format` 字段在 [message.proto](../../../contracts/proto/alonabot/v1/message.proto) 中保留为 reserved。仍带该字段的二进制消息链可以读取，该字段作为未知字段处理。
 
 ## 发送回执与片段关联
 
 ### 保留原始片段下标
 
-需要将物理回执关联回原始 parts 时，交互发送用 `c.Send(content, send.Options{KeepSegmentIndexes: true, ForwardConfig: true})` 保留平台转发阈值，定时发送用 `send.To(ctx, sid, content, send.Options{KeepSegmentIndexes: true})`。
+`send.Options.KeepSegmentIndexes` 设置 `SendRequest.keep_segment_indexes`，要求 Core 把物理回执关联回调用方的原始片段。
 
-启用 `KeepSegmentIndexes` 后，Core 为交互与无父调用的包级发送都跟踪原始片段下标。Core 自动添加的引用、提及和独立前缀没有调用方来源；修改已有文本保留其来源，按阈值封装的 forward 关联全部被封装的原始片段。每项物理结果、状态和错误完整保留。AfterSend、调试观察与回复修饰记账继续接收实际发送链及其内部平台下标。
+| 内容 | 关联的原始片段 |
+| --- | --- |
+| Core 自动添加的引用、提及和独立前缀 | 无 |
+| 被 Core 修改的文本 | 原来的片段 |
+| 按阈值合并的转发 | 被合并的全部片段 |
 
-`SendRequest.keep_segment_indexes` 由 `send.Options.KeepSegmentIndexes` 设置。
+AfterSend、调试观察与回复修饰记账仍使用实际发送链和其中的下标。
 
 #### BeforeSend 改链限制
 
@@ -151,13 +137,13 @@ Core 对每个 BeforeSend 回传先执行既有的无副作用归一化与校验
 
 等值回传与无 Hook 路径保留原下标映射；首次非等值改链（包括仅改 caption）返回 FAILED_PRECONDITION：`rich receipt attribution unavailable after BeforeSend rewrite`，在按钮签发、媒体租约和平台投递前终止，并返回 REJECTED 回执。
 
-多个 Hook 中首个改链即拒绝，后续恢复原内容的 Hook 不再执行。普通 Send、SendTo、SendText 和 Stream 保持现有调用前提和 Hook 改链行为；需要原始 parts 回执的富消息发送须显式传入此选项。
+多个 Hook 中首个改链即拒绝，后续恢复原内容的 Hook 不再执行。没有启用该选项的发送不受此限制。
 
 ### 发送模式与优先顺序
 
 同一逻辑消息只使用一种发送路径：`SendPlanner.SendPlan`、`ChainSender.SendChain`、单段 Sender，按此顺序选择。整链或计划失败不会退回下一路径重发。整链和计划通过 `Registry.Support` 声明支持的标准格式，单段发送仍按实例方法推导支持情况。
 
-计划的每项 `SendOperation` 包含原始顶层下标和执行回调。所有下标须恰好归属于一项计划操作，计划创建只能校验和分组；读取媒体、展开平台引用及写入平台属于相应的执行回调。SDK 依序执行，在失败或取消后标记未尝试项。媒体可以通过 `Context.OpenMedia` 或 `adapter.OpenMedia` 按当前操作的上下文分块读取。
+计划的每项 `SendOperation` 包含原始顶层下标和执行回调。所有下标须恰好归属于一项计划操作，计划创建只能校验和分组；读取媒体、展开平台引用及写入平台属于相应的执行回调。SDK 依序执行，在失败或取消后标记未尝试项。
 
 ### 整链发送与片段下标
 
@@ -165,15 +151,16 @@ Core 对每个 BeforeSend 回传先执行既有的无副作用归一化与校验
 
 严格原片段回执也只重映射 Adapter 已提供的下标。只返回顶层 ID 或省略相关片段明细时，整体回执仍保留，相应回复编辑修饰与原片段关联缺失。独立 Sender 的顶层片段映射由 SDK 分发补齐。
 
-### 逻辑发送与物理回执
-
-一次逻辑发送使用 `adapter.NewReceipt(to)`。每次物理操作执行后 `Add(part)` 自动分配连续的 PartIndex，并复制 SegmentIndexes 和 PlatformMessageIDs 作为记录时的快照；调用方可复用输入缓冲，Error 对象、ID 不可用标记及其他字段保留原有语义。
-
-若失败导致执行中止，以剩余操作的片段下标分组调用 `MarkNotAttempted(groups...)`。
-
 ### 回执汇总
 
-`Result(acceptedAt, capabilitiesUsed)` 保留全部操作回执：全部接受为 accepted，部分接受为 partial，无接受且存在未知为 unknown，其余为 rejected。
+一次逻辑发送的结果保留全部物理操作的回执，状态按以下规则汇总：
+
+| 物理操作 | 汇总状态 |
+| --- | --- |
+| 全部接受 | accepted |
+| 部分接受 | partial |
+| 没有接受，且有未知 | unknown |
+| 其余 | rejected |
 
 逻辑发送结果按首次出现顺序去重已接受消息 ID，以第一个为主 ID；对同一消息的 markup 更新仍保留独立物理回执，相册 ID 顺序保持不变，并同时返回首个操作错误。
 

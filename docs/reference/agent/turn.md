@@ -1,26 +1,32 @@
 # 主动对话与轮次句柄
 
-插件决定何时接话，Agent 按目标会话选择人格、记忆、前文、模型、Skills 和工具，并自动发送。只需一次模型请求或自行组织工具任务时，选用 [Generate 或 Run](generate-run.md)。独立 Run 使用开放给 Agent 的工具，不读写聊天历史。
+本页说明 `agent.turn.*` 服务的提交、控制、状态与交付规则，面向实现 Agent 组件与维护 SDK 的贡献者。
+更新时机：轮次服务、状态、事件、保留期或交付规则变化时。
 
-```go
-handle, err := turn.Run(c, turn.Request{
-    Instruction: "根据当前群聊自然接话，没必要时保持沉默。",
-})
-if err != nil {
-    return err
-}
-return rememberTurn(handle.ID())
-```
+插件决定何时接话。Agent 按目标会话选择人格、记忆、前文、模型、Skills 和工具，并自动发送回复。调用方法见文档站的[主动对话轮次](https://alonabot.github.io/docs/advanced/agent-sdk#主动对话轮次turnrun-与句柄)，字段见 [`sdk/agent/turn`](https://pkg.go.dev/github.com/AlonaBot/AlonaBot/sdk/agent/turn) 的 go doc。
 
-传入聊天 Handler 的 `c` 时，SDK 从 `Session()` 取聊天 SID；显式 `Session` 优先。定时任务须指定 `Session`。缺省目标由服务根据可信父调用解析。后台任务按插件权限执行，群目标只用公共前文。`Input` 放真实事件的 `message.Chain`，`Instruction` 仅本轮有效，避免记成成员发言。`Metadata` 供 [BeforeAgentRun](hooks.md) 读取，不进入提示词。
+## 提交
 
-提交、FollowUp 和 Steer 在调用前为图片、视频、语音、文件及转发和引用快照中的 Incoming、MediaRef 向 `@agent` 授权。SDK 只替换副本中的 token，授权失败直接返回。服务端将 `input` 的原生 JSON 解码为 `message.Chain`，入队时确保媒体在调用结束后仍可读取。
+- **目标会话**：请求中的 `Session` 优先。省略时，SDK 从聊天 Handler 取得，服务也可以从可信父调用解析。定时任务必须指定。
+- **后台任务**按插件权限执行。目标是群聊时只使用公共前文。
+- **`Input`** 保存真实事件的消息链。`Instruction` 只在本轮有效，不会记成成员发言。
+- **`Metadata`** 交给 [`BeforeAgentRun`](hooks.md)，不进入提示词。
 
-## 观察和控制
+提交、`FollowUp` 和 `Steer` 之前，SDK 为消息链中的媒体向 `@agent` 授权，包括转发和引用快照中的媒体。SDK 只替换副本中的令牌，授权失败时直接返回错误。
 
-提交成功后由 Agent 持有任务。同一实际会话串行执行，工具提交同会话后续任务后须先返回，再由其他调用等待结果。`/new` 使旧轮次及其后续提交失效。插件重载后用 `turn.Get(ctx, id)` 重新关联；任务与最终结果只保留在 Agent 进程内。结果保留期从轮次结束时起算，期间可重复调用 `handle.Result(ctx)`。`Events` 与 `Cancel` 均返回 `(turn.Status, error)`。
+Agent 把 `input` 解码为 `message.Chain`。媒体必须在提交调用结束后仍可读取，因此要在入队时处理好它们的有效期。
 
-服务前缀为 `@agent/agent.turn.`。下表省略 `turn.` 包名，引用和追加请求均以 `run_id` 定位。
+## 执行与保留
+
+- **归属**：提交成功后，任务由 Agent 持有。
+- **顺序**：同一会话的轮次串行执行。工具在同一会话提交后续轮次后必须先返回，再由其他调用等待结果，否则会互相等待。
+- **`/new`** 使旧轮次及其后续提交失效。
+- **插件重载**后用保存的 ID 重新关联。
+- **保留期**从轮次结束时起算，期间可以重复读取结果。任务与结果只保存在 Agent 进程内，Agent 重启后不能再查询。
+
+## 服务
+
+服务前缀为 `@agent/agent.turn.`，引用和追加请求都用 `run_id` 定位。
 
 | 操作与后缀 | JSON 输入 → 输出 | 语义 |
 | --- | --- | --- |
@@ -33,8 +39,32 @@ return rememberTurn(handle.ID())
 | `FollowUp` / `follow_up` | Addition → Reference | 在原会话排队，继承自动交付，返回新 ID |
 | `Steer` / `steer` | Addition → SteerReceipt | `accepted` 已接收，`rejected` 拒绝时由调用方决定下一步 |
 
-`queued`、`running` 分别表示排队、运行。终态为 `completed`、`silent`、`failed`、`cancelled`、`interrupted`。`silent` 表示明确选择沉默，异常空响应按失败处理。`interrupted` 描述已知中断，跨 Agent 重启查询需另行支持。
+### 状态
 
-事件复用 `agent.TextDelta`、`agent.ToolStarted`、`agent.ToolFinished`；`OutputReady` 提供候选 `Text`，`Sent` 提供 `Delivery`，`Ended` 提供终态 `Status`。`Result.Run` 保留完整候选文本、步骤及已知用量，`Model` 为实际最终模型。`Deliveries` 按顺序保留各段文本、平台接受的消息句柄和失败原因。对话历史只记平台实际接受的内容。
+| 状态 | 含义 |
+| --- | --- |
+| `queued`、`running` | 排队、运行 |
+| `completed` | 正常完成 |
+| `silent` | 明确选择沉默。异常的空响应按失败处理 |
+| `failed`、`cancelled` | 失败、已取消 |
+| `interrupted` | 已知的中断 |
 
-用 `errcode.Of(err)` 区分 `PermissionDenied`（无权）、`NotFound`（轮次过期或不存在）与 `Unavailable`（服务中断）。服务尚未注册时 Core 也会返回 `NotFound`，见[可用状态](README.md#可用状态)。
+### 事件与结果
+
+事件沿用 Run 的文本与工具事件，另外增加三种：
+
+| 事件 | 携带 |
+| --- | --- |
+| `output_ready` | 准备发送的候选文本 |
+| `sent` | 一次投递的结果 |
+| `ended` | 终态 |
+
+结果把候选输出与投递记录分开保存。投递记录按顺序列出各段文本、平台接受的消息句柄和失败原因。**对话历史只记录平台实际接受的内容。**
+
+### 错误
+
+| 错误 | 含义 |
+| --- | --- |
+| `PermissionDenied` | 不是创建该轮次的插件，或没有权限 |
+| `NotFound` | 轮次已过期或不存在，也可能是[服务没有注册](README.md#可用状态) |
+| `Unavailable` | 服务中断 |
