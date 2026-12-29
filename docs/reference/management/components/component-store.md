@@ -1,74 +1,129 @@
 # 组件商店
 
-本页说明官方 WebUI 后台的组件商店索引、读取线路、检索排序、快照缓存、Release 预览、收录检查与远端请求上限，面向 WebUI 维护者与商店源维护者。
+本页说明官方 WebUI 后台的组件商店索引、读取线路、检索排序、快照缓存、收录检查与远端请求上限，面向 WebUI 维护者与商店源维护者。
 更新时机：商店路由、索引格式、缓存规则或安全上限变化时。
 
-官方 WebUI 将自己的数据保存在其受管 SQLite 中。下列后台路由均相对于 `/plugins/alonabot-webui-admin`，沿用管理认证与 CSRF，响应带 `Cache-Control: no-store`。组件安装与更新仍调用 Core 管理 API。
+商店由官方 WebUI 的后台提供，代码在 WebUI 仓库的 [`internal/catalog`](https://github.com/AlonaBot/alonabot-webui/tree/main/internal/catalog)。本页的路由都相对于 `/plugins/alonabot-webui-admin`，使用管理认证，响应不缓存。
 
-## 商店索引
+商店只负责查找组件，安装与更新仍调用 Core 的[管理 API](installation.md)。
 
-使用 `GET /store?source=AlonaBot/plugin-store&mirror=auto&role=plugin&q=&sort=stars&offset=0&limit=9&refresh=false`。
+## 索引来源
 
-商店读取源仓库 `index` 分支上的 `store.json`，这是该仓库 CI 生成的快照（见 [plugin-store README](https://github.com/AlonaBot/plugin-store#readme)），不逐条调用 GitHub API 或下载归档。
+商店源是一个 GitHub 仓库，缺省为 `AlonaBot/plugin-store`。仓库中有两份索引：
 
-适配器条目可带 `adapter_id`。安装插件时，WebUI 先按平台精确匹配本地适配器，包括已停用和自行开发的实现。缺少本地实现时，WebUI 汇总所有已配置商店中 `role` 为 `adapter` 且 `adapter_id` 匹配的条目，按仓库去重。旧快照缺少该字段时仍可手动安装。用户勾选候选后再通过[安装预览](installation.md#安装预览)核对归档的角色、平台、来源和版本。
+| 文件 | 内容 |
+| --- | --- |
+| 默认分支的 `index.json` | 维护者审核后收录的仓库、角色与标签，见[索引格式](https://github.com/AlonaBot/plugin-store/blob/main/docs/index-format.md) |
+| `index` 分支的 `search.json` | 由仓库 CI 生成的检索快照，包含组件的展示信息 |
 
-## 读取线路
+WebUI 只读取 `search.json`，不逐个访问 GitHub API，也不下载归档。它只接受版本 2 的快照，并忽略：
 
-`mirror` 选择读取线路：`auto`（缺省）同时请求 `https://raw.githubusercontent.com/<source>/index/store.json` 与 `https://cdn.jsdelivr.net/gh/<source>@index/store.json`，取先成功者。
+- 仓库名或角色不合法、没有组件 ID 的条目。
+- 不在 `https://raw.githubusercontent.com/<组件仓库>/` 下的图标，条目本身保留。
 
-`github` 或 `jsdelivr` 只用对应地址。
+源列表保存在浏览器中。用户清空列表后保持为空，不会恢复缺省源。
 
-https 地址前缀拼在 raw 地址之前（GitHub 加速服务的用法）；其他值返回 400 / INVALID_ARGUMENT。
+## 查询商店
 
-## 索引条目与请求参数
+`GET /store`，例如：
 
-仓库或角色不合法的条目被丢弃，非 `data:image/` 的图标被去掉。`source` 必须为 `owner/repo`，显式指定非负 `offset` 与正整数 `limit`；role 为空或 plugin/adapter/agent/webui。
+```text
+/store?source=AlonaBot/plugin-store&mirror=auto&role=plugin&q=&sort=stars&offset=0&limit=9&refresh=false
+```
 
-## 商店响应
+| 参数 | 说明 |
+| --- | --- |
+| `source` | 必填，`owner/repo` |
+| `offset`、`limit` | 必填，`offset` 不小于 0，`limit` 大于 0 |
+| `mirror` | [读取线路](#读取线路)，缺省 `auto` |
+| `role` | `plugin`、`adapter`、`agent` 或 `webui`，省略时不筛选 |
+| `q` | 搜索词，在名称、说明、仓库、作者与标签中查找，不区分大小写 |
+| `tag` | 标签，可以重复，条目必须包含全部标签。不区分大小写，忽略开头的 `#` |
+| `sort` | `stars`（缺省）按星标从多到少，星标未知的排在最后；`name` 按名称升序 |
+| `refresh` | `true`（缺省）重新读取快照，`false` 使用[缓存](#快照缓存) |
 
-响应包含 `source`、`fetched_at`、`stale`、`items`、`total` 与 `counts`（all 及四种角色）。items 包含 `repo,role,tags,id,name,version`，可选 `description,author,stars,icon_url`；stars 缺省表示未知，0 保持为 0。
+参数无效时返回 400 / `INVALID_ARGUMENT`。
 
-默认源为 `AlonaBot/plugin-store`；源列表在浏览器持久化，主动清空后保持空列表。
+### 响应
 
-## 搜索与排序
+| 字段 | 说明 |
+| --- | --- |
+| `source`、`fetched_at` | 商店源与快照的读取时间 |
+| `stale`、`error` | 本次刷新是否失败，以及失败原因 |
+| `items` | 当前页的条目 |
+| `total` | 应用全部筛选后的条目数 |
+| `counts` | 按搜索词和标签筛选后，全部（`all`）与各角色的条目数，不受 `role` 影响 |
 
-搜索对 name、description、repo、author 与空格连接的 tags 做不区分大小写的子串匹配，缺失值按空串处理。counts 在搜索后、role 筛选前计算，total 在角色筛选后计算。
+每个条目包含 `repo`、`role`、`tags`、`id`、`name`、`version`，以及可选的 `adapter_id`、`description`、`author`、`stars` 和 `icon_url`。没有 `stars` 表示未知，与 0 不同。
 
-默认或空 `sort=stars` 将已知星标数降序排列，未知值随后；`sort=name` 按名称不区分大小写升序，同值保留索引顺序，其他排序值返回 400 / INVALID_ARGUMENT。WebUI 每页显示九张卡片，搜索、角色或排序变化后回到第一页。
+### 读取线路
 
-## 刷新与快照
+| `mirror` | 读取地址 |
+| --- | --- |
+| `auto` | 同时请求以下两个地址，采用先成功的结果 |
+| `github` | `https://raw.githubusercontent.com/<source>/index/search.json` |
+| `jsdelivr` | `https://cdn.jsdelivr.net/gh/<source>@index/search.json` |
+| HTTPS 地址 | 作为前缀拼在 GitHub 地址之前，不能带查询参数、用户凭据或 fragment |
 
-`refresh` 仅接受字面量 `true` 或 `false`，空值也返回 400 / INVALID_ARGUMENT。省略或 true 会刷新并持久化完整成功快照；false 且有成功快照时，在快照上搜索、计数、排序与分页，全程无远端请求；无快照时执行首次抓取。快照读取返回 `stale=false` 和原 `fetched_at`。
+### 快照缓存
 
-进入商店、切换源及支持键盘的手动刷新使用 true，搜索、筛选、排序与分页使用 false。
+WebUI 把每个源最近一次成功读取的快照保存在自己的 SQLite 中。
 
-刷新失败保留成功快照和原时间，返回 `stale=true` 及完整错误；无快照的一般失败返回 500 / INTERNAL，源仓库没有 `store.json` 时返回 404 / SOURCE_INDEX_MISSING。
+- **`refresh=true`**：重新读取，成功后替换缓存。失败时返回缓存，`stale` 为 `true`，`fetched_at` 保持原来的时间，`error` 是完整的错误。
+- **`refresh=false`**：直接在缓存上搜索、排序和分页，不访问网络。没有缓存时读取一次。
+- **没有缓存且读取失败**：返回 500 / `INTERNAL`；源仓库没有 `search.json` 时返回 404 / `SOURCE_INDEX_MISSING`。
 
-## Release 预览
+进入商店、切换源或线路和手动刷新时，页面使用 `true`；搜索、筛选、排序与翻页使用 `false`。每页显示九项，改变筛选或排序后回到第一页。
 
-组件页可用一次 `GET /api/v1/core/github/releases` [查询已安装组件的最新版本](mirrors.md#批量查询最新版本)。需要查看发布说明时，通过 Core 的 `GET /api/v1/core/github/release?source=owner/repo` 查询，返回 `repo,version,release_url,markdown,fetched_at`。它与安装共用 GitHub 镜像设置、HTTP 客户端及原始仓库和标签校验，查询失败完整脱敏返回。成功结果和没有发布的 404 结果缓存 10 分钟，相同查询并发时合并请求，`refresh=true` 跳过缓存。安装、更新和 Core 更新始终实时读取。
+## 安装推荐的 Adapter
 
-latest Release 的 404 返回 404 / NOT_FOUND，由 WebUI 的 `getLatestRelease` 映射为 null。链接仅允许 HTTP/HTTPS/mailto，HTML 按文本显示。更新预览使用组件绑定来源，更新后说明来自已安装包内 changelog，已读版本只推进到实际展示的版本。
+安装插件时，WebUI 根据它的[适配器推荐](installation.md#运行平台与适配器推荐)查找对应平台的 Adapter：
 
-## 收录检查
+1. 先查找本机已安装的 Adapter，包括已停用的和自行开发的。
+2. 本机没有时，在全部商店源中查找 `role` 为 `adapter` 且 `adapter_id` 相同的条目，按仓库去重。
+3. 用户勾选候选后，通过[安装预览](installation.md#安装预览)核对归档的角色、平台、来源和版本。
 
-收录时，`GET /store/check?repo=owner/repo` 读取最新 Release API 及其首个平台归档，保留持久缓存原状；核对仓库、Release 与资产 URL、标签 SemVer、资产名称和长度，以及包内 manifest 的 ID、版本与来源。
+旧快照中的条目可能没有 `adapter_id`，这样的 Adapter 需要手动安装。
 
-返回 `repo,role,id,name,version,release_url`，可选 description/author，及保持顺序的 manifest `warnings`（空数组也返回）。
+## 查看新版本
 
-响应 repo 取已验证 manifest Source 去掉 `github.com/` 后的规范大小写。Core 安装预检继续检查平台、build-info、资源及归档完整性。仅 latest Release 的 404 映射为 NO_RELEASE；坏资产 404 及其他失败返回 500 / INTERNAL，保留实际错误。
+组件页用[批量查询](mirrors.md#批量查询最新版本)取得已安装组件的最新版本，需要查看发布说明时再查询单个仓库。这两个端点都由 Core 提供，使用 Core 的 GitHub 设置。
 
-## 提交收录申请
+- 没有发布的仓库返回 404 / `NOT_FOUND`，WebUI 显示为没有新版本。
+- 发布说明中只允许 HTTP、HTTPS 与 `mailto` 链接，HTML 按文本显示。
+- 更新前的说明取自组件绑定的来源，更新后的说明取自安装包内的更新日志。已读版本只记录到实际显示过的版本。
 
-源索引为 `{"version":1,"plugins":[{"repo":"owner/repo","role":"plugin","tags":["utility"]}]}`，tags 可省略。
+## 申请收录
 
-检查后，用户填写标签，用检查所得规范 repo，在浏览器打开源仓库 `issues/new`，携带 `template=submit-plugin.yml` 以及经 URL 编码的 `repo`、`role`、`tags`、`release_url`，由浏览器提交 GitHub Issue。
+### 收录检查
+
+`GET /store/check?repo=owner/repo` 检查仓库最新的 Release，不改动缓存。它核对以下内容：
+
+- 仓库、Release 与归档的地址，版本标签是否为 SemVer。
+- 归档的名称和大小。有多个平台归档时，只检查第一个。
+- 包内清单的组件 ID、版本与来源。
+
+成功时返回 `repo`、`role`、`id`、`name`、`version`、`release_url`、`warnings`，以及可选的 `description` 和 `author`。`repo` 采用清单中的大小写，`warnings` 是清单警告，没有时为空数组。
+
+仓库没有 Release 时返回 404 / `NO_RELEASE`，其他失败返回 500 / `INTERNAL` 与实际错误。平台、构建信息、资源和归档完整性由 Core 在安装预检时检查。
+
+### 提交申请
+
+检查通过后，用户填写标签，WebUI 在浏览器中打开源仓库的 `issues/new` 页面，用 `submit-plugin.yml` 模板预填 `repo`、`role`、`tags` 和 `release_url`。申请由用户在 GitHub 上提交。
 
 ## 远端请求与安全上限
 
-WebUI 商店每个远端 HTTP 请求的期限为 20 秒，覆盖响应体；串行请求的总耗时可更长，刷新响应调用方取消。`/store/check` 读取 GitHub API 与 Release 归档，初始 URL 与每次重定向均检查 HTTPS 主机和路径。
+每个远端请求的期限为 20 秒，包括读取响应体。用户取消刷新时，请求随之取消。收录检查只访问 GitHub 的 API 与 Release 归档地址，每次重定向都会重新检查地址。
 
-安全上限为：商店快照 32 MiB（含内联图标）、元数据 1 MiB、归档 64 MiB、每轮展开 256 MiB（最多两轮）、单文件 128 MiB、每轮 2,048 条、保留的 manifest 256 KiB、保留的图标 1 MiB。超限保留 `exceeds ... bytes/entries` 错误并沿用同样的缓存规则。
+| 对象 | 上限 |
+| --- | --- |
+| 商店快照 | 32 MiB |
+| GitHub API 响应 | 1 MiB |
+| 归档 | 64 MiB |
+| 每轮展开的总大小，最多两轮 | 256 MiB |
+| 归档中的单个文件 | 128 MiB |
+| 每轮展开的条目数 | 2,048 |
+| 清单 | 256 KiB |
+| 图标 | 1 MiB |
 
-当前实现见 [WebUI store.go](https://github.com/AlonaBot/alonabot-webui/blob/main/internal/admin/store.go)。
+超过上限时返回 `exceeds … bytes` 或 `exceeds … entries` 错误。
