@@ -32,7 +32,7 @@ Router 用 `Target` 的 Adapter 实例 ID、聊天 ID、话题 ID 和 `Actor` �
 
 ## 命令消费与传播
 
-已识别的路径命令和通过 Rule 的文本命令设置 `CommandConsumed`，Agent 可在事件路由通过 `rule.NotCommand()` 跳过它们。命令和事件候选在各自阶段内按 `(priority, plugin_id, route_id)` 升序排列，五种文本匹配共用同一阶段。
+已识别的路径命令和通过 Rule 的文本命令设置 `CommandConsumed`，Agent 及后续插件可在事件路由通过 `rule.NotCommand()` 跳过它们。Raw 订阅不计为命令，不会设置 `CommandConsumed`、不发布 `command.invoked` 也不应用命令回复修饰；需要阻断后续 Raw 或消息事件监听时，应在 Handler 内显式调用 `StopPropagation()`。命令和事件候选在各自阶段内按 `(priority, plugin_id, route_id)` 升序排列，五种文本匹配共用同一阶段。
 
 路径索引只选择最长匹配路径的胜出者。策略拒绝后，Core 跳过被遮蔽的候选、文本匹配和 Raw，继续向 Agent 和其余事件路由分发。开启[命令拒绝提示](../../reference/management/access/settings.md#命令拒绝提示)后，允许处理已消费命令的 Agent 仍可能另外回复。会话准入拒绝、策略检查错误、无前缀匹配和声明动态可用性的命令均不触发提示。
 

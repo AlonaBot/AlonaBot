@@ -75,7 +75,10 @@ func registerCommands(p *sdk.Plugin) {
 	})
 	p.Raw().Rule(func(c *sdk.RuleContext) (bool, error) {
 		return c.Text() == rawPhrase, nil
-	}).Handle(func(c *sdk.MessageContext) error { return c.Reply(c.T("echo.raw")) })
+	}).Handle(func(c *sdk.MessageContext) error {
+		c.StopPropagation()
+		return c.Reply(c.T("echo.raw"))
+	})
 	p.Command("ask").Menu().Permission(permissionapi.User).Continue().Handle(ask)
 
 	// 2. 暴露当前笔记列表，并让订阅维护最近一次接收的列表。

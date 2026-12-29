@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Send plain text or an image and the plugin echoes the text and incoming image. After a command, text match or Raw handler consumes an event, the event echo reads Core's consumption state with `rule.NotCommand()` to avoid duplicate replies.
+Send plain text or an image and the plugin echoes the text and incoming image. After a command or text match consumes an event, the event echo reads Core's consumption state with `rule.NotCommand()` to avoid duplicate replies; the Raw handler calls `c.StopPropagation()` directly when it handles the dedicated phrase.
 
 Check and build from the repository root:
 

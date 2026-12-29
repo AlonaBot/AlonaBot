@@ -630,8 +630,10 @@ func (r *Plugin) FullMatch(patterns ...string) *textRoute[*MessageContext] {
 //	})
 //
 // Raw runs after text matches and the Agent while propagation continues.
-// An earlier reply can be followed by a Raw reply. An earlier handler can
-// call [MessageContext.StopPropagation] to end dispatch before Raw.
+// Raw handlers are not treated as commands: they do not emit command invocation
+// events, do not mark the message as consumed for [rule.NotCommand], and do not
+// apply command reply formatting. Call [MessageContext.StopPropagation] inside a
+// Raw handler to prevent lower-priority Raw or message event handlers from running.
 //
 // See [Handle every message].
 //

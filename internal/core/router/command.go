@@ -430,7 +430,9 @@ func (r *Router) runCommand(ctx context.Context, c candidate, ev *pb.Event, even
 	if outcome.GetMatched() || result != contractmessage.CommandOK {
 		r.commandInvoked(c, ev, result, duration, adapter.EventDefinitions(ctx))
 	}
-	event.commandConsumed = event.commandConsumed || outcome.GetMatched()
+	if isCommandRoute(c.route) && outcome.GetMatched() {
+		event.commandConsumed = true
+	}
 	if callError == nil && response.Err == nil && outcome.GetMatched() && c.route.GetCommand().GetHandlerMode() == pb.HandlerMode_HANDLER_MODE_AUTO_REPLY && len(outcome.GetChain().GetSegments()) != 0 {
 		r.sendReply(ctx, c, ev, outcome.Chain, event.invocation)
 	}
@@ -438,10 +440,16 @@ func (r *Router) runCommand(ctx context.Context, c candidate, ev *pb.Event, even
 	return dispatch
 }
 
-// CommandFeedback 报告当前调用是否来自命令路由。Raw 订阅和命令派生的服务调用均无命令反馈资格。
-func (inv *Invocation) CommandFeedback() bool {
-	command := inv.candidate.route.GetCommand()
+// isCommandRoute 判断路由是否为正式命令（路径命令或文本匹配命令）。
+// Raw 订阅接收每条原始消息，不计为命令调用、不标记 commandConsumed，也不应用命令回复修饰。
+func isCommandRoute(route *pb.RouteDescriptor) bool {
+	command := route.GetCommand()
 	return command != nil && command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_RAW
+}
+
+// CommandFeedback 报告当前调用是否来自正式命令路由。Raw 订阅和命令派生的服务调用均无命令反馈资格。
+func (inv *Invocation) CommandFeedback() bool {
+	return isCommandRoute(inv.candidate.route)
 }
 
 // sendReply 把 chain 回复到触发事件的会话。parent 为 nil 时按该路由的 Profile 新建调用上下文；
