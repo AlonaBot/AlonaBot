@@ -1,20 +1,19 @@
 # 源码开发
 
-本目录说明开发环境、命令、代码生成与验证方法，面向要构建、调试或提交 Core、SDK 与官方组件改动的贡献者。
-更新时机：工具链、生成流程、CI 或验证方式变化时。
+本目录说明怎样准备环境、运行、生成代码、验证和发布，面向构建、调试或提交 Core、SDK 与官方组件改动的贡献者。
+更新时机：新增、改名或删除本目录的页面时。
 
-从源码运行一个插件，再按改动范围进入 Core、SDK、Adapter、Agent 或 WebUI。贡献流程见[贡献指南](../../CONTRIBUTING.zh-CN.md)，模块与数据所有者见[架构地图](../architecture/README.md)；管理端点与运行机制见[管理参考](../reference/management/README.md)，组件作者的 SDK 用法见[组件开发文档](https://alonabot.github.io/docs/tutorial/project)。
+贡献流程见[贡献指南](../../CONTRIBUTING.zh-CN.md)，改动该放在哪个模块见[架构地图](../architecture/README.md)。用 SDK 写组件，或把 Core 嵌入自己的程序，见[组件开发文档](https://alonabot.github.io/docs/tutorial/project)。
 
 ## 本目录
 
 | 页面 | 内容 |
 | --- | --- |
-| [`environment.md`](environment.md) | 工具链准备与 CLI 版本查询 |
-| [`dependency-approval.md`](dependency-approval.md) | 锁定版本与直接依赖的允许用途 |
-| [`official-components.md`](official-components.md) | 官方组件仓库的开发、本地 Core 构建与测试 |
-| [`codegen.md`](codegen.md) | Protobuf、生成器与 changelog 的重新生成 |
-| [`verification.md`](verification.md) | 提交前钩子、按改动选择的检查与已有测试入口 |
-| [`github-actions.md`](github-actions.md) | CI 工作流与各项检查 |
-| [`local-run.md`](local-run.md) | 构建、开发运行、热部署与 `plugintest` 插件测试 |
-| [`embedded-core.md`](embedded-core.md) | 在 Go 程序中嵌入运行 Core 与挂载 HTTP |
-| [`releasing.md`](releasing.md) | 发行说明、构建、镜像与验收归档 |
+| [`environment.md`](environment.md) | 需要的工具与版本，编译 CLI |
+| [`local-run.md`](local-run.md) | 用源码构建的 CLI 运行示例与开发中的组件 |
+| [`official-components.md`](official-components.md) | 官方组件仓库，用本地 Core 构建组件，端到端测试 |
+| [`codegen.md`](codegen.md) | 重新生成 Protobuf 代码与内嵌的更新日志 |
+| [`dependency-approval.md`](dependency-approval.md) | 新增依赖的批准流程与现有依赖的允许用途 |
+| [`verification.md`](verification.md) | 提交前钩子，按改动选择检查 |
+| [`github-actions.md`](github-actions.md) | CI 在什么时候运行哪些检查 |
+| [`releasing.md`](releasing.md) | 发行说明、归档、镜像与发布步骤 |
