@@ -16,7 +16,7 @@ Stop Core and back up its data directory before upgrading. The first start migra
 
 ### Changed
 
-- **Breaking change to profile bindings**. `GET /api/v1/profiles/{id}/plugins` now returns only `plugin_id`, `enabled` and `preset_id`. Read fields, overrides and invalid entries from `GET /api/v1/plugins/{plugin_id}/presets`. ([#574](https://github.com/AlonaBot/AlonaBot/pull/574))
+- **Breaking change to profile bindings**. `GET /api/v1/profiles/{id}/plugins` now returns only `plugin_id`, `enabled` and `preset_id`. Read eligible fields from the component configuration schema and get overrides and invalid entries from `GET /api/v1/plugins/{plugin_id}/presets`. ([#574](https://github.com/AlonaBot/AlonaBot/pull/574))
 - By default, the Agent can now run only read-only platform actions. Actions that change something, such as muting or removing members and leaving a group, and actions without a declared effect are disabled by default. Saved policies stay unchanged. If you have not set a policy for such an action and still want the Agent to use it, enable it in the WebUI under **Profiles → Tools**. This also applies to actions for which you set only user permissions. Direct calls from plugins are not affected. ([#560](https://github.com/AlonaBot/AlonaBot/pull/560))
 - Platform permissions in the `permissions` that an administrator sets for a platform action also count only for the conversation that triggered the call. ([#560](https://github.com/AlonaBot/AlonaBot/pull/560))
 - Disabling the Agent for a profile now also blocks requests from other plugins on behalf of its chats. With a compatible Agent, administrators can restore access with `/agent on`. ([#564](https://github.com/AlonaBot/AlonaBot/pull/564))

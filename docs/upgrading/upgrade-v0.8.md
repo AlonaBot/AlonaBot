@@ -43,7 +43,7 @@ err := p.UpdateConfig(c).Set("provider", "serper").Apply()
 
 - `GET /api/v1/usage` 默认返回 `totals`。趋势查询传 `bucket`，分组查询传 `group_by`，例如 `?group_by=model,user`，从 `groups` 读取结果。旧版 WebUI 中的用量排行需要更新后才能正常显示。
 - `GET /api/v1/profiles` 和 `alonabot profile list` 的输出移除了 `sessions`。`color` 可以为空或使用自定义值。组件查询配置文件的服务仍会返回会话数。
-- `GET /api/v1/profiles/{id}/plugins` 仅返回 `plugin_id`、`enabled` 和 `preset_id`。原先读取 `fields`、`overrides`、`invalid` 的客户端请改为查询组件方案，使用 `GET /api/v1/plugins/{plugin_id}/presets`。修改配置文件中的组件绑定时提交 `preset_id`。修改共享方案前，先检查 `profile_ids`。详见[配置文件与会话访问](../reference/management/conversations/profiles.md)。
+- `GET /api/v1/profiles/{id}/plugins` 仅返回 `plugin_id`、`enabled` 和 `preset_id`。原先的 `fields` 改从 `GET /api/v1/plugins/{plugin_id}/config` 的 Schema 中提取标记为 `profile: true` 的字段。查询 `overrides` 和 `invalid` 使用 `GET /api/v1/plugins/{plugin_id}/presets`。修改配置文件中的组件绑定时提交 `preset_id`。修改共享方案前，先检查 `profile_ids`。详见[配置文件与会话访问](../reference/management/conversations/profiles.md)。
 - `GET /api/v1/plugins/{id}/sleep-policy` 对独立运行的开发组件返回 `development`，请更新原来判断 `in_process` 的逻辑。
 
 ## 处理部分写入
