@@ -2,7 +2,7 @@
 
 [简体中文](CONTRIBUTING.zh-CN.md)
 
-Contribute fixes, documentation, platform support and community components. This guide covers the process from reporting an issue to submitting a PR. See [development](docs/agent/development/README.md) for tools and commands and [coding standards](docs/agent/standards/README.md) for coding and test rules.
+Contribute fixes, documentation, platform support and community components. This guide covers the process from reporting an issue to submitting a PR. See [development](docs/development/README.md) for tools and commands and [coding standards](docs/standards/README.md) for coding and test rules.
 
 Submit component changes to the corresponding [official repository](README.md#official-components). This repository maintains Core, SDK, protocols, examples and bundled releases.
 
@@ -20,7 +20,7 @@ Before sharing logs, configuration or diagnostics, redact Bot Tokens, management
 
 ## Prepare the environment
 
-Follow [environment setup](docs/agent/development/environment.md#准备环境). Go changes usually need only Go. Protocol generation also needs protoc; WebUI changes need Node and npm.
+Follow [environment setup](docs/development/environment.md#准备环境). Go changes usually need only Go. Protocol generation also needs protoc; WebUI changes need Node and npm.
 
 Create a focused branch from the latest main. Fork contributors should first synchronize upstream main. Suggested names include `fix/problem`, `feat/feature` and `docs/topic`.
 
@@ -30,7 +30,7 @@ Each PR should address one coherent problem. Keep unrelated refactoring, persona
 
 - Update generator sources and regenerate their outputs.
 - Update affected callers, examples and guides with behavior changes. For database, process lifecycle and public protocol changes, describe failure handling and recovery.
-- Public dependency scope and linking costs are documented in [dependency management](docs/agent/development/dependency-approval.md#依赖管理).
+- Public dependency scope and linking costs are documented in [dependency management](docs/development/dependency-approval.md#依赖管理).
 
 ## Install commit hooks
 
@@ -64,7 +64,7 @@ Contributors deliver through PRs; maintainers control official versions, signatu
 ## CI and review
 
 - [Quality gate](.github/workflows/ci.yml) checks whitespace and allowed main paths.
-  - PRs run fast code checks according to the changed paths; end-to-end tests, race tests, scenario fixtures, five-target pure-Go builds and release-tool checks run only for manual runs and releases. See [GitHub Actions](docs/agent/development/github-actions.md) for the trigger scope.
+  - PRs run fast code checks according to the changed paths; end-to-end tests, race tests, scenario fixtures, five-target pure-Go builds and release-tool checks run only for manual runs and releases. See [GitHub Actions](docs/development/github-actions.md) for the trigger scope.
   - Authors verify frontend changes following the development guide.
 - [PR metadata](.github/workflows/pr-metadata.yml) checks the title, breaking change description, required sections and checklist of open non-draft PRs in a trusted base checkout.
   - It also fetches the PR head Git objects and validates each new commit relative to base with `go run ./scripts/commitcheck --range "$BASE_SHA" "$HEAD_SHA"`. Maintainers review the actual contents.
@@ -79,4 +79,4 @@ AlonaBot and official components use the [MIT License](LICENSE). Ensure you can 
 
 ## Coding standards
 
-See [coding standards](docs/agent/standards/README.md) for Go style, naming, comments, logging, compatibility and test-submission rules.
+See [coding standards](docs/standards/README.md) for Go style, naming, comments, logging, compatibility and test-submission rules.

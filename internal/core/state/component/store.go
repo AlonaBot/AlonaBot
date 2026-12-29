@@ -1,7 +1,7 @@
 // Package component 持久化组件安装、代次、配置与运行状态。
 //
 // [Install] 保存安装身份，[Store.Active] 读取当前代次，[Journal] 记录候选操作的阶段与资源引用。
-// [Store.LockPlugin] 串行化同一插件的管理操作。状态库读写遵循 docs/agent/standards/state-store.md。
+// [Store.LockPlugin] 串行化同一插件的管理操作。状态库读写遵循 docs/standards/state-store.md。
 package component
 
 import (

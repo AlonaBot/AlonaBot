@@ -39,17 +39,17 @@ Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小
 
 ### 响应改写
 
-官方 Agent 在 `OnResponse` 前应用 `RewriteResponse`，只替换 `Text`，保留模型名和用量。对话、插件轮次、定时任务、`agent.Run` 和流式生成使用 `RewriteStream`，仅传正文，跳过思考和工具调用。摘要、图片转述等内部请求跳过这四个修改钩子。
+官方 Agent 在 `OnAgentResponse` 前应用 `RewriteAgentResponse`，只替换 `Text`，保留模型名和用量。对话、插件轮次、定时任务、`agent.Run` 和流式生成使用 `RewriteAgentStream`，仅传正文，跳过思考和工具调用。摘要、图片转述等内部请求跳过这四个修改钩子。
 
 有正文的模型请求依次经过 `Start`、若干 `Delta` 和 `End`，没有正文时不触发。Agent 合并增量后再调用：不能编辑消息的会话和定时任务在正文收齐后只触发一次 `Delta`；其他入口立即处理第一段，之后最多每秒一次，请求工具或正文结束时立即处理剩余文字。Agent 按钩子和 `RequestID` 分别保存 `State`。上一个钩子的输出（含 `End` 吐出的文字）合并为下一个钩子的一次 `Delta`（为空时跳过），再执行其 `End`，在执行工具前交付。失败、取消或追补打断时丢弃未处理的文字并改用 `Abort`，忽略其输出。整段正文被清空时静默结束，不报空回复错误。
 
 ### 工具调用前后
 
-`BeforeToolCall` 覆盖插件工具、MCP、内置工具和平台动作，延迟转发以实际目标为准。各钩子依次读取前序修改后的参数，随后 Agent 才校验参数、检查策略、请求用户确认并执行。`Arguments` 与 `Block` 同时设置，或单独设置 `Terminate` 而未设置 `Block`，均返回 `InvalidArgument`。
+`BeforeAgentToolCall` 覆盖插件工具、MCP、内置工具和平台动作，延迟转发以实际目标为准。各钩子依次读取前序修改后的参数，随后 Agent 才校验参数、检查策略、请求用户确认并执行。`Arguments` 与 `Block` 同时设置，或单独设置 `Terminate` 而未设置 `Block`，均返回 `InvalidArgument`。
 
 首个 `Block` 停止后续钩子，被拦截的调用计入次数，模型可见错误和 `Reason`。同时设置 `Terminate` 会立即跳过同批剩余调用并结束本轮，有待处理的追补输入时仍继续。工具自身在成功后请求结束的规则见[固定服务](../protocol/builtin-services.md)。
 
-`AfterToolCall` 在执行成功或失败后、结果送入模型前运行，被拦截或跳过的调用不触发该钩子。`Text` 只影响模型看到的文字和历史摘要。`Raw`、`Failure`、回执、图片与结束标记保持原值，执行追踪保留原始结果。
+`AfterAgentToolCall` 在执行成功或失败后、结果送入模型前运行，被拦截或跳过的调用不触发该钩子。`Text` 只影响模型看到的文字和历史摘要。`Raw`、`Failure`、回执、图片与结束标记保持原值，执行追踪保留原始结果。
 
 ### 调用上下文
 
@@ -57,14 +57,14 @@ Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小
 
 - `RunID string`：独立 `llm.Generate` 和手动 `/compact` 时为空；手动压缩仍有 `Session`。
 - `RequestID string`：进入模型请求阶段后设置。
-- `Iteration int`：Run 中从 `1` 开始的模型请求轮次。
+- `Iteration int`：Run 中从 `1` 开始的模型请求序号。
 - `Session string`（`session,omitempty`）：会话 SID，仅对话轮次与定时任务有值。
 - `HistoryKey string`（`history_key,omitempty`）：Agent 历史键，仅对话轮次有值。
 - `Persona string`（`persona,omitempty`）：本轮人格名，内置缺省提示时为空。
 
 钩子输入统一携带 Meta。可信调用身份、权限、取消和截止通过 `*sdk.AgentHookContext` 提供。
 
-### Run 输入与回合
+### Run 输入
 
 RunInput 的 Request 为初始 RunRequest，Injections 为当前有效列表。
 
@@ -86,7 +86,7 @@ RequestInput 的 Request 为 RequestView，Injections 为当前有效列表。Re
 
 Message 的 Role 使用 hook.Role，常量为 RoleUser/RoleAssistant/RoleTool，ToolCalls 保存 assistant 调用，ToolResult 保存对应结果，Replay 为 Provider 私有只读 JSON。Tool 的 Name 为完整标识，Description 为工具说明，InputSchema 为 JSON Schema。
 
-`RequestView.Persona string`（`persona`）保存当前人格的原始提示词。`RequestPatch.Persona *string`（`persona,omitempty`）非 nil 时只替换本次请求的人格，指向空字符串时清空。BeforeRun 的 `RunInput.Request.Input.System` 仍为当前人格提示。
+`RequestView.Persona string`（`persona`）保存当前人格的原始提示词。`RequestPatch.Persona *string`（`persona,omitempty`）非 nil 时只替换本次请求的人格，指向空字符串时清空。BeforeAgentRun 的 `RunInput.Request.Input.System` 仍为当前人格提示。
 
 ### 查询注入
 
@@ -112,7 +112,7 @@ Injection 包含可信 PluginID/RouteID、Key、Scope、Text。
 
 ## 媒体视图与上下文压缩
 
-`BeforeRun` 的 `Inputs[].Media` 和 `BeforeRequest` 的 `Request.Messages[].Media` 只含 `MediaMetadata`（模态、MIME、字节数、文件名）。
+`BeforeAgentRun` 的 `Inputs[].Media` 和 `BeforeAgentRequest` 的 `Request.Messages[].Media` 只含 `MediaMetadata`（模态、MIME、字节数、文件名）。
 
 `RunInput.Request.Input.Messages` 沿用 `llm.Message`，钩子可调用 `Modality()` 读取模态。Agent 构造钩子载荷时须从消息副本中移除 token，自己保管实际引用，应用补丁时保留原有授权。SDK 按字段原样序列化。
 
@@ -144,7 +144,7 @@ InjectionChange:
 - 存储键为 `(plugin_id, scope, key)`。
 - 同一键 `Upsert` 更新文本；`Delete` 显式删除。
 - 同名 Request 注入在当前请求中覆盖本插件的 Run 注入；请求结束后恢复 Run 注入。
-- Request 注入作用于对应的一次模型请求；`BeforeRun` 返回的 Request 注入作用于第一次请求。
+- Request 注入作用于对应的一次模型请求；`BeforeAgentRun` 返回的 Request 注入作用于第一次请求。
 - Run 注入持续到当前版本 Run 结束；独立 `llm.Generate` 接受 Request 注入。
 - 插件注入按钩子顺序排列，同一路由内按 key 排序。
 - Agent 将自身段落与插件注入统一拼装为有效 Injections 切片，置于 Persona 之后。
@@ -153,10 +153,10 @@ InjectionChange:
 
 ### 按插件和作用域注入的示例
 
-插件 A 在 BeforeRun 中返回 `{Op: Upsert, Key: "location", Scope: Run, Text: "location: Singapore"}`；插件 B 返回 `{Op: Upsert, Key: "temperature", Scope: Run, Text: "temperature: 28 C"}`。
+插件 A 在 BeforeAgentRun 中返回 `{Op: Upsert, Key: "location", Scope: Run, Text: "location: Singapore"}`；插件 B 返回 `{Op: Upsert, Key: "temperature", Scope: Run, Text: "temperature: 28 C"}`。
 
 两个插件各自保留所有权，Agent 将两段内容按钩子顺序纳入有效 Injections 列表。A 再次 Upsert 同键会更新位置；B 返回 `{Op: Delete, Key: "temperature", Scope: Run}` 明确删除温度。
 
-A 在 BeforeRequest 中为 location 返回 Request 注入只覆盖本请求，请求结束恢复 A 的 Run 位置。BeforeRun 返回的 Request 注入只用于第一次请求。
+A 在 BeforeAgentRequest 中为 location 返回 Request 注入只覆盖本请求，请求结束恢复 A 的 Run 位置。BeforeAgentRun 返回的 Request 注入只用于第一次请求。
 
 因此，A 的位置与 B 的温度可同时保留至 Run 结束，各自更新也互不覆盖。

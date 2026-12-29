@@ -63,7 +63,7 @@ type migration struct {
 }
 
 // migrations 按版本顺序排列，已发布的项保持不变。每个发行版本最多追加一项，
-// 发布前的后续改动并入该项，见 docs/agent/standards/compatibility.md。
+// 发布前的后续改动并入该项，见 docs/standards/compatibility.md。
 var migrations = []migration{
 	{schema: initialSchema},
 	{schema: commandMenuSchema},

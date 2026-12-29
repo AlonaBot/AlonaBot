@@ -9,7 +9,7 @@
 
 - `GET`/`POST /profiles`
 - `PATCH`/`DELETE /profiles/{id}`
-- 指定、插件、平台、工具覆盖见[配置文件路由](../../../../internal/api/profiles/profile.go)
+- 指定、插件、平台、工具覆盖见[配置文件路由](../../../../internal/api/profiles/http.go)
 
 ## 会话指派
 

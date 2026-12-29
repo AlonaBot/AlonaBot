@@ -37,6 +37,8 @@ English · [简体中文](README.zh-CN.md)
   <img src="docs/assets/features-en-day.svg" alt="Process isolation, idle hibernation, modular runtime, Go SDK and console" width="100%">
 </picture>
 
+<a id="official-components"></a>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sec-components-night.svg">
   <img src="docs/assets/sec-components-day.svg" alt="Official components" width="100%">
@@ -63,11 +65,11 @@ Preinstalled components are listed in [`internal/core/trust/preinstall.yaml`](in
 | --- | --- |
 | Install, configure, upgrade or back up a bot | [User documentation](https://alonabot.github.io/en/docs/usage/install) |
 | Write a plugin, Adapter or Agent | [Plugin guide](https://alonabot.github.io/en/docs/tutorial/project) |
-| Understand how AlonaBot works | [Design guide](docs/agent/concepts/README.md) |
-| Change Core, SDK or WebUI | [Development](docs/agent/development/README.md) · [Architecture](docs/agent/architecture/README.md) |
+| Understand how AlonaBot works | [Design guide](docs/concepts/README.md) |
+| Change Core, SDK or WebUI | [Development](docs/development/README.md) · [Architecture](docs/architecture/README.md) |
 | Report a problem, submit a fix or improve documentation | [Contributing](CONTRIBUTING.md) |
 | Look up management APIs and protocol behavior | [Management API](docs/reference/management/api.md#管理-api) · [Protocol and sessions](docs/reference/protocol/README.md#协议参考) |
-| Build and verify release artifacts | [Release maintenance](docs/agent/releasing.md) |
+| Build and verify release artifacts | [Release maintenance](docs/development/releasing.md) |
 
 Contributions to fixes, platform support, documentation and community components are welcome. Include the version, operating system and reproduction steps when reporting a problem, and redact logs and configuration before sharing them. Discuss larger changes in an Issue first.
 

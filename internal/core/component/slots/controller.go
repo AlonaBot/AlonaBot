@@ -6,7 +6,7 @@
 //   - [Bindings] 把组件 Session 接到 Router、Bus、HTTP、调度等业务入口，[Instances] 管理 Adapter 实例。
 //   - [Controller.EnsureActive] 唤醒组件，[Controller.Suspend] 手动休眠，[Controller.ApplySleep] 应用新的休眠设置。
 //
-// 休眠与唤醒的完整流程见 docs/agent/architecture/runtime/hibernation.md。
+// 休眠与唤醒的完整流程见 docs/architecture/runtime/hibernation.md。
 package slots
 
 import (

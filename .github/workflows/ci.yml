@@ -72,6 +72,11 @@ jobs:
           else
             git show --format= --check HEAD
           fi
+      - uses: ./.github/actions/go-environment
+        if: hashFiles('scripts/doccheck/main.go') != ''
+      - name: Check documentation references
+        if: hashFiles('scripts/doccheck/main.go') != ''
+        run: go run ./scripts/doccheck
       - name: Determine check scope
         id: scope
         if: github.event_name == 'pull_request'

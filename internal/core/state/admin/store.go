@@ -1,6 +1,6 @@
 // Package admin 持久化管理员凭据和登录会话。
 //
-// 认证服务读取凭据代次和会话期限，并据此判定访问资格。状态库读写遵循 docs/agent/standards/state-store.md。
+// 认证服务读取凭据代次和会话期限，并据此判定访问资格。状态库读写遵循 docs/standards/state-store.md。
 //
 // # 包的组成
 //

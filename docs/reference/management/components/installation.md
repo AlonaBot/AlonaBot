@@ -13,7 +13,7 @@
 
 按归档名选择本机平台资产，静态 WebUI 使用 `any/any`，恰好一个候选才安装；零个或多个时列出搜索目录和候选后退出。发现阶段只读，安装经管理 API 完成。
 
-`--archive` 可显式指定归档。位置参数、`--archive` 和 `--source` 互斥；来源确认、归档预检及 `--yes`、`--replace` 沿用管理服务。浏览器上传安装或更新同样只需归档文件。发布顺序见[发行维护](../../../agent/releasing.md)。
+`--archive` 可显式指定归档。位置参数、`--archive` 和 `--source` 互斥；来源确认、归档预检及 `--yes`、`--replace` 沿用管理服务。浏览器上传安装或更新同样只需归档文件。发布顺序见[发行维护](../../../development/releasing.md)。
 
 ## 运行平台与适配器推荐
 
@@ -89,7 +89,7 @@ reload 和更新建立独立受管 SQLite 候选代次，数据从来源代次�
 
 ## 组件协议与升级
 
-旧组件协议（包括 2.0）的插件、Agent、Adapter 和带入口进程的 WebUI 必须更新为协议 3.0。运行 `alonabot plugin update <id> --archive <compatible-archive>`，组件处于停用状态时再运行 `alonabot plugin enable <id>`。更新保留配置与数据，并为使用路由快照的组件生成新快照。升级前准备整套新旧组件归档和状态目录备份；平台动作默认权限的变化与回退步骤见[组件协议 3.0 升级](../../../agent/development/upgrade-component-protocol-3.md)。
+旧组件协议（包括 2.0）的插件、Agent、Adapter 和带入口进程的 WebUI 必须更新为协议 3.0。运行 `alonabot plugin update <id> --archive <compatible-archive>`，组件处于停用状态时再运行 `alonabot plugin enable <id>`。更新保留配置与数据，并为使用路由快照的组件生成新快照。升级前准备整套新旧组件归档和状态目录备份；平台动作默认权限的变化与回退步骤见[组件协议 3.0 升级](../../../upgrading/upgrade-component-protocol-3.md)。
 
 安装与更新在确认或停止旧组件前检查清单的 `protocol_min_major`、`protocol_max_major` 和 `required_capabilities`。
 
