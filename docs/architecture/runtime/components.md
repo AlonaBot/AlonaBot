@@ -1,40 +1,89 @@
 # 组件页面与资源
 
-本页说明组件页面、WebUI 公共页面套件、配置示例图片和更新日志的构建、安装与读取职责。
-更新时机：页面声明方式、公共页面套件的所有者或配置页面准入规则变化时；资源校验的阶段、所有者或读取端点变化时。
+本页说明组件页面、图标、配置示例图片、更新日志和资源目录怎样打包、检查与读取，面向修改组件构建、安装或资源读取的贡献者。
+更新时机：资源的打包内容、检查阶段、负责模块或读取条件变化时，组件页面在 WebUI 中的加载方式变化时。
+
+端点与清单写法见[包信息与组件页面](../../reference/management/components/package-info.md)。
+
+## 资源从构建到读取
+
+| 资源 | 构建时检查 | 安装时检查 | 读取 |
+| --- | --- | --- | --- |
+| 组件页面 | `build/pluginkit` | `packages` | `component.Assets.OpenPage` |
+| 图标 | `build/pluginkit` | `packages` | `component.Assets.OpenIcon` |
+| 配置示例图片 | `build/pluginkit` | `packages` | `component.Assets.OpenExample` |
+| WebUI 文件 | `build/pluginkit` | `packages` | `component.Assets.OpenWebUI` |
+| 更新日志 | `build/pluginkit` | `packages` | `changelog.Service` |
+
+安装时重新检查，是因为安装包可能来自其他构建工具。
+
+[`component.Assets`](../../../internal/core/component/assets.go) 在组件锁内核对安装状态并打开文件，拒绝符号链接，也不提供声明范围之外的文件。`internal/api` 只处理认证与响应头。文件打开后即可释放锁，组件随后更新也不影响正在发送的内容。
+
+读取资源不会唤醒休眠的组件。
 
 ## 组件页面
 
-### 页面声明
+### 声明与提供
 
-`contracts/manifest` 解析[页面清单](../../reference/management/components/package-info.md#组件页面加载)。`pluginkit` 收录目录并检查入口和图标，`packages` 在解包后复查。`internal/api/packages` 从已启用的安装记录和清单生成页面列表，按页面 ID 翻译标题。读取文件时在包锁内核对启用状态和发布代次，复用静态文件检查，绕开组件代理和唤醒流程。`examples/plugins/showcase` 演示静态页面与独立的数据接口。
+- `contracts/manifest` 解析 `plugin.yaml` 中的页面声明。
+- `component` 从已启用组件的清单生成页面列表，并翻译标题。
+- 页面地址包含发布版本。读取时版本必须与当前安装一致，因此更新后旧地址返回 404，不会混用新旧文件。
 
-开发模式监控页面目录，构建成功后由 runtime 发布新资源根和代次。库模式由 `component.FromFS` 保留页面所在的文件系统。两者都从同一份开发描述读取清单、翻译和文件。`httpproxy` 负责业务路由并清理跨域授权响应头及 trailer。
+开发模式使用同一套读取流程，只有文件来源不同：
 
-### 公共页面套件
+| 启动方式 | 文件来源 |
+| --- | --- |
+| `alonabot` 开发命令 | 监控工程中的页面目录，构建成功后发布新版本 |
+| 嵌入模式 | `component.FromFS` 传入的文件系统 |
 
-公共页面套件及资源列表归 WebUI：WebUI 经现有鉴权代理读取扩展 HTML，在业务脚本前注入自己选择的样式和有序公共脚本，再以 `srcDoc` 放入沙箱 iframe。Core 按当前 WebUI 的静态目录提供任意资源；文件名与资源数量由 WebUI 决定。
+页面的业务数据由组件的 HTTP 路由提供，经 `httpproxy` 转发。它会移除响应中的跨域授权头，包括 trailer 中的，避免组件自行放宽跨域访问。
 
-WebUI 保留 `window.AlonaBot`、公共 CSS 类名、`--ab-*` 令牌及 `alonabot.plugin` 消息契约。装配时以原页面 URL 解析并保留 `<base>`，业务资源按原地址加载，页面从 `document.baseURI` 读取有效地址。沙箱、父桥与全局搜索由 WebUI 负责；扩展保留自身 HTML、业务脚本、样式与数据接口。
+[`examples/plugins/showcase`](../../../examples/plugins/showcase) 演示静态页面和独立的数据接口。
+
+### 在 WebUI 中加载
+
+页面的公共样式和脚本由 WebUI 提供，Core 只提供文件：
+
+1. WebUI 读取页面 HTML，在业务脚本之前加入公共样式和脚本。
+2. WebUI 把结果放进沙箱 iframe。
+3. 页面中的相对地址仍按原页面地址加载。脚本需要地址时读取 `document.baseURI`。
+
+`window.AlonaBot`、公共 CSS 类名、`--ab-*` 变量和 `alonabot.plugin` 消息是页面依赖的接口，由 WebUI 保持兼容。组件维护自己的 HTML、脚本、样式和数据接口。
 
 ### Agent 页面
 
-Agent 通过清单提供静态页面，页面经 WebUI 公共套件调用人格、MCP、技能、记忆和用户任务等业务接口，见[管理 API](../../reference/management/api.md#管理-api)。
+官方 Agent 的人格、MCP、技能、记忆和用户任务页面也使用这套方式，业务接口见[管理 API](../../reference/management/api.md#管理-api)。
 
-普通与定时轮次读取当前人格提示；技能采用轮次快照；MCP gate 协调状态、重连与停止锁存，Session 结束通知按身份隔离并保留最近工具目录。动态任务通过既有 SDK List/Cancel 管理。Agent 页面数据的保存位置见[状态归属](../state-ownership.md)。
+- 每轮对话读取当前人格，并在开始时固定技能列表。
+- MCP 的连接状态、重连和停止由一处统一处理。连接断开后保留最近一次取得的工具目录。
+- 用户任务通过 SDK 查询和取消，由 Core 保存。
 
-## 组件资源校验
+数据的保存位置见[状态归属](../state-ownership.md)。
 
-SDK 侧的组件资源见[普通 Go 构建的组件资源](https://alonabot.github.io/docs/tutorial/embedded#普通-go-构建的组件资源)。
+## 配置示例图片
 
-### 配置示例图片
+配置 Schema 可以为字段附上示例图片：
 
-配置回复示例沿用现有依赖方向：`contracts/configschema` 检查示例、字段引用与翻译的对应关系，并通过 `Schema.ExampleImages()` 返回去重排序的图片路径；`contracts/i18n` 检查通用词典中示例覆盖的结构与文案类型。`internal/core/build/pluginkit` 校验两种配置 schema 引用的图片并收集到资源快照，`internal/core/packages` 在安装和更新时复核。`internal/api/configuration` 按 Active 代次的已提交 Journal 选包，只通过认证后的 GET/HEAD 提供包中 `plugin_config_schema.json` 引用的图片。
+1. `contracts/configschema` 检查示例的写法，由 `Schema.ExampleImages` 列出引用的图片。`contracts/i18n` 检查示例的翻译。
+2. 构建时确认两种配置 Schema 引用的图片都存在，并收入安装包。安装和更新时再次检查。
+3. 读取时使用正在运行的代次所属的安装包，只提供其中 `plugin_config_schema.json` 引用的图片。
 
-### 组件 changelog
+更新过程中的新版本和未应用的配置不影响读取结果。
 
-组件 changelog由 `internal/core/build/pluginkit` 在 `check`、`build`、`pack` 的资源扫描中校验，`pack` 保留文件原文；`internal/core/packages` 在安装包解压后复核。`internal/api/changelog` 通过 `internal/core/changelog` 为 `GET /api/v1/packages/{id}/changelog` 读取当前安装包，并为 `GET /api/v1/core/changelog` 读取由 `changelog/v<SemVer>/{en,zh-CN}.md` 生成并编入 Core 的 `changelog_core.go`。
+## 更新日志
 
-### 普通构建的 Assets 目录
+组件的更新日志在 `check`、`build` 和 `pack` 时检查，打包时保留原文。
 
-普通 Go 构建的组件通过 `component.Metadata.Assets` 提供资源时，Core 在组件数据目录内刷新带所有权标记的资源目录，`component.PackageDir(ctx)/assets` 指向本次启动的文件。Assets 只接受普通文件和目录；独立运行的 Bot 不经 Core 释放 Assets。
+Core 的更新日志来自 `changelog/v<SemVer>/` 下的中英文文件，经 `changelog_core.go` 编入程序。读取时不访问磁盘。
+
+## 普通 Go 构建的资源目录
+
+不经 `alonabot build` 构建的组件通过 `component.Metadata.Assets` 传入资源文件。启动这类组件时，Core 把文件复制到组件数据目录下的受管目录：
+
+- 先完整复制，再替换旧目录。复制失败时保留上一次的资源。
+- 目录中有 Core 的标记文件。同名目录没有标记时拒绝启动，避免删除组件自己的数据。
+- 只接受普通文件和目录，不接受符号链接。
+
+组件通过 `component.PackageDir(ctx)` 下的 `assets/` 读取这些文件。独立运行的 Bot 不经过 Core，因此不会复制。
+
+组件工程的写法见[普通 Go 构建的组件资源](https://alonabot.github.io/docs/tutorial/embedded#普通-go-构建的组件资源)。

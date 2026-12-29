@@ -7,9 +7,9 @@
 
 | 页面 | 内容 |
 | --- | --- |
-| [`modules.md`](modules.md) | 各模块的路径、职责与不负责的内容 |
-| [`dependencies.md`](dependencies.md) | 模块间允许与禁止的 import 边及依赖检查 |
-| [`state-ownership.md`](state-ownership.md) | 各类持久状态的位置与所有者，含运行中的配置发布 |
+| [`modules.md`](modules.md) | 各仓库、程序与 Go 包负责什么 |
+| [`dependencies.md`](dependencies.md) | 各包可以依赖哪些包、禁止的依赖与检查方式 |
+| [`state-ownership.md`](state-ownership.md) | 各类状态的位置与写入方、跨表事务与配置发布 |
 | [`database-schema.md`](database-schema.md) | 三个 SQLite 文件中的全部数据表及所属包 |
 | [`observability.md`](observability.md) | 调用追踪、诊断包、资源遥测与调试事件注入 |
 | [`runtime/`](runtime/README.md) | 启动、休眠、消息出站、配置文件解析、目录与组件页面等运行时流程 |

@@ -1,50 +1,98 @@
 # 配置文件解析
 
-本页说明配置文件（Profile）快照的建立、读取方、平台设置与回复修饰、会话访问以及有效覆盖的下发路径，面向修改 `internal/core/profile` 或其读取方的贡献者。
-更新时机：Profile 快照、读取接口、覆盖下发或会话访问的所有者变化时。
+本页说明一次调用怎样选出配置文件（Profile）、哪些模块读取它，以及修改后怎样通知组件，面向修改 [`internal/core/profile`](../../../internal/core/profile) 或使用它的模块的贡献者。
+更新时机：选择规则、读取方、可由组件调用的服务、锁顺序或覆盖的下发方式变化时。
 
 管理端点见[配置文件与会话访问](../../reference/management/conversations/profiles.md)。
 
-## 快照与管理写入
+## 选择与读取
 
-`internal/core/profile` 负责配置文件的存储编排、实例与会话解析、Active schema 覆盖校验及管理方法。`profile.New(ctx, profile.Options{Store, Settings, Schema})` 建立一次操作的快照；管理写入后刷新状态快照，下一次独立操作重新构造。`Resolve(instance, session) Profile` 与 `Overrides(pluginID) map[string]map[string]json.RawMessage` 在内存中读取快照。HTTP 管理调用方串行化写入，并从读取 Active schema 到提交持有相应插件的管理锁。
+一个会话使用哪个配置文件，依次看会话指派、实例指派，都没有时使用 `default`。
 
-## 管理服务与固定服务
+读取时先建立快照，再从内存中取值：
 
-`internal/api/packages` 通过 `RegisterPackages` 注册管理员包查询与安装服务，安装与 HTTP 入口共用 `component.Installer`。`internal/api/profiles` 注册管理路由，并通过 `RegisterProfiles` 注册四个 `core.profile.*` 固定服务。写入由 `profile/edit` 处理。`alonabot profile` 通过管理 API 操作。
+- `profile.Reader` 供运行中的调用使用，每次操作读取一份新快照，所以管理员的修改从下一次操作开始生效。
+- `profile.Service` 持有一份快照。管理操作用它读取和修改，写入后刷新自己的快照。
+- `profile.WithView` 让一次组件派发的准入检查和消息过滤使用同一份结果，避免两步之间配置发生变化。
 
-固定服务 list/current 直接读快照，assign 跳过 schema，set 只读取调用插件的 schema；写入沿 catalog → instances → 包锁（仅 set）尝试互斥，占用时立即返回 FAILED_PRECONDITION。
+## 谁读取配置文件
 
-## 读取方
+`internal/core/app` 把同一个 `profile.Reader` 交给下列模块：
 
-`internal/core/app` 将 `profile.Reader` 传给 Router、工具目录与 runtime，分别读取路由配置、工具策略和 Bootstrap 覆盖。Router 通过 `Options.Profiles` 解析插件开关、消息配置和命令前缀；`Router.Options.MessageConfig` 按会话配置文件读取 Active 配置，并合并 `Resolve` 与有效 `Overrides`。
+| 模块 | 读取的内容 |
+| --- | --- |
+| `router` | 组件开关、命令前缀、用于消息过滤的配置 |
+| `tool` | 组件开关与工具策略 |
+| `message` | 回复设置 |
+| `component/slots` | 组件启动时需要的字段覆盖 |
 
-`profile.WithView` / `ReadView` 使一次准入与消息过滤共用配置文件选择、开关、Active 与有效覆盖。PreEvent 在媒体准备前检查开关。
+会话访问由 `policy` 检查。它在同一次读取中取得会话指派和访问名单，事件派发、命令、发送、菜单和工具确认都使用这项检查。全局拒绝名单先于配置文件检查。
 
-## 根调用
+### 命令前缀与平台设置
 
-`router.Invocation.ProfileID` 与 `Root` 随 Handler、Service、Hook、定时任务与延续附件传递；`Begin() func()` 保留和释放根引用，`AfterFinished(func())` 在整条根调用及延续释放后锁外执行，根已结束时立即执行新登记回调，用于 default Pending 的延后 reload。
+命令前缀和回复设置可以在配置文件中逐项覆盖，没有覆盖的项目使用 `default` 的当前值。`false`、`0` 和空字符串都是有效的覆盖值。
 
-## 平台设置与命令前缀
+派发命令时按完整会话选择配置文件。平台菜单没有话题这一级，按聊天选择。
 
-`profile.Service.EffectivePlatform(id string) (prefixes []string, reply settings.Reply, err error)` 按键合并当前 default 与覆盖，保留显式零值。`internal/core/app` 向 Router 注入 `Options.Prefixes func(context.Context, *pb.Target) ([]string, error)`，派发使用完整 Target，菜单使用实例身份与 chat 选择聊天的配置文件，话题共用 chat 菜单；同时经 `message.Service.SetReply(resolve func(context.Context, *pb.Target) (settings.Reply, error))` 注入回复读取。
+## 一次调用中的配置文件
+
+`router.Invocation` 保存这次调用选定的配置文件和根调用，并传给它产生的 Handler、Service、Hook、定时任务和延续。
+
+根调用在所有派生调用和延续结束后才算结束。`AfterFinished` 登记的函数在此时执行，用于等调用完全结束后再重载组件。
 
 ## 回复修饰
 
-请求 `SendRequest.reply_config` 的命令反馈通过 `Invocation.Root` 共享首条修饰资格，单独请求 `forward_config` 的正文保留此资格，根结束时清理。Core 在 Hook 前加入请求所需的修饰并复检。
+回复修饰是 Core 给命令反馈添加的提及、引用和前缀。
 
-Edit 修饰按 Caller Session、完整 Target 与选定物理消息 ID 的已确认片段关联；非空修饰由 `message.Service.OpenReplyStore` 存入独立 `runtime/reply.sqlite`，按需读取，Session 清理删除关联，Core 启动清理旧运行文件，关闭时释放连接。组件 Session 退出时，`runtime.detach` 调用 `message.Service.Release(router.Caller)`，配置读取中的准备及迟到回执随之失效。
+- **只修饰第一条命令反馈。** 同一个根调用中的消息共用一次机会。只请求合并转发的正文不占用它。
+- **编辑时保留修饰。** Core 记录平台实际接受的前缀和提及，编辑同一条消息时重新加上。
+- **按 Session 记录。** 组件 Session 结束时删除它的记录，晚到的回执不再写入。
 
-## 会话访问
+记录保存在 `runtime/reply.sqlite`，Core 每次启动时重建。
 
-会话访问模式和名单由状态库 `profile` 按配置文件保存；准入在一次状态库快照中读指派和访问设置，复用配置文件指派的优先顺序。Router 在事件派发前检查，命令、发信和工具确认复用 Core 策略；全局禁止的现有判断保持不变。
+## 修改配置文件
 
-## 覆盖下发
+所有写入都由 [`profile/edit`](../../../internal/core/profile/edit) 完成，有两个入口：
 
-`slots.Controller.NotifyProfileOverrides` 读取新快照并向当前在线 Session 下发有效覆盖全集，失败关闭原 Session 并返回实际错误；离线插件在下次 Bootstrap 接收。`profile.Reader.BootstrapProfiles` 按候选 Schema 筛选覆盖集合，无 Schema 时写入空对象。
+| 入口 | 使用者 | 锁被占用时 |
+| --- | --- | --- |
+| 管理接口 | WebUI 与 `alonabot profile` | 等待 |
+| `core.profile.*` 固定服务 | 组件 | 立即返回 `FAILED_PRECONDITION` |
 
-`contracts/configschema.Schema.ApplyProfile(raw json.RawMessage, overrides map[string]json.RawMessage) (json.RawMessage, error)` 提供字段路径替换，`sdk/config.Config.WithOverrides(overrides map[string]json.RawMessage) (Config, error)` 建立独立只读视图并保留子路径。SDK 原子发布集合，每次 Context 构造冻结视图，`c.Config()` 返回整个插件的调用配置，`p.Config()` 与 `s.Config()` 保持基础配置。
+两个入口使用相同的锁，依次为组件目录锁、实例锁和组件锁。组件的请求不等待，因为持有锁的操作可能正在等这个组件结束调用，互相等待会造成死锁。
 
-## SDK 读取有效覆盖
+固定服务由 [`internal/api/profiles`](../../../internal/api/profiles) 登记：
 
-`config.ProfileOverrides(ctx context.Context) (map[string]map[string]json.RawMessage, error)` 从 ctx 所属 Session 的 Plugin 读取当前有效覆盖集合并返回深拷贝，HTTP 与生命周期共用该所有者，同进程多个插件各自隔离；独立进程沿用默认 Session。数据复用 Bootstrap/通知的原子发布，Agent 将其与基础配置、`core.profile.list` 合并计算人格引用。
+| 服务 | 作用 | 要求 |
+| --- | --- | --- |
+| `core.profile.list` | 列出全部配置文件 | 无 |
+| `core.profile.current` | 查询当前会话的配置文件 | 当前调用有默认会话 |
+| `core.profile.assign` | 为当前会话指派配置文件 | 管理员触发的调用 |
+| `core.profile.set` | 修改自己的字段 | 管理员触发的调用 |
+| `core.profile.set_agent` | 切换当前配置文件的 Agent 开关 | Agent 对应的管理员命令 |
+| `core.profile.check_agent` | 查询会话是否启用 Agent | Agent 自己的调用 |
+| `core.profile.replace_field` | 替换全部配置中对旧值的引用 | 管理页面的凭证 |
+
+会话和操作者来自 Core 保存的父调用，组件不能自己指定。
+
+`core.profile.set` 在当前配置文件为 `default` 时写入 Pending，等根调用结束后再重载组件。其他配置文件直接保存覆盖并通知组件。
+
+## 把覆盖下发给组件
+
+组件持有自己在全部配置文件中的字段覆盖：
+
+1. 启动时，`BootstrapProfiles` 按将要运行的代次的 Schema 筛选覆盖，随启动参数发送。
+2. 修改后，`slots.Controller.NotifyProfileOverrides` 重新读取，把完整集合发给在线的组件并等待确认。
+3. 通知失败时关闭组件的 Session，并返回错误，避免组件继续使用旧配置。由这个组件自己的请求触发时，先发送响应再关闭。
+
+已停止或休眠的组件在下次启动时收到最新覆盖。使用代码配置的组件和没有 Schema 的组件收到空集合。
+
+SDK 把覆盖与基础配置一起替换。组件可以读取三种内容：
+
+| 读取方式 | 内容 |
+| --- | --- |
+| `c.Config()` | 这次调用生效的配置，调用期间不变 |
+| `p.Config()`、`s.Config()` | 基础配置，不含覆盖 |
+| `config.ProfileOverrides(ctx)` | 全部配置文件的覆盖，返回副本 |
+
+官方 Agent 用第三种方式查找各配置文件引用了哪些人格。
