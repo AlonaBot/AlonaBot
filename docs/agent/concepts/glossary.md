@@ -47,6 +47,8 @@
 | Budget | 准入字节预算 |
 | Deadline | 绝对截止时刻 |
 | Journal | Core 在 `state.sqlite` 中为一次候选操作保存的身份、阶段和资源引用，准备、清理和崩溃后的恢复都依据它进行。见 [`internal/core/journal`](../../../internal/core/journal) |
+| 进程树 | 组件的领头进程及其全部后代进程。只有整棵进程树退出，才算组件进程已停止。 |
+| 运行槽 | 组件运行槽是 `internal/core/component/slots` 为每个运行中的组件保存的记录，持有它的进程或同进程入口、监听器和 Session，全部归还后才能启动替代者。`scheduler` 与 `router` 中的运行槽是执行名额：同一任务或同一会话中同一用户的上一次执行结束前，后一次不会开始。 |
 | 定义（Definition） | 平台功能的类型化来源：名称、版本与载荷 Go 类型；权限定义按名称标识。 |
 | 声明（Declaration） | 定义在 Adapter 注册描述中的投影。 |
 | 实现（Implementation） | Adapter 实例处理某项平台功能的方法。 |

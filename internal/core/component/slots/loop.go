@@ -36,7 +36,8 @@ func (op operation) run(lifetime context.Context) error {
 	return op.apply(ctx)
 }
 
-// Do 等待队列接纳。接纳后的调用即使取消，也必须等操作交回暂存资源所有权。
+// Do 等待队列接纳并执行 apply。接纳后即使 ctx 取消，也等 apply 返回后才返回，
+// 因为调用方随后会清理传给 apply 的暂存资源，例如待安装的程序包。
 func (c *Queue) Do(ctx context.Context, apply func(context.Context) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -83,7 +84,7 @@ func (c *Controller) observeNewSlots() {
 	})
 }
 
-// watch 监听断链或运行端退出；同进程断链后还要交回真实的 SDK 完成信号。
+// watch 监听断链或运行端退出；同进程组件断链后继续等待，SDK 真正返回时再通知一次。
 func (c *Controller) watch(r *runningComponent) {
 	var disconnected <-chan struct{}
 	if r.instance != nil {

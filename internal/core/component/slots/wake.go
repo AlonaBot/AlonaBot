@@ -47,7 +47,7 @@ func (c *Controller) startWake(_ context.Context, id string) (*supervisor.Runnin
 	var process *supervisor.Running
 	err := c.Queue.Do(c.lifetime, func(ctx context.Context) (err error) {
 		// 1. 唤醒失败且 Core 尚未取消时，撤销调度并尝试记录运行失败。
-		// 状态持久化留在 Core 串行生命周期内，关闭状态库前交还清理权。
+		// 状态写入留在运行队列内，以便在关闭状态库前完成。
 		defer func() {
 			if err == nil || ctx.Err() != nil {
 				return
@@ -96,7 +96,7 @@ func (c *Controller) startWake(_ context.Context, id string) (*supervisor.Runnin
 			return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "plugin is no longer suspended"}}
 		}
 
-		// SUSPENDED 已确认旧树退出；直接恢复，保留本次正常休眠接纳的到期项。
+		// SUSPENDED 表示旧进程树已确认退出，可以直接恢复；休眠期间已到期的任务继续保留。
 		running, err := c.startInstalled(ctx, in)
 		if running != nil {
 			process = running.process

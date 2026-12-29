@@ -229,7 +229,7 @@ func (c *Controller) Suspend(ctx context.Context, id string) (warnings []string,
 			return refuse(fmt.Sprintf("is busy with %d active operations; try again after they finish", activity.References))
 		}
 
-		// 3. 停止被活动门禁取消时没有错误，以持久状态确认是否真正休眠；请求取消不影响确认。
+		// 3. 停止前若又有新活动，停止会取消且不返回错误，因此读取持久状态确认是否真正休眠；请求取消不影响确认。
 		if err := c.stopIdle(id, activity, snapshot.GenerationID); err != nil {
 			return err
 		}

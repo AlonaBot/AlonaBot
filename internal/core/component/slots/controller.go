@@ -181,7 +181,7 @@ func (c *Registry) startGate(id string) error {
 	return nil
 }
 
-// reserve 登记本次取得的资源；调用方已通过门禁或由 Journal 确认旧槽交回。
+// reserve 登记本次取得的资源；调用方已通过启动检查，或由 Journal 确认旧运行槽已归还。
 func (c *Registry) reserve(r *runningComponent) {
 	c.failures.Delete(r.id)
 	c.publish(r)

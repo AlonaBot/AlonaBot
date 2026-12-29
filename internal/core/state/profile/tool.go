@@ -16,7 +16,7 @@ type Tool struct {
 	PluginID  string `gorm:"column:plugin_id;primaryKey"`
 	Name      string `gorm:"column:name;primaryKey"`
 	Operation bool   `gorm:"column:operation;primaryKey"`
-	Policy    string `gorm:"column:policy"`
+	Policy    string `gorm:"column:policy"` // allow、confirm 或 deny；继承时没有记录。
 }
 
 // TableName 指定工具策略覆盖表。

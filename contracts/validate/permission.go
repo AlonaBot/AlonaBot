@@ -5,7 +5,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-// RoutePermission 在注册和恢复时检查整棵树，包括不会执行的分支。
+// RoutePermission 在注册和恢复时检查整棵权限树，包括不会执行的分支。
 func RoutePermission(r *pb.RouteDescriptor) error {
 	p := r.GetPermission()
 	kind := r.GetKind()

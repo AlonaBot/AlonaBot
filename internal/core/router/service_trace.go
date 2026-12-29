@@ -8,7 +8,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// ServiceResult 把调用方响应与 Core 内部的准入、路由和平台结果一并交回入口。
+// ServiceResult 包含给调用方的响应，以及 Core 内部的准入、路由和平台结果。
 type ServiceResult struct {
 	wire.Response
 	Provider     string

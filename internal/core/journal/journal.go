@@ -52,7 +52,7 @@ type Options struct {
 	SessionState func(id string) string // 无运行槽时为空，包括只保留错误诊断的组件。
 	Stop         func(ctx context.Context, id string, reason pb.StopReason) error
 	Resume       func(ctx context.Context, id string) error
-	Blocked      func(id string) bool // 仍由当前 Core 持有未交回的进程资源。
+	Blocked      func(id string) bool // 当前 Core 仍持有该组件尚未归还的进程资源。
 }
 
 // Orchestrator 持有准备与恢复使用的依赖，运行所有者串行调用。

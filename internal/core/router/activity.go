@@ -38,7 +38,7 @@ func (p *activityPlugin) Call(ctx context.Context, request wire.Request) (wire.R
 	}
 	response, err := p.Plugin.Call(ctx, request)
 	code := wire.CodeOf(err)
-	// RawErrorCode 只由真实远端 RESPONSE 填写；本地结束仍等待 Late 或旧树退出。
+	// RawErrorCode 只由真实远端 RESPONSE 填写；本地结束仍等待 Late 或旧进程树退出。
 	if err == nil || response.RawErrorCode != pb.ErrorCode_ERROR_CODE_UNSPECIFIED ||
 		code != pb.ErrorCode_ERROR_CODE_CANCELLED && code != pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED && code != pb.ErrorCode_ERROR_CODE_UNAVAILABLE {
 		finish()

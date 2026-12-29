@@ -44,7 +44,7 @@ func (c *Controller) RestoreSuspended(ctx context.Context, in component.Install)
 		return false, fmt.Errorf("installed message catalog: %v", problems)
 	}
 
-	// 2. 当前设置要求常驻时交回普通恢复，休眠时先完整读取动态操作。
+	// 2. 当前设置要求常驻时返回 false，由调用方按普通流程启动；允许休眠时先完整读取动态操作。
 	if !policy.Eligible {
 		return false, nil
 	}
