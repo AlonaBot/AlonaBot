@@ -13,9 +13,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/api/live"
+	"github.com/AlonaBot/AlonaBot/internal/core/agenttask"
 	"github.com/AlonaBot/AlonaBot/internal/core/auth"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
-	coreexec "github.com/AlonaBot/AlonaBot/internal/core/execution"
 	coreprofile "github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -87,7 +87,7 @@ func TestLiveTasksAnyRoleAgent(t *testing.T) {
 	catalog.RegisterInvoke(router.NewMux(), tool.InvokeOptions{Buttons: buttons.New(store.Button, time.Now, time.Minute, nil)})
 	authentication := auth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	endpoints := http.NewServeMux()
-	(&live.Handler{Service: &coreexec.Service{Store: store.Component, Router: routes, Tools: catalog}}).Register(endpoints)
+	(&live.Handler{Service: &agenttask.Service{Store: store.Component, Router: routes, Tools: catalog}}).Register(endpoints)
 	handler := authentication.Require(endpoints)
 
 	// 1. GET /api/v1/execution/tasks 发现并读取第三方 Agent 任务列表。

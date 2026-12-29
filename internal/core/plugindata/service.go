@@ -1,8 +1,8 @@
-// Package data 提供组件受管 SQLite 数据库、KV 存储与数据文件的领域操作。
+// Package plugindata 提供组件受管 SQLite 数据库、KV 存储与数据文件的领域操作。
 //
 // 包的组成：[Service] 在逐插件生命周期锁内选择代次并执行表记录、KV、文件、导出与清理操作，
 // [Target] 指定目标组件与可选代次，[Download] 将文件或导出归档句柄交接给调用方流式发送。
-package data
+package plugindata
 
 import (
 	"context"

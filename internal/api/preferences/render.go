@@ -12,7 +12,7 @@ import (
 func (s *Handler) renderRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+httpapi.Prefix+"/core/render", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		response.Respond(w, s.Service.RenderConfig(), nil)
+		response.Respond(w, s.Render.Config(), nil)
 	})
 	mux.HandleFunc("PUT "+httpapi.Prefix+"/core/render", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
@@ -24,11 +24,11 @@ func (s *Handler) renderRoutes(mux *http.ServeMux) {
 			response.Respond(w, nil, err)
 			return
 		}
-		response.Respond(w, struct{}{}, s.Service.UpdateRender(request.Enabled, request.Endpoint, request.Token))
+		response.Respond(w, struct{}{}, s.Render.Update(request.Enabled, request.Endpoint, request.Token))
 	})
 	mux.HandleFunc("GET "+httpapi.Prefix+"/core/render/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		response.Respond(w, s.Service.RenderStatus(r.Context()), nil)
+		response.Respond(w, s.Render.Status(r.Context()), nil)
 	})
 	mux.HandleFunc("POST "+httpapi.Prefix+"/core/render/test", func(w http.ResponseWriter, r *http.Request) {
 		var request struct{}
@@ -37,6 +37,6 @@ func (s *Handler) renderRoutes(mux *http.ServeMux) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		response.Respond(w, s.Service.TestRender(r.Context()), nil)
+		response.Respond(w, s.Render.Test(r.Context()), nil)
 	})
 }

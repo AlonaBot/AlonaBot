@@ -8,7 +8,7 @@ import (
 	"net/http"
 
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/response"
-	coreexec "github.com/AlonaBot/AlonaBot/internal/core/execution"
+	"github.com/AlonaBot/AlonaBot/internal/core/agenttask"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 	"github.com/AlonaBot/AlonaBot/internal/shared/httpapi"
 )
@@ -59,13 +59,13 @@ func (s *Handler) decideLiveConfirmation(w http.ResponseWriter, r *http.Request)
 
 // writeLiveError 将领域错误映射为实时任务专用错误码或标准管理响应。
 func writeLiveError(w http.ResponseWriter, err error) {
-	var failure *coreexec.Failure
+	var failure *agenttask.Failure
 	if errors.As(err, &failure) {
 		switch {
-		case errors.Is(failure, coreexec.ErrUnavailable):
+		case errors.Is(failure, agenttask.ErrUnavailable):
 			writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", failure.Message)
 			return
-		case errors.Is(failure, coreexec.ErrNotFound):
+		case errors.Is(failure, agenttask.ErrNotFound):
 			writeLiveTaskError(w, http.StatusNotFound, "NOT_FOUND", failure.Message)
 			return
 		}

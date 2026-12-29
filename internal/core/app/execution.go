@@ -15,6 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
+	coreusage "github.com/AlonaBot/AlonaBot/internal/core/usage"
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 )
 
@@ -134,8 +135,8 @@ func (a *executionRPC) queryUsage(ctx context.Context, caller router.Caller, in 
 	}
 
 	// 2. 身份与上报使用相同的实例和外部用户，缺失时拒绝查询。
-	response, err := a.store.UserUsage(ctx, actor.GetAdapterInstanceId(), actor.GetExternalUserId(), request)
-	if errors.Is(err, state.ErrUsageIdentity) {
+	response, err := (&coreusage.Service{Store: a.store}).UserUsage(ctx, actor.GetAdapterInstanceId(), actor.GetExternalUserId(), request)
+	if errors.Is(err, coreusage.ErrUserIdentity) {
 		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: err.Error()}}
 	}
 	if err != nil {

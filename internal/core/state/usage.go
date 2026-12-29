@@ -1,11 +1,9 @@
 package state
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"reflect"
-	"slices"
 
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	"gorm.io/gorm/clause"
@@ -104,73 +102,4 @@ func (s *Store) ScanUsage(ctx context.Context, f UsageFilter, visit func(*ModelU
 		visit(&row)
 	}
 	return rows.Err()
-}
-
-// ErrUsageIdentity 表示父调用缺少可用于隔离用量的身份。
-var ErrUsageIdentity = errors.New("parent invocation has no user")
-
-// UserUsage 只汇总指定实例与用户的请求及实际模型分布，拒绝空身份。
-func (s *Store) UserUsage(ctx context.Context, instance, user string, request execution.UsageRequest) (execution.UsageResponse, error) {
-	if instance == "" || user == "" {
-		return execution.UsageResponse{}, ErrUsageIdentity
-	}
-	type modelKey struct{ provider, model string }
-	type modelAccum struct {
-		requests int64
-		tokens   execution.TokenTotals
-	}
-	addTokens := func(t *execution.TokenTotals, row *ModelUsage) {
-		add := func(value *int, total, reported *int64) {
-			if value != nil {
-				*total += int64(*value)
-				(*reported)++
-			}
-		}
-		add(row.InputTokens, &t.Input, &t.InputReported)
-		add(row.OutputTokens, &t.Output, &t.OutputReported)
-		add(row.ReasoningTokens, &t.Reasoning, &t.ReasoningReported)
-		add(row.CacheReadTokens, &t.CacheRead, &t.CacheReadReported)
-		add(row.CacheWriteTokens, &t.CacheWrite, &t.CacheWriteReported)
-	}
-
-	var totalRequests int64
-	var totalTokens execution.TokenTotals
-	byModel := make(map[modelKey]*modelAccum)
-	filter := UsageFilter{FromMS: request.FromMS, ToMS: request.ToMS, InstanceID: instance, UserID: user}
-	err := s.ScanUsage(ctx, filter, func(row *ModelUsage) {
-		totalRequests++
-		addTokens(&totalTokens, row)
-		key := modelKey{row.Provider, row.Model}
-		acc := byModel[key]
-		if acc == nil {
-			acc = &modelAccum{}
-			byModel[key] = acc
-		}
-		acc.requests++
-		addTokens(&acc.tokens, row)
-	})
-	if err != nil {
-		return execution.UsageResponse{}, err
-	}
-	out := execution.UsageResponse{
-		Requests: totalRequests,
-		Tokens:   totalTokens,
-		Models:   make([]execution.ModelTotals, 0, len(byModel)),
-	}
-	for key, acc := range byModel {
-		out.Models = append(out.Models, execution.ModelTotals{
-			Provider: key.provider,
-			Model:    key.model,
-			Requests: acc.requests,
-			Tokens:   acc.tokens,
-		})
-	}
-	slices.SortFunc(out.Models, func(a, b execution.ModelTotals) int {
-		return cmp.Or(
-			cmp.Compare(b.Requests, a.Requests),
-			cmp.Compare(a.Provider, b.Provider),
-			cmp.Compare(a.Model, b.Model),
-		)
-	})
-	return out, nil
 }
