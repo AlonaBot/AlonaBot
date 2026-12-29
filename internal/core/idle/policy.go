@@ -124,10 +124,6 @@ func residentRoute(route *pb.RouteDescriptor) string {
 		return "Hook"
 	case pb.RouteKind_ROUTE_KIND_BUS_SUBSCRIPTION:
 		return "Bus subscription"
-	case pb.RouteKind_ROUTE_KIND_COMMAND:
-		if route.GetCommand().GetMatch() == pb.CommandMatch_COMMAND_MATCH_RAW {
-			return "Raw"
-		}
 	case pb.RouteKind_ROUTE_KIND_EVENT:
 		event := route.GetEvent()
 		for _, name := range event.GetEventTypeFilter() {

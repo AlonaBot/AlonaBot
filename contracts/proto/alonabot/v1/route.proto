@@ -132,13 +132,13 @@ message RuleDescriptor {
 
 // CommandMatch 列出命令的匹配方式。
 enum CommandMatch {
+  reserved 3;
+  reserved "COMMAND_MATCH_RAW";
   COMMAND_MATCH_UNSPECIFIED = 0;
   // 按实例配置的前缀与完整 token 路径。
   COMMAND_MATCH_PATH = 1;
   // 按正则匹配整条消息。
   COMMAND_MATCH_REGEX = 2;
-  // 交给 Handler 自行解析。
-  COMMAND_MATCH_RAW = 3;
   // 文本包含任一模式。
   COMMAND_MATCH_KEYWORD = 4;
   // 文本以任一模式开头。

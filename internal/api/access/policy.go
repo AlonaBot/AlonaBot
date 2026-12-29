@@ -396,8 +396,6 @@ func commandMatchName(match pb.CommandMatch) string {
 		return "endswith"
 	case pb.CommandMatch_COMMAND_MATCH_FULLMATCH:
 		return "fullmatch"
-	case pb.CommandMatch_COMMAND_MATCH_RAW:
-		return "raw"
 	default:
 		return ""
 	}

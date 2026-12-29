@@ -236,16 +236,6 @@ func (r *SubPlugin) FullMatch(patterns ...string) *textRoute[*MessageContext] {
 	return r.scope.fullMatch(patterns...)
 }
 
-// Raw starts registering a catch-all message route after text matches and the Agent.
-//
-//	sub.Raw().Handle(func(c *sdk.MessageContext) error {
-//		slog.Info("message reached the Raw stage")
-//		return nil
-//	})
-//
-// See [Plugin.Raw] for more examples.
-func (r *SubPlugin) Raw() *rawRoute[*MessageContext] { return r.scope.raw() }
-
 // On registers a typed conversation event in this subplugin. See [Plugin.On].
 //
 //	sub.On(event.MemberJoined).Handle(func(c *sdk.EventContext, e *message.MemberPayload) error {

@@ -366,8 +366,6 @@ func defaultCommandRouteID(spec *pb.CommandSpec) string {
 	switch spec.GetMatch() {
 	case pb.CommandMatch_COMMAND_MATCH_REGEX:
 		return "regex:" + spec.GetRegex()
-	case pb.CommandMatch_COMMAND_MATCH_RAW:
-		return "raw"
 	default:
 		category := strings.TrimPrefix(strings.ToLower(spec.GetMatch().String()), "command_match_")
 		return category + ":" + strings.Join(spec.GetPatterns(), "|")
