@@ -798,11 +798,11 @@ func TestToolFieldNumbers(t *testing.T) {
 		{&pb.ToolInfo{}, []protoreflect.Name{"name", "description", "input_schema_json", "policy", "effect", "always_visible"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.EnumKind, protoreflect.BoolKind}},
 		{&pb.ToolListRequest{}, nil, nil},
 		{&pb.ToolListResponse{}, []protoreflect.Name{"tools"}, []protoreflect.Kind{protoreflect.MessageKind}},
-		{&pb.ToolInvokeRequest{}, []protoreflect.Name{"name", "arguments_json"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind}},
+		{&pb.ToolInvokeRequest{}, []protoreflect.Name{"name", "arguments_json", "approved_by_model"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind}},
 		{&pb.ToolInvokeResponse{}, []protoreflect.Name{"content", "deliveries", "terminate"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.MessageKind, protoreflect.BoolKind}},
 		{&pb.ToolTerminateRequest{}, nil, nil},
 		{&pb.ToolTerminateResponse{}, nil, nil},
-		{&pb.ToolConfirmRequest{}, []protoreflect.Name{"operation", "summary", "effect", "require_confirmation"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.BoolKind}},
+		{&pb.ToolConfirmRequest{}, []protoreflect.Name{"operation", "summary", "effect", "require_confirmation", "approved_by_model"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.BoolKind, protoreflect.StringKind}},
 		{&pb.ToolConfirmResponse{}, nil, nil},
 		{&pb.ToolOperationSpec{}, []protoreflect.Name{"name", "default_policy", "effect"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.EnumKind}},
 		{&pb.ToolSyncOperationsRequest{}, []protoreflect.Name{"operations"}, []protoreflect.Kind{protoreflect.MessageKind}},
@@ -883,7 +883,7 @@ func TestActionFieldNumbers(t *testing.T) {
 		kinds   []protoreflect.Kind
 	}{
 		{&pb.ActionDeclaration{}, []protoreflect.Name{"name", "version", "scope", "params_schema_json", "result_schema_json", "description", "example_json", "effect", "permission"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.MessageKind}},
-		{&pb.ActionRequest{}, []protoreflect.Name{"to", "adapter_instance_id", "name", "version", "params_json", "use_default_target", "resolve_scope", "registry_epoch", "expected_account"}, []protoreflect.Kind{protoreflect.MessageKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.BoolKind, protoreflect.Uint64Kind, protoreflect.StringKind}},
+		{&pb.ActionRequest{}, []protoreflect.Name{"to", "adapter_instance_id", "name", "version", "params_json", "use_default_target", "resolve_scope", "registry_epoch", "expected_account", "approved_by_model"}, []protoreflect.Kind{protoreflect.MessageKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.BoolKind, protoreflect.Uint64Kind, protoreflect.StringKind, protoreflect.StringKind}},
 		{&pb.AdapterActionRequest{}, []protoreflect.Name{"instance_id", "target", "name", "version", "params_json", "instance_generation"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.StringKind, protoreflect.Uint64Kind}},
 		{&pb.ActionResponse{}, []protoreflect.Name{"result_json"}, []protoreflect.Kind{protoreflect.StringKind}},
 	} {

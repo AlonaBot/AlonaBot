@@ -44,6 +44,11 @@ type DiscoveredAccount struct {
 
 // Call reuses discovery only for the selected target.
 func (a *Target) Call(to string, name string, version uint32, params any) (json.RawMessage, error) {
+	return a.CallApproved(to, name, version, params, "")
+}
+
+// CallApproved binds an Agent approval to the discovered target only.
+func (a *Target) CallApproved(to, name string, version uint32, params any, model string) (json.RawMessage, error) {
 	if !a.Active() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
@@ -60,7 +65,7 @@ func (a *Target) Call(to string, name string, version uint32, params any) (json.
 	if live := a.Discovered.Load(); live != nil {
 		account, epoch = live.Account, live.Epoch
 	}
-	return registry.CallSelectedAction(a.Ctx, a.Inbound, selected, name, version, params, epoch, account)
+	return registry.CallSelectedAction(a.Ctx, a.Inbound, selected, name, version, params, epoch, account, model)
 }
 
 type actionCall = registry.ActionCall

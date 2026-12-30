@@ -245,7 +245,7 @@ func (c *Catalog) adapterActionPolicy(ctx context.Context, caller router.Caller,
 // 如果需要确认，从 in 取得原始会话，把 arguments 中的原始 JSON 展示给用户。
 // 用户拒绝、无法确认、确认期间权限被收回或调用结束时，返回错误。
 // 返回 nil 只表示策略检查通过。调用方仍须检查目标权限和实例是否被替换，再提交动作。
-func (c *Catalog) AuthorizeAdapterAction(ctx context.Context, caller router.Caller, in *wire.Inbound, target *pb.Target, action *pb.ActionDeclaration, arguments string) *pb.ErrorInfo {
+func (c *Catalog) AuthorizeAdapterAction(ctx context.Context, caller router.Caller, in *wire.Inbound, target *pb.Target, action *pb.ActionDeclaration, arguments, model string) *pb.ErrorInfo {
 	// 1. 读取目标的当前策略。若策略拒绝就返回，不能沿用查目录时的结果。
 	policy, safe := c.adapterActionPolicy(ctx, caller, in, target, action)
 	if safe != nil {
@@ -269,7 +269,7 @@ func (c *Catalog) AuthorizeAdapterAction(ctx context.Context, caller router.Call
 		if c.confirmAction == nil {
 			return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "adapter action confirmation is unavailable").Err
 		}
-		_, safe := c.confirmAction(ctx, caller, parent, title, arguments, true)
+		_, safe := c.confirmAction(ctx, caller, parent, title, arguments, true, model)
 		if safe != nil {
 			return safe
 		}

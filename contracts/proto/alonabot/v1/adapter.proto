@@ -249,6 +249,8 @@ message ActionRequest {
   bool resolve_scope = 7;
   uint64 registry_epoch = 8;
   string expected_account = 9;
+  // 仅当前 Agent 可提交本次调用的模型批准结果，显式人工确认仍优先。
+  string approved_by_model = 10;
 }
 
 // ActionResponse 保留平台返回的 JSON 原文，可以与安全错误同时返回。

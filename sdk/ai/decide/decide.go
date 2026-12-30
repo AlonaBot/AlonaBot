@@ -3,8 +3,11 @@ package decide
 
 import (
 	"context"
+	"slices"
 
 	"github.com/AlonaBot/AlonaBot/sdk/ai"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
@@ -33,6 +36,7 @@ type Question struct {
 
 // Request groups named questions about one input for a decision or chat model.
 type Request struct {
+	Media     []ai.MediaPart      `json:"media,omitempty"` // Images shared by all questions, in display order.
 	Input     string              `json:"input"`
 	Questions map[string]Question `json:"questions"`
 	Model     string              `json:"model"`
@@ -97,6 +101,7 @@ var Service = rpc.JSON[Request, Response](ai.AgentTarget + "/" + ServiceName)
 //	}
 //	return c.Reply(answer.Choice)
 //
+// Ask grants the Agent read access to each image without changing the caller’s tokens.
 // The Agent validates the input, questions and required model name. Chat models
 // estimate their own probabilities, which are uncalibrated. A service error may
 // accompany partial answers. Check Refused for each answer before interpreting
@@ -106,5 +111,16 @@ var Service = rpc.JSON[Request, Response](ai.AgentTarget + "/" + ServiceName)
 //
 // [Agent]: https://alonabot.github.io/en/docs/advanced/llm
 func Ask(ctx context.Context, req Request) (Response, error) {
+	req.Media = slices.Clone(req.Media)
+	for i, part := range req.Media {
+		if part.Token == "" || part.Modality() != "image" {
+			return Response{}, errcode.InvalidArgument.New("decision media requires an image token and MIME type")
+		}
+		token, err := media.Grant(ctx, part.Token, ai.AgentTarget)
+		if err != nil {
+			return Response{}, err
+		}
+		req.Media[i].Token = token
+	}
 	return Service.Call(ctx, req)
 }

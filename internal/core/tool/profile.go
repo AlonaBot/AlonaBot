@@ -54,3 +54,19 @@ func (v profilePolicy) effective(pluginID, name string, operation bool, fallback
 
 	return policy, err
 }
+
+// checkAfterConfirmation 仅让等待期间新生效的拒绝收紧原授权，保留父调用选定的配置文件。
+func (c *Catalog) checkAfterConfirmation(ctx context.Context, in *wire.Inbound, pluginID, name string, operation bool, global pb.ToolPolicy) *pb.ErrorInfo {
+	view, err := c.resolveProfilePolicy(ctx, in)
+	if err != nil {
+		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "refresh profile policies: "+err.Error()).Err
+	}
+	policy, err := view.effective(pluginID, name, operation, pb.ToolPolicy_TOOL_POLICY_CONFIRM, func() (pb.ToolPolicy, error) { return global, nil })
+	if err != nil {
+		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "refresh tool policy: "+err.Error()).Err
+	}
+	if policy == pb.ToolPolicy_TOOL_POLICY_DENY {
+		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tool policy changed during confirmation").Err
+	}
+	return nil
+}

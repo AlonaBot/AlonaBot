@@ -48,6 +48,20 @@ Agent 实现模型服务时遵守以下规则：
 
 `ai.decide` 可以使用 `decision` 或 `chat` 模型。为了让配置界面同时列出两类模型，`@agent/ai.models` 选项来源支持 `"chat,decision"` 形式的类型过滤。
 
+插件可传文字、图片或两者。`decide.Ask` 按 `Media` 顺序为 `@agent` 授权，保留调用方原令牌。图片由支持视觉的模型直接读取，文本模型需要配置图片转述。以下示例中的 `ref` 来自 `media.Upload`。
+
+```go
+response, err := decide.Ask(ctx, decide.Request{
+    Model: "vision", Input: "Check the attached photo.",
+    Media: []ai.MediaPart{{Token: ref.Token, MIME: "image/png"}},
+    Questions: map[string]decide.Question{
+        "receipt": {Type: decide.QuestionYesNo, Instructions: "Is this a receipt?"},
+    },
+})
+```
+
+读取 `response.Answers["receipt"].Probability` 前先检查 `err` 和该题的 `Refused`。
+
 ## 会话上下文
 
 `agent.context` 返回会话的人格、摘要、近期对话与模型信息。读取不启动 Run，也不写入历史。

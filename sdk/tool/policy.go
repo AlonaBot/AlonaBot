@@ -28,6 +28,6 @@ type Default int
 const (
 	// DefaultAllow permits direct execution.
 	DefaultAllow Default = iota
-	// DefaultConfirm requires user confirmation before execution.
+	// DefaultConfirm requires approval before execution.
 	DefaultConfirm
 )

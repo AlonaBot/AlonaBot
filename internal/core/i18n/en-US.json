@@ -3,6 +3,7 @@
     "core.usage.command": "Usage: {usage}",
     "core.command.denied": "You do not have permission to use {command}.",
     "core.command.disabled": "{command} is disabled.",
+    "core.tool.reply": "Send “Allow {id}” or “Deny {id}” in this chat.",
     "core.tool.confirm": "Allow {name}?\n{detail}",
     "core.tool.allow": "Allow",
     "core.tool.deny": "Deny",

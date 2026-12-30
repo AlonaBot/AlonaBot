@@ -121,7 +121,9 @@ Core 用 `ToolInvocation` 调用提供方，其中包含可信上下文、JSON �
 
 ### 工具确认
 
-操作策略为拒绝时直接拒绝，为确认时请用户确认。`ToolConfirmRequest.require_confirmation` 让策略为允许的操作也要确认。
+`deny` 直接阻止，`allow` 直接执行，`confirm` 默认请用户确认。当前已激活的 Agent 可在 `ToolInvokeRequest`、`ToolConfirmRequest` 或 `ActionRequest` 的 `approved_by_model` 中提交批准本次调用的模型配置名。Core 核对调用身份、权限和策略，普通插件无权代批。`ToolConfirmRequest.require_confirmation` 强制人工确认，即使策略允许或请求携带模型名也生效。
+
+Telegram 使用允许和拒绝按钮。OneBot 11 缺少按钮能力时，发起人在原实例的原会话和话题发送纯文本 `允许 编号` 或 `拒绝 编号`，也支持 `Allow` 和 `Deny`。编号随提示签发，首次有效决定、超时或父调用失效后作废。管理端与聊天共用同一条待确认记录。
 
 确认消息发给父调用中的用户。没有可信用户或会话时返回 `PERMISSION_DENIED`。
 

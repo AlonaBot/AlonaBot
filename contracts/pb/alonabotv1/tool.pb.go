@@ -551,8 +551,10 @@ type ToolInvokeRequest struct {
 	// plugin_id/name。
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	ArgumentsJson string `protobuf:"bytes,2,opt,name=arguments_json,json=argumentsJson,proto3" json:"arguments_json,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// 仅当前 Agent 可提交本次调用的模型批准结果，显式人工确认仍优先。
+	ApprovedByModel string `protobuf:"bytes,3,opt,name=approved_by_model,json=approvedByModel,proto3" json:"approved_by_model,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ToolInvokeRequest) Reset() {
@@ -595,6 +597,13 @@ func (x *ToolInvokeRequest) GetName() string {
 func (x *ToolInvokeRequest) GetArgumentsJson() string {
 	if x != nil {
 		return x.ArgumentsJson
+	}
+	return ""
+}
+
+func (x *ToolInvokeRequest) GetApprovedByModel() string {
+	if x != nil {
+		return x.ApprovedByModel
 	}
 	return ""
 }
@@ -746,8 +755,10 @@ type ToolConfirmRequest struct {
 	Effect    ToolEffect `protobuf:"varint,3,opt,name=effect,proto3,enum=alonabot.v1.ToolEffect" json:"effect,omitempty"`
 	// 即使策略为 allow 也要求可信交互用户确认；deny 仍优先。
 	RequireConfirmation bool `protobuf:"varint,4,opt,name=require_confirmation,json=requireConfirmation,proto3" json:"require_confirmation,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// 仅当前 Agent 可提交本次调用的模型批准结果，显式人工确认仍优先。
+	ApprovedByModel string `protobuf:"bytes,5,opt,name=approved_by_model,json=approvedByModel,proto3" json:"approved_by_model,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ToolConfirmRequest) Reset() {
@@ -806,6 +817,13 @@ func (x *ToolConfirmRequest) GetRequireConfirmation() bool {
 		return x.RequireConfirmation
 	}
 	return false
+}
+
+func (x *ToolConfirmRequest) GetApprovedByModel() string {
+	if x != nil {
+		return x.ApprovedByModel
+	}
+	return ""
 }
 
 // ToolConfirmResponse 表示用户允许本次操作。
@@ -1154,10 +1172,11 @@ const file_alonabot_v1_tool_proto_rawDesc = "" +
 	"\x0ealways_visible\x18\x01 \x03(\bR\ralwaysVisible\"\x11\n" +
 	"\x0fToolListRequest\"?\n" +
 	"\x10ToolListResponse\x12+\n" +
-	"\x05tools\x18\x01 \x03(\v2\x15.alonabot.v1.ToolInfoR\x05tools\"N\n" +
+	"\x05tools\x18\x01 \x03(\v2\x15.alonabot.v1.ToolInfoR\x05tools\"z\n" +
 	"\x11ToolInvokeRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12%\n" +
-	"\x0earguments_json\x18\x02 \x01(\tR\rargumentsJson\"\x85\x01\n" +
+	"\x0earguments_json\x18\x02 \x01(\tR\rargumentsJson\x12*\n" +
+	"\x11approved_by_model\x18\x03 \x01(\tR\x0fapprovedByModel\"\x85\x01\n" +
 	"\x12ToolInvokeResponse\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x127\n" +
 	"\n" +
@@ -1165,12 +1184,13 @@ const file_alonabot_v1_tool_proto_rawDesc = "" +
 	"deliveries\x12\x1c\n" +
 	"\tterminate\x18\x03 \x01(\bR\tterminate\"\x16\n" +
 	"\x14ToolTerminateRequest\"\x17\n" +
-	"\x15ToolTerminateResponse\"\xb0\x01\n" +
+	"\x15ToolTerminateResponse\"\xdc\x01\n" +
 	"\x12ToolConfirmRequest\x12\x1c\n" +
 	"\toperation\x18\x01 \x01(\tR\toperation\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x12/\n" +
 	"\x06effect\x18\x03 \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\x121\n" +
-	"\x14require_confirmation\x18\x04 \x01(\bR\x13requireConfirmation\"\x15\n" +
+	"\x14require_confirmation\x18\x04 \x01(\bR\x13requireConfirmation\x12*\n" +
+	"\x11approved_by_model\x18\x05 \x01(\tR\x0fapprovedByModel\"\x15\n" +
 	"\x13ToolConfirmResponse\"\x98\x01\n" +
 	"\x11ToolOperationSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12>\n" +

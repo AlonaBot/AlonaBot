@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -25,6 +26,7 @@ import (
 const (
 	maxSummaryBytes          = 1024
 	maxArgumentsDisplayBytes = 2048
+	oneBot11                 = "onebot11"
 	buttonsCapability        = "message.buttons"
 	editCapability           = "message.edit"
 )
@@ -48,6 +50,7 @@ type confirmation struct {
 	startedAtMS int64
 	toolName    string
 	detail      string
+	textReply   bool
 	decision    chan bool // 缓冲一个结果，点击处理无需等待平台 Send 返回
 }
 
@@ -139,19 +142,33 @@ func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.In
 
 	// 2. 仅在策略或调用方要求时签发确认；等待期间优先返回父调用的结束原因。
 	if policy == pb.ToolPolicy_TOOL_POLICY_CONFIRM || request.GetRequireConfirmation() {
-		_, err := i.confirmation(ctx, caller, parent, request.GetOperation(), request.GetSummary(), false)
+		model := request.GetApprovedByModel()
+		if request.GetRequireConfirmation() {
+			model = ""
+		}
+		_, safe := i.confirmation(ctx, caller, parent, request.GetOperation(), request.GetSummary(), false, model)
 		if ctx.Err() != nil {
 			return contextFailure(ctx)
 		}
+		if safe != nil {
+			return wire.Response{Err: safe}
+		}
+		latest, err := i.catalog.toolRule(ctx, caller.PluginID, request.GetOperation())
 		if err != nil {
-			return wire.Response{Err: err}
+			return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read operation policy: "+err.Error())
+		}
+		if safe := i.catalog.checkAfterConfirmation(ctx, in, caller.PluginID, request.GetOperation(), true, latest.Policy); safe != nil {
+			return wire.Response{Err: safe}
+		}
+		if !allowsUser(latest.Permissions, parent) {
+			return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "operation permission denied")
 		}
 	}
 	return toolResponse(&pb.ToolConfirmResponse{})
 }
 
 // ask 在可信父调用允许发送时发出确认，并报告是否收到有效点击；拒绝、预检失败或等待失败时返回对应错误。
-func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.Invocation, name, detail string, arguments bool) (decided bool, result *pb.ErrorInfo) {
+func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.Invocation, name, detail string, arguments bool, model string) (decided bool, result *pb.ErrorInfo) {
 	// 1. 可信身份和目标来自父附件；能力检查在签发及发送之前完成。
 	if parent.SendForbidden {
 		return false, failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "confirmation is forbidden in outbound hooks").Err
@@ -173,7 +190,25 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	if !ok {
 		return false, failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "confirmation adapter instance is unavailable").Err
 	}
-	if !supports(instance, buttonsCapability) {
+	if model != "" {
+		agent, safe := i.catalog.router.AgentID(ctx)
+		if safe != nil {
+			return false, safe
+		}
+		if plugin, current := i.catalog.router.PluginFor(caller); caller.PluginID != agent || !current || !plugin.Activated() {
+			return false, failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "only the active agent can submit model approval").Err
+		}
+		i.mu.Lock()
+		voided := i.voided[parent] > 0
+		i.mu.Unlock()
+		if voided {
+			return false, failure(pb.ErrorCode_ERROR_CODE_CANCELLED, "confirmation was voided").Err
+		}
+		slog.Info("Agent model approved a tool call", "model", model, "tool", name, "caller_plugin_id", caller.PluginID)
+		return true, nil
+	}
+	textReply := !supports(instance, buttonsCapability) && instance.AdapterID() == oneBot11
+	if !textReply && !supports(instance, buttonsCapability) {
 		return false, failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support buttons").Err
 	}
 	locales := []string{actor.GetLocale(), i.options.DefaultLocale()}
@@ -214,12 +249,21 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	}
 
 	// 2. 先用未签发的确认链检查平台组合，再登记等待者与按钮。
+	id := rand.Text()
 	chain := textChain(body)
 	allowButton := &pb.Button{ActionId: "allow", Label: allowLabel}
 	denyButton := &pb.Button{ActionId: "deny", Label: denyLabel}
-	chain.Segments = append(chain.Segments, &pb.Segment{Data: &pb.Segment_Buttons{Buttons: &pb.ButtonsSegment{
-		Rows: []*pb.ButtonRow{{Buttons: []*pb.Button{allowButton, denyButton}}},
-	}}})
+	if textReply {
+		hint, err := text("core.tool.reply", map[string]string{"id": id})
+		if err != nil {
+			return false, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
+		}
+		chain = textChain(body + "\n" + hint)
+	} else {
+		chain.Segments = append(chain.Segments, &pb.Segment{Data: &pb.Segment_Buttons{Buttons: &pb.ButtonsSegment{
+			Rows: []*pb.ButtonRow{{Buttons: []*pb.Button{allowButton, denyButton}}},
+		}}})
+	}
 	ctx, cancel := context.WithTimeout(ctx, i.options.ConfirmTimeout)
 	defer cancel()
 	if checker, ok := instance.(adapter.MessageChecker); ok {
@@ -236,8 +280,7 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	}
 
 	// 3. 记录先于 Send 可见，平台即时点击也由同一个等待者收束与编辑。
-	id := rand.Text()
-	record := &confirmation{
+	record := &confirmation{textReply: textReply,
 		id: id, ctx: ctx, cancel: cancel, parent: parent, actor: actor, caller: caller,
 		traceID: wire.TraceID(ctx), startedAtMS: time.Now().UnixMilli(),
 		toolName: name, detail: detail, decision: make(chan bool, 1),
@@ -252,6 +295,9 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 		i.mu.Lock()
 		delete(i.pending, id)
 		i.mu.Unlock()
+		if textReply {
+			return
+		}
 		// 即使父调用已结束，持久化的 token 仍须实际删除。
 		if err := i.options.Buttons.RevokeConfirm(context.WithoutCancel(ctx), id); err != nil {
 			slog.Error(fmt.Sprintf("Failed to revoke confirmation tokens for component %s: %v", caller.PluginID, err), "plugin_id", caller.PluginID, "error", err)
@@ -263,12 +309,14 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	if ctx.Err() != nil {
 		return false, contextFailure(ctx).Err
 	}
-	allow, deny, err := i.options.Buttons.IssueConfirm(ctx, caller, target, id)
-	if err != nil {
-		return false, failure(wire.CodeOf(err), err.Error()).Err
+	if !textReply {
+		allow, deny, err := i.options.Buttons.IssueConfirm(ctx, caller, target, id)
+		if err != nil {
+			return false, failure(wire.CodeOf(err), err.Error()).Err
+		}
+		allowButton.CoreToken = proto.String(allow)
+		denyButton.CoreToken = proto.String(deny)
 	}
-	allowButton.CoreToken = proto.String(allow)
-	denyButton.CoreToken = proto.String(deny)
 	sent, sendError := instance.Send(ctx, target, chain)
 	if sendError != nil {
 		return false, sendError
@@ -370,6 +418,33 @@ func (i *invoker) void(ctx context.Context, _ router.Caller, in *wire.Inbound) w
 	}
 	i.mu.Unlock()
 	return contextFailure(ctx)
+}
+
+// InterceptReply 在同会话事件排队前消费一次性确认。编号关联原始调用，身份由入站事件提供。
+func (c *Catalog) InterceptReply(ctx context.Context, ev *pb.Event) bool {
+	if ev.GetAdapterId() != oneBot11 || ev.GetEventType() != "message.created" {
+		return false
+	}
+	segments := ev.GetEventPayload().GetMessageCreated().GetChain().GetSegments()
+	if len(segments) != 1 {
+		return false
+	}
+	verb, id, ok := strings.Cut(strings.TrimSpace(segments[0].GetText().GetText()), " ")
+	if !ok || (verb != "允许" && verb != "拒绝" && verb != "Allow" && verb != "Deny") {
+		return false
+	}
+	i := c.invoker
+	i.mu.Lock()
+	record := i.pending[id]
+	i.mu.Unlock()
+	if record == nil || !record.textReply {
+		return false
+	}
+	target := record.parent.DefaultTarget
+	if ev.GetAdapterInstanceId() == target.GetAdapterInstanceId() && ev.GetTarget().GetAdapterInstanceId() == target.GetAdapterInstanceId() && ev.GetTarget().GetChatId() == target.GetChatId() && ev.GetTarget().GetThreadId() == target.GetThreadId() {
+		i.clicked(ctx, id, verb == "允许" || verb == "Allow", ev)
+	}
+	return true
 }
 
 // clicked 接纳已核对目标的按钮点击；仅可信 Actor 的首次决定会移除 pending 中的记录并唤醒等待者。
