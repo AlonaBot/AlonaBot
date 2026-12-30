@@ -3,16 +3,17 @@ package decide
 
 import (
 	"context"
-	"slices"
+	"encoding/json"
+	"fmt"
 
 	"github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/media"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
 // ServiceName names the Agent decision service.
-const ServiceName = "ai.decide"
+const ServiceName = "ai.decide.v2"
 
 // QuestionType determines which fields describe a question and its answer.
 type QuestionType string
@@ -36,8 +37,15 @@ type Question struct {
 
 // Request groups named questions about one input for a decision or chat model.
 type Request struct {
-	Media     []ai.MediaPart      `json:"media,omitempty"` // Images shared by all questions, in display order.
-	Input     string              `json:"input"`
+	State     any
+	Questions map[string]Question
+	Model     string
+}
+
+// ServiceRequest keeps arbitrary JSON objects separate from authorized content.
+type ServiceRequest struct {
+	State     json.RawMessage     `json:"state,omitempty"`
+	Content   []ai.Part           `json:"content,omitempty"`
 	Questions map[string]Question `json:"questions"`
 	Model     string              `json:"model"`
 }
@@ -54,20 +62,20 @@ type Answer struct {
 
 // Response maps each question name to its answer, including refusals.
 type Response struct {
-	Answers     map[string]Answer `json:"answers"`
-	Model       string            `json:"model"`                  // Name of the model configuration used.
-	InputTokens *int              `json:"input_tokens,omitempty"` // Nil when the provider omits input usage.
+	ai.Usage
+	Answers map[string]Answer `json:"answers"`
+	Model   string            `json:"model"` // Name of the model configuration used.
 }
 
 // Service binds the request and response types for decisions.
-var Service = rpc.JSON[Request, Response](ai.AgentTarget + "/" + ServiceName)
+var Service = rpc.JSON[ServiceRequest, Response](ai.AgentTarget + "/" + ServiceName)
 
 // Ask asks the Agent to answer named questions about the same input.
 //
 // Estimate whether a customer wants a refund.
 //
 //	response, err := decide.Ask(ctx, decide.Request{
-//		Input: "Please return my payment.", Model: "support",
+//		State: "Please return my payment.", Model: "support",
 //		Questions: map[string]decide.Question{
 //			"refund": {Type: decide.QuestionYesNo, Instructions: "Is the customer requesting a refund?"},
 //		},
@@ -84,7 +92,7 @@ var Service = rpc.JSON[Request, Response](ai.AgentTarget + "/" + ServiceName)
 // Choose a team to handle a ticket.
 //
 //	response, err := decide.Ask(ctx, decide.Request{
-//		Input: "I was billed twice.", Model: "support",
+//		State: "I was billed twice.", Model: "support",
 //		Questions: map[string]decide.Question{
 //			"team": {
 //				Type: decide.QuestionChoice, Instructions: "Which team should handle this ticket?",
@@ -111,16 +119,30 @@ var Service = rpc.JSON[Request, Response](ai.AgentTarget + "/" + ServiceName)
 //
 // [Agent]: https://alonabot.github.io/en/docs/advanced/llm
 func Ask(ctx context.Context, req Request) (Response, error) {
-	req.Media = slices.Clone(req.Media)
-	for i, part := range req.Media {
-		if part.Token == "" || part.Modality() != "image" {
-			return Response{}, errcode.InvalidArgument.New("decision media requires an image token and MIME type")
-		}
-		token, err := media.Grant(ctx, part.Token, ai.AgentTarget)
+	wire := ServiceRequest{Questions: req.Questions, Model: req.Model}
+	var parts []ai.Part
+	switch v := req.State.(type) {
+	case string:
+		parts = []ai.Part{ai.Text(v)}
+	case message.Chain:
+		parts = ai.Parts(v)
+	case []ai.Part:
+		parts = v
+	default:
+		raw, err := json.Marshal(v)
 		if err != nil {
-			return Response{}, err
+			return Response{}, fmt.Errorf("encode decision state: %w", err)
 		}
-		req.Media[i].Token = token
+		if raw[0] != '{' {
+			return Response{}, errcode.InvalidArgument.New("decision state requires text, parts, a chain or a JSON object")
+		}
+		wire.State = raw
+		return Service.Call(ctx, wire)
 	}
-	return Service.Call(ctx, req)
+	var err error
+	wire.Content, err = ai.Grant(ctx, parts)
+	if err != nil {
+		return Response{}, err
+	}
+	return Service.Call(ctx, wire)
 }

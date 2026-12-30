@@ -5,6 +5,8 @@
 
 插件如何编写钩子见文档站的 [AI Hook](https://alonabot.github.io/docs/advanced/agent-hooks)，字段见 [`sdk/agent/hook`](https://pkg.go.dev/github.com/AlonaBot/AlonaBot/sdk/agent/hook) 与 [`hook/compact`](https://pkg.go.dev/github.com/AlonaBot/AlonaBot/sdk/agent/hook/compact) 的 go doc。
 
+涉及有序内容的轮次、请求、响应钩子使用 Schema 版本 2。`Content` 保留顺序，媒体仅展示元数据。改写应保留角色与媒体位置。`Replay` 按调用 ID 关联。
+
 ## 登记与顺序
 
 每个钩子登记为插件的一项普通服务，允许 `@agent` 调用，并声明可重入。

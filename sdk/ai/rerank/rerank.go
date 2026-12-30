@@ -20,6 +20,7 @@ type Request struct {
 
 // Response lists one result per input document in descending score order.
 type Response struct {
+	ai.Usage
 	Results []RankedDocument `json:"results"`
 	Model   string           `json:"model"` // Name of the model configuration used.
 }

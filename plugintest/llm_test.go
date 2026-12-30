@@ -21,14 +21,14 @@ func TestLLMHarness(t *testing.T) {
 		h := plugintest.New(t).Plugin(probe.New()).LLM(func(ctx context.Context, req llm.Request) (llm.Response, error) {
 			calls.Add(1)
 			requests <- req
-			return llm.Response{Text: "answer", Model: "synthetic"}, nil
+			return llm.Response{Content: llm.Assistant("answer").Content, Model: "synthetic"}, nil
 		}).Start()
 		result := h.Text(chat, user, "/llmask")
 		result.RequireReply(t, "answer")
 		if len(result.Outcomes) != 1 || calls.Load() != 1 {
 			t.Fatalf("ask = %+v, calls = %d", result, calls.Load())
 		}
-		want := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Text: "  original prompt\n"}}}
+		want := llm.Request{Messages: []llm.Message{llm.User("  original prompt\n")}}
 		if got := <-requests; !reflect.DeepEqual(got, want) {
 			t.Fatalf("ask request = %+v, want %+v", got, want)
 		}

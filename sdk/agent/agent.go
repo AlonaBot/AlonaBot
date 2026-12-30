@@ -1,8 +1,8 @@
 // Package agent runs the installed Agent's model and tool loop.
 //
 // Use turn.Run in sdk/agent/turn for a conversation with automatic delivery.
-// Use [Run] for a final result or [RunStream] to receive text and tool events as
-// they arrive. Use [llm.Generate] to generate text without a tool loop. See [Tool loop].
+// Use [Run] for a final result or [RunStream] to receive content and tool events as
+// they arrive. Use [llm.Generate] to generate content without a tool loop. See [Tool loop].
 //
 // [Tool loop]: https://alonabot.github.io/en/docs/advanced/agent-sdk#tool-loop
 package agent
@@ -10,14 +10,11 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"slices"
-	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/media"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
@@ -71,26 +68,28 @@ type RunStep struct {
 	Tool      *ToolResult   `json:"tool,omitempty"`
 }
 
-// RunResult holds steps in execution order and output text. Token totals are present only when every request reports the corresponding usage.
+// RunResult holds steps in execution order and ordered output. Token totals are present only when every request reports the corresponding usage.
 // InputTokens and OutputTokens are totals; ReasoningTokens is part of OutputTokens,
 // and CacheReadTokens and CacheWriteTokens are part of InputTokens.
 type RunResult struct {
-	RunID            string    `json:"run_id"`
-	Text             string    `json:"text"` // Excludes undelivered text invalidated by Steer. That text remains in Steps.
-	Steps            []RunStep `json:"steps"`
-	InputTokens      *int      `json:"input_tokens,omitempty"`
-	OutputTokens     *int      `json:"output_tokens,omitempty"`
-	ReasoningTokens  *int      `json:"reasoning_tokens,omitempty"`   // Part of OutputTokens. Nil when omitted.
-	CacheReadTokens  *int      `json:"cache_read_tokens,omitempty"`  // Part of InputTokens. Nil when omitted.
-	CacheWriteTokens *int      `json:"cache_write_tokens,omitempty"` // Part of InputTokens. Nil when omitted.
+	RunID   string    `json:"run_id"`
+	Content []ai.Part `json:"content"`
+	Steps   []RunStep `json:"steps"`
+	ai.Usage
 }
+
+// Text returns the text fragments in order.
+func (r RunResult) Text() string { return ai.PlainText(r.Content) }
+
+// Chain returns the complete output for c.Send.
+func (r RunResult) Chain() message.Chain { return ai.Chain(r.Content) }
 
 // EventName names a streamed event and determines its payload.
 type EventName string
 
 const (
-	// TextDelta carries a piece of model text.
-	TextDelta EventName = "text_delta"
+	// ContentDelta carries a text fragment or a complete media reference.
+	ContentDelta EventName = "content_delta"
 	// ToolStarted carries the arguments about to be passed to a tool.
 	ToolStarted EventName = "tool_started"
 	// ToolFinished carries the tool result and any execution error.
@@ -103,16 +102,16 @@ type RunEvent struct {
 	RequestID string      `json:"request_id"`
 	Sequence  uint64      `json:"sequence"`
 	Kind      EventName   `json:"kind"`
-	Text      string      `json:"text,omitempty"`
+	Part      *ai.Part    `json:"part,omitempty"`
 	Call      *ToolCall   `json:"call,omitempty"`
 	Result    *ToolResult `json:"result,omitempty"`
 }
 
 // RunService binds the request and result types of the Agent tool loop.
-var RunService = rpc.JSON[RunRequest, RunResult]("@agent/agent.run")
+var RunService = rpc.JSON[RunRequest, RunResult]("@agent/agent.run.v2")
 
 // RunStreamService binds the same loop's request, events and final result.
-var RunStreamService = rpc.StreamJSON[RunRequest, RunEvent, RunResult]("@agent/agent.run.stream")
+var RunStreamService = rpc.StreamJSON[RunRequest, RunEvent, RunResult]("@agent/agent.run.v2.stream")
 
 // Run calls the Agent and returns its model text and tool steps.
 //
@@ -122,7 +121,7 @@ var RunStreamService = rpc.StreamJSON[RunRequest, RunEvent, RunResult]("@agent/a
 //	if err != nil {
 //		return err
 //	}
-//	return c.Reply(result.Text)
+//	return c.Reply(result.Text())
 //
 // Limit the run to the tools needed for the request.
 //
@@ -132,7 +131,7 @@ var RunStreamService = rpc.StreamJSON[RunRequest, RunEvent, RunResult]("@agent/a
 //	if err != nil {
 //		return err
 //	}
-//	return c.Reply(result.Text)
+//	return c.Reply(result.Text())
 //
 // Input must pass [llm.Validate]. Pass a handler context to retain its caller
 // identity and deadline. A service error may accompany a partial result.
@@ -141,11 +140,8 @@ var RunStreamService = rpc.StreamJSON[RunRequest, RunEvent, RunResult]("@agent/a
 //
 // [Tool loop]: https://alonabot.github.io/en/docs/advanced/agent-sdk#tool-loop
 func Run(ctx context.Context, req RunRequest) (RunResult, error) {
-	if err := llm.Validate(req.Input); err != nil {
-		return RunResult{}, err
-	}
 	var err error
-	req.Input.Messages, err = grantMedia(ctx, req.Input.Messages)
+	req.Input, err = llm.Prepare(ctx, req.Input)
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -155,51 +151,66 @@ func Run(ctx context.Context, req RunRequest) (RunResult, error) {
 // RunStream delivers events in order and returns the run result.
 //
 //	result, err := agent.RunStream(ctx, req, func(event agent.RunEvent) error {
-//		if event.Kind == agent.TextDelta {
-//			fmt.Print(event.Text)
+//		if event.Kind == agent.ContentDelta {
+//			fmt.Print(event.Part.Text)
 //		}
 //		return nil
 //	})
 //
 // Input must pass [llm.Validate]. A nil onEvent returns [errcode.InvalidArgument].
-// A callback error cancels the call. If the stream call fails, Text contains
+// A callback error cancels the call. If the stream call fails, Content contains
 // only the deltas accepted by onEvent, and the steps may be partial.
-// If the stream call succeeds but its final Text differs from those deltas,
+// If the stream call succeeds but its final Content differs from those deltas,
 // RunStream preserves the service response and returns [errcode.Internal].
 //
 // See [Tool loop].
 //
 // [Tool loop]: https://alonabot.github.io/en/docs/advanced/agent-sdk#tool-loop
 func RunStream(ctx context.Context, req RunRequest, onEvent func(RunEvent) error) (RunResult, error) {
-	if err := llm.Validate(req.Input); err != nil {
-		return RunResult{}, err
-	}
 	if onEvent == nil {
 		return RunResult{}, errcode.InvalidArgument.New("stream callback is nil")
 	}
 
 	var err error
-	req.Input.Messages, err = grantMedia(ctx, req.Input.Messages)
+	req.Input, err = llm.Prepare(ctx, req.Input)
 	if err != nil {
 		return RunResult{}, err
 	}
 
-	// 1. Track text and steps accepted by the callback for use if the call ends early.
-	var delivered strings.Builder
+	// 1. Track content and steps accepted by the callback for use if the call ends early.
+	var delivered []ai.Part
+	var sequence uint64
 	confirmed := RunResult{}
 	response, err := RunStreamService.Call(ctx, req, func(event RunEvent) error {
-		if err := onEvent(event); err != nil {
+		if event.RequestID == "" || event.Sequence != sequence || event.RunID == "" || confirmed.RunID != "" && confirmed.RunID != event.RunID {
+			return errcode.ProtocolError.New("invalid run stream order")
+		}
+		sequence++
+		if event.Kind == ContentDelta {
+			if event.Part == nil {
+				return errcode.ProtocolError.New("missing run part")
+			}
+			if err := ai.Validate([]ai.Part{*event.Part}); err != nil {
+				return err
+			}
+		}
+		callbackEvent := event
+		if event.Part != nil {
+			callbackEvent.Part = new(event.Part.Clone())
+		}
+		if err := onEvent(callbackEvent); err != nil {
 			return err
 		}
 		confirmed.RunID = event.RunID
 		switch event.Kind {
-		case TextDelta:
-			delivered.WriteString(event.Text)
+		case ContentDelta:
+			delivered = append(delivered, *event.Part)
 			last := len(confirmed.Steps) - 1
 			if last >= 0 && confirmed.Steps[last].Kind == ModelStep && confirmed.Steps[last].RequestID == event.RequestID {
-				confirmed.Steps[last].Model.Text += event.Text
+				model := confirmed.Steps[last].Model
+				model.Content = append(model.Content, *event.Part)
 			} else {
-				confirmed.Steps = append(confirmed.Steps, RunStep{Kind: ModelStep, RequestID: event.RequestID, Model: &llm.Response{Text: event.Text}})
+				confirmed.Steps = append(confirmed.Steps, RunStep{Kind: ModelStep, RequestID: event.RequestID, Model: &llm.Response{Content: []ai.Part{*event.Part}}})
 			}
 		case ToolFinished:
 			confirmed.Steps = append(confirmed.Steps, RunStep{Kind: ToolStep, RequestID: event.RequestID, Tool: event.Result})
@@ -209,44 +220,18 @@ func RunStream(ctx context.Context, req RunRequest, onEvent func(RunEvent) error
 
 	// 2. Reconcile the final response with the events the callback received.
 	if err != nil {
-		if response.RunID == "" && len(response.Steps) == 0 {
-			response = confirmed
+		if confirmed.RunID != "" {
+			response.RunID = confirmed.RunID
 		}
-		response.Text = delivered.String()
+		response.Steps = confirmed.Steps
+		response.Content = ai.Coalesce(delivered)
 		return response, err
 	}
-	if response.Text != delivered.String() {
-		return response, errcode.Internal.New("run response text differs from delivered deltas")
+	if confirmed.RunID != "" && response.RunID != confirmed.RunID {
+		return response, errcode.ProtocolError.New("run ID changed during stream")
+	}
+	if !ai.Equal(response.Content, delivered) {
+		return response, errcode.Internal.New("run response content differs from delivered deltas")
 	}
 	return response, nil
-}
-
-// grantToken delegates one input reference to the installed Agent.
-func grantToken(ctx context.Context, token string) (string, error) {
-	return media.Grant(ctx, token, ai.AgentTarget)
-}
-
-// grantMedia replaces tokens on a private copy only when attachments are present.
-func grantMedia(ctx context.Context, messages []llm.Message) ([]llm.Message, error) {
-	var result []llm.Message
-	for i, msg := range messages {
-		if len(msg.Media) == 0 {
-			continue
-		}
-		if result == nil {
-			result = slices.Clone(messages)
-		}
-		result[i].Media = slices.Clone(msg.Media)
-		for j, part := range msg.Media {
-			token, err := grantToken(ctx, part.Token)
-			if err != nil {
-				return nil, fmt.Errorf("grant message %d media %d: %w", i, j, err)
-			}
-			result[i].Media[j].Token = token
-		}
-	}
-	if result == nil {
-		return messages, nil
-	}
-	return result, nil
 }

@@ -21,6 +21,7 @@ type TranscribeRequest struct {
 
 // TranscribeResponse holds the transcript and the model configuration used.
 type TranscribeResponse struct {
+	ai.Usage
 	Text  string `json:"text"`
 	Model string `json:"model"`
 }

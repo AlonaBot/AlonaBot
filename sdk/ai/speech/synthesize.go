@@ -19,6 +19,7 @@ type SynthesizeRequest struct {
 
 // SynthesizeResponse holds audio granted to the calling plugin and the model configuration used.
 type SynthesizeResponse struct {
+	ai.Usage
 	Audio ai.MediaPart `json:"audio"`
 	Model string       `json:"model"`
 }

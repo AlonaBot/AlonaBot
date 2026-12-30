@@ -334,7 +334,7 @@ func (b *Broker) serviceContinuation(invocation *router.Invocation, plugin route
 		}
 
 		// 2. 派生延续调用：保留原身份与根调用，延续内不能再次登记延续。
-		next := &router.Invocation{Definitions: invocation.Definitions, ProfileID: invocation.ProfileID, Root: invocation.Root, Depth: invocation.Depth, PluginID: invocation.PluginID,
+		next := &router.Invocation{ServiceCaller: invocation.ServiceCaller, Definitions: invocation.Definitions, ProfileID: invocation.ProfileID, Root: invocation.Root, Depth: invocation.Depth, PluginID: invocation.PluginID,
 			Event: invocation.Event, DefaultTarget: invocation.DefaultTarget, Chain: slices.Clone(invocation.Chain), Scopes: slices.Clone(invocation.Scopes),
 			SendForbidden: invocation.SendForbidden, CheckingToolVisibility: invocation.CheckingToolVisibility,
 			RouteID: invocation.RouteID, Continuation: true, ToolCall: invocation.ToolCall}
@@ -352,7 +352,7 @@ func (b *Broker) serviceContinuation(invocation *router.Invocation, plugin route
 // serviceInvocation 从 Core 持有的父附件派生本跳可信上下文，并检查环路与深度。
 // 每次复制祖先链和权限范围，防止独立并发调用修改同一底层切片。
 func (b *Broker) serviceInvocation(c router.Caller, pluginID string, in *wire.Inbound, spec *pb.ServiceSpec) (*router.Invocation, *pb.InvocationContext, *pb.ErrorInfo) {
-	invocation := &router.Invocation{ProfileID: "default", PluginID: pluginID, Depth: 2}
+	invocation := &router.Invocation{ServiceCaller: c, ProfileID: "default", PluginID: pluginID, Depth: 2}
 	trusted := &pb.InvocationContext{}
 	if parent, ok := router.ParentInvocation(in); ok {
 		trusted.Actor = parent.Event.GetActor()

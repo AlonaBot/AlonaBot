@@ -48,7 +48,7 @@ type Context struct {
 // The request and errors follow [GetContext]. See [Services].
 //
 // [Services]: https://alonabot.github.io/en/docs/advanced/services
-var ContextService = rpc.JSON[ContextRequest, Context]("@agent/agent.context")
+var ContextService = rpc.JSON[ContextRequest, Context]("@agent/agent.context.v2")
 
 // GetContext reads the persona, history, and model details of a session
 // without starting a run or writing history.

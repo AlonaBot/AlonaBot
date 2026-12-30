@@ -19,9 +19,9 @@ type Request struct {
 
 // Response holds vectors in input order, the selected model and any reported usage.
 type Response struct {
-	Vectors     [][]float32 `json:"vectors"`
-	Model       string      `json:"model"`                  // Name of the model configuration used.
-	InputTokens *int        `json:"input_tokens,omitempty"` // Nil when the provider omits input usage.
+	ai.Usage
+	Vectors [][]float32 `json:"vectors"`
+	Model   string      `json:"model"` // Name of the model configuration used.
 }
 
 // Service binds the request and response types for embeddings.

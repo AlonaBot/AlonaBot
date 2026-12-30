@@ -31,7 +31,7 @@
 
 Agent 实现模型服务时遵守以下规则：
 
-- **输入校验**由 Agent 负责。`ai.generate` 与 `ai.embed` 的 `Model` 为空时使用 Agent 的缺省模型，其余服务必须指定。
+- **输入校验**由 Agent 负责。`ai.generate.v2` 与 `ai.embed` 的 `Model` 为空时使用 Agent 的缺省模型，其余服务必须指定。
 - **实际模型**：响应的 `Model` 填实际使用的模型配置名。
 - **用量**：供应商没有报告时省略字段，报告为零时保留零。
 - **部分结果**：响应可以与错误同时返回，SDK 会一并交给调用方。
@@ -44,16 +44,15 @@ Agent 实现模型服务时遵守以下规则：
 | `ai.transcribe` | SDK 先为 `@agent` 授权音频，授权失败时不发起调用 |
 | `ai.synthesize` | Agent 把返回的音频令牌授权给调用插件，`Voice` 为空时使用模型配置的声音 |
 | `ai.rerank` | 每个输入文档对应一项结果，按 `Score` 降序排列，`Index` 从 0 开始 |
-| `ai.decide` | `Answers` 与 `Questions` 同键。模型拒答时 `Refused` 为 `true`，其余字段为零值 |
+| `ai.decide.v2` | `Answers` 与 `Questions` 同键。模型拒答时 `Refused` 为 `true`，其余字段为零值 |
 
-`ai.decide` 可以使用 `decision` 或 `chat` 模型。为了让配置界面同时列出两类模型，`@agent/ai.models` 选项来源支持 `"chat,decision"` 形式的类型过滤。
+`ai.decide.v2` 可以使用 `decision` 或 `chat` 模型。为了让配置界面同时列出两类模型，`@agent/ai.models` 选项来源支持 `"chat,decision"` 形式的类型过滤。
 
-插件可传文字、图片或两者。`decide.Ask` 按 `Media` 顺序为 `@agent` 授权，保留调用方原令牌。图片由支持视觉的模型直接读取，文本模型需要配置图片转述。以下示例中的 `ref` 来自 `media.Upload`。
+`decide.Request.State` 接受文本、业务结构体、JSON 对象、`[]ai.Part` 或 `message.Chain`。只有显式内容片段和消息链中的媒体会获得只读授权。普通对象按 JSON 传递。图片由支持视觉的模型直接读取，文本模型需要配置图片转述。以下示例中的 `ref` 来自 `media.Upload`。
 
 ```go
 response, err := decide.Ask(ctx, decide.Request{
-    Model: "vision", Input: "Check the attached photo.",
-    Media: []ai.MediaPart{{Token: ref.Token, MIME: "image/png"}},
+    Model: "vision", State: []ai.Part{ai.Text("Check the attached photo."), ai.Image(ai.MediaPart{Token: ref.Token, MIME: "image/png"})},
     Questions: map[string]decide.Question{
         "receipt": {Type: decide.QuestionYesNo, Instructions: "Is this a receipt?"},
     },
@@ -64,7 +63,7 @@ response, err := decide.Ask(ctx, decide.Request{
 
 ## 会话上下文
 
-`agent.context` 返回会话的人格、摘要、近期对话与模型信息。读取不启动 Run，也不写入历史。
+`agent.context.v2` 返回会话的人格、摘要、近期对话与模型信息。读取不启动 Run，也不写入历史。
 
 - **会话**：请求没有指定时，Agent 从父调用取得。定时任务没有父调用中的会话，必须指定。
 - **准入**：Agent 按 `hook_allowed_plugins`（缺省 `["*"]`）检查插件身份，未获准时返回 `PermissionDenied`。
@@ -77,18 +76,18 @@ response, err := decide.Ask(ctx, decide.Request{
 
 | SDK 包 | 入口 | 服务目标 |
 | --- | --- | --- |
-| `sdk/ai/llm` | `Generate` | `@agent/ai.generate` |
-| `sdk/ai/llm` | `GenerateStream` | `@agent/ai.generate.stream` |
+| `sdk/ai/llm` | `Generate` | `@agent/ai.generate.v2` |
+| `sdk/ai/llm` | `GenerateStream` | `@agent/ai.generate.v2.stream` |
 | `sdk/ai/embed` | `Text` | `@agent/ai.embed` |
 | `sdk/ai/speech` | `Transcribe` | `@agent/ai.transcribe` |
 | `sdk/ai/speech` | `Synthesize` | `@agent/ai.synthesize` |
 | `sdk/ai/rerank` | `Documents` | `@agent/ai.rerank` |
-| `sdk/ai/decide` | `Ask` | `@agent/ai.decide` |
+| `sdk/ai/decide` | `Ask` | `@agent/ai.decide.v2` |
 | `sdk/agent/turn` | `Run`、`Get` 和[句柄操作](turn.md) | `@agent/agent.turn.*` |
 | `sdk`（配合 `sdk/agent/hook/compact`） | `BeforeAgentCompact`、`AfterAgentCompact` | 本插件的 `agent.hook.beforecompact`（或 `.<id>`）、`agent.hook.aftercompact`（或 `.<id>`） |
-| `sdk/agent` | `Run` | `@agent/agent.run` |
-| `sdk/agent` | `RunStream` | `@agent/agent.run.stream` |
-| `sdk/agent` | `GetContext` | `@agent/agent.context` |
+| `sdk/agent` | `Run` | `@agent/agent.run.v2` |
+| `sdk/agent` | `RunStream` | `@agent/agent.run.v2.stream` |
+| `sdk/agent` | `GetContext` | `@agent/agent.context.v2` |
 | `sdk`（配合 `sdk/agent/hook`） | `BeforeAgentRun`、`BeforeAgentRequest`、`RewriteAgentResponse`、`RewriteAgentStream`、`BeforeAgentToolCall`、`AfterAgentToolCall`、`OnAgentResponse`、`AfterAgentRun` | 本插件 `agent.hook.<阶段小写>`（可选 `.ID` 追加 `.<id>`）服务，route ID 为 `svc.` 加服务名 |
 | `sdk/rpc` | `Discover` | `core.service.discover` |
 | `sdk/rpc` | 流式初始调用 | `core.service.stream.call` |

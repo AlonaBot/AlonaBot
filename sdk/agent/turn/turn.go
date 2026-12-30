@@ -112,21 +112,21 @@ type Event struct {
 
 var (
 	// RunService accepts a new conversation turn.
-	RunService = rpc.JSON[Submission, Reference]("@agent/agent.turn.run")
+	RunService = rpc.JSON[Submission, Reference]("@agent/agent.turn.run.v2")
 	// GetService checks access to a retained turn.
-	GetService = rpc.JSON[Reference, Reference]("@agent/agent.turn.get")
+	GetService = rpc.JSON[Reference, Reference]("@agent/agent.turn.get.v2")
 	// StatusService reads the current phase.
 	StatusService = rpc.JSON[Reference, Status]("@agent/agent.turn.status")
 	// ResultService waits for the retained outcome.
-	ResultService = rpc.JSON[Reference, Result]("@agent/agent.turn.result")
+	ResultService = rpc.JSON[Reference, Result]("@agent/agent.turn.result.v2")
 	// EventsService streams live events and ends with the final status.
-	EventsService = rpc.StreamJSON[Reference, Event, Status]("@agent/agent.turn.events")
+	EventsService = rpc.StreamJSON[Reference, Event, Status]("@agent/agent.turn.events.v2")
 	// CancelService requests cancellation and acknowledges the resulting phase.
 	CancelService = rpc.JSON[Reference, Status]("@agent/agent.turn.cancel")
 	// FollowUpService queues a new turn in the original conversation.
-	FollowUpService = rpc.JSON[Addition, Reference]("@agent/agent.turn.follow_up")
+	FollowUpService = rpc.JSON[Addition, Reference]("@agent/agent.turn.follow_up.v2")
 	// SteerService offers input to the current turn.
-	SteerService = rpc.JSON[Addition, SteerReceipt]("@agent/agent.turn.steer")
+	SteerService = rpc.JSON[Addition, SteerReceipt]("@agent/agent.turn.steer.v2")
 )
 
 // Run queues an automatically delivered conversation turn.
@@ -204,7 +204,7 @@ func (t Handle) Result(ctx context.Context) (Result, error) {
 
 // Events subscribes to live events without replay and returns the final status.
 //
-//	status, err := handle.Events(ctx, func(e turn.Event) error { fmt.Print(e.Text); return nil })
+//	status, err := handle.Events(ctx, func(e turn.Event) error { if e.Part!=nil {fmt.Print(e.Part.Text)}; return nil })
 //
 // Cancelling ctx or returning an error stops only the subscription. A nil
 // callback returns InvalidArgument. See [Agent].

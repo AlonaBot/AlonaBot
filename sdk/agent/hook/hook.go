@@ -28,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
+	"github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 )
 
@@ -119,14 +120,15 @@ type MediaMetadata struct {
 	Filename string `json:"filename,omitempty"`
 }
 
-// Message holds message text, assistant tool calls or a tool result. Replay is read-only provider state.
+// Message holds message text, assistant tool calls or a tool result. Replay holds read-only provider state by call ID.
 type Message struct {
-	Media      []MediaMetadata   `json:"media,omitempty"`
-	Role       Role              `json:"role"`
-	Text       string            `json:"text"`
-	ToolCalls  []agent.ToolCall  `json:"tool_calls,omitempty"`
-	ToolResult *agent.ToolResult `json:"tool_result,omitempty"`
-	Replay     json.RawMessage   `json:"replay,omitempty"`
+	Content    []ai.Part                  `json:"content,omitempty"` // Ordered fragments with read-only media metadata.
+	Media      []MediaMetadata            `json:"media,omitempty"`
+	Role       Role                       `json:"role"`
+	Text       string                     `json:"text"`
+	ToolCalls  []agent.ToolCall           `json:"tool_calls,omitempty"`
+	ToolResult *agent.ToolResult          `json:"tool_result,omitempty"`
+	Replay     map[string]json.RawMessage `json:"replay,omitempty"`
 }
 
 // Tool describes an available tool and its JSON object input schema.
@@ -147,6 +149,7 @@ type RequestView struct {
 
 // TurnInput holds user input in the form saved in Agent history.
 type TurnInput struct {
+	Content []ai.Part       `json:"content,omitempty"` // Ordered input with media tokens removed.
 	Media   []MediaMetadata `json:"media,omitempty"`
 	Text    string          `json:"text"`
 	Speaker string          `json:"speaker,omitempty"` // Speaker's user identifier.
@@ -316,3 +319,26 @@ type RunOutcome struct {
 
 // Observed acknowledges a completed observer call.
 type Observed struct{}
+
+const orderedContentVersion = 2
+
+// SchemaVersion identifies the ordered content contract for RunInput.
+func (RunInput) SchemaVersion() uint32 { return orderedContentVersion }
+
+// SchemaVersion identifies the ordered content contract for RunPatch.
+func (RunPatch) SchemaVersion() uint32 { return orderedContentVersion }
+
+// SchemaVersion identifies the ordered content contract for RequestInput.
+func (RequestInput) SchemaVersion() uint32 { return orderedContentVersion }
+
+// SchemaVersion identifies the ordered content contract for RequestPatch.
+func (RequestPatch) SchemaVersion() uint32 { return orderedContentVersion }
+
+// SchemaVersion identifies the ordered content contract for ResponseInput.
+func (ResponseInput) SchemaVersion() uint32 { return orderedContentVersion }
+
+// SchemaVersion identifies the ordered content contract for ResponseOutcome.
+func (ResponseOutcome) SchemaVersion() uint32 { return orderedContentVersion }
+
+// SchemaVersion identifies the ordered content contract for RunOutcome.
+func (RunOutcome) SchemaVersion() uint32 { return orderedContentVersion }
