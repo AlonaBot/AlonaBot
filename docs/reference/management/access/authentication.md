@@ -17,7 +17,7 @@
 | 端点 | 作用 |
 | --- | --- |
 | `POST /api/auth/login` | 登录，设置管理 Cookie，返回 `{"csrf_token":"…"}` |
-| `GET /api/auth/session` | 返回 `csrf_token`、`expires_at_unix_ms` 和 `bootstrap_pending`，用于刷新页面后恢复 |
+| `GET /api/auth/session` | 返回 `csrf_token`、`expires_at_unix_ms`、`bootstrap_pending` 和 `first_config_pending`，用于刷新页面后恢复 |
 | `POST /api/auth/logout` | 撤销当前会话 |
 
 登录请求为 `{"token":"…","remember":true}`，必须使用 `Content-Type: application/json`，并带与 `base_url` 一致的 `Origin`。
@@ -38,7 +38,10 @@ Core 首次启动时生成管理令牌，保存在 `<data_dir>/admin_token`，�
 | 端点 | 作用 |
 | --- | --- |
 | `POST /api/auth/bootstrap` | 返回尚未确认的令牌，并建立会话。已经确认时返回 409 |
-| `POST /api/auth/bootstrap/confirm` | 确认已保存 |
+| `POST /api/auth/bootstrap/confirm` | 保留当前令牌并确认已保存 |
+| `POST /api/auth/bootstrap/configure` | 提交 `{"token":"新令牌","confirmation":"再次输入的新令牌"}`，成功后使用新 Cookie 和响应中的 `csrf_token` |
+
+新部署的 `first_config_pending` 为真时，本机领取或远程登录后均可保留或更换令牌。两种操作都要求同源浏览器会话和 CSRF，完成后整个部署不再提示。首次自定义令牌会撤销其他会话，当前会话保留原到期时间和持久化选择。已有部署升级时跳过首次配置。
 
 领取只接受满足以下全部条件的请求，否则返回 403：
 
@@ -54,9 +57,9 @@ Docker 的 `userland-proxy` 可能让局域网请求也显示为来自网关，C
 | --- | --- | --- |
 | `alonabot admin token init` | 在首次启动前生成令牌 | 必须停止 |
 | `alonabot admin token reset` | 令牌文件遗失时重新生成 | 必须停止 |
-| `POST /api/auth/token/rotate` | 在线更换，请求体为 `{"token":"当前令牌"}` | 运行中 |
+| `POST /api/auth/token/rotate` | 在线更换，使用 `token` 验证当前令牌 | 运行中 |
 
-更换后，旧令牌和全部会话立即失效，新令牌需要重新确认。在线更换会在响应中返回新令牌，同时更新文件，命令行自动使用新文件。
+在线更换会更新令牌文件并撤销全部会话。只提交 `{"token":"当前令牌"}` 时，Core 随机生成令牌，在响应中返回并重新开放本机领取。自定义时另传 `new_token` 和 `confirmation`，两者去除首尾空白后须相同且非空。成功返回 204，自定义令牌不开放本机领取。
 
 ## 私有插件路由认证
 

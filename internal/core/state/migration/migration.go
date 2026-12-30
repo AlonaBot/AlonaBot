@@ -62,6 +62,9 @@ var pluginPresetsSchema string
 //go:embed migrations/0008_plugin_presets_finish.sql
 var pluginPresetsFinish string
 
+//go:embed migrations/0009_tool_descriptions.sql
+var toolDescriptionsSchema string
+
 // migration 将一个版本的 SQL 与可选的 Go 数据转换放在同一迁移项中。
 type migration struct {
 	schema  string
@@ -79,6 +82,7 @@ var migrations = []migration{
 	{schema: stateLayoutSchema, convert: migrateStateLayout},
 	{schema: modelUsageSchema},
 	{schema: pluginPresetsSchema, convert: migratePluginPresets},
+	{schema: toolDescriptionsSchema},
 }
 
 // Apply 在同一事务内执行待应用的迁移，新库从版本 0 开始。

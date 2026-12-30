@@ -19,10 +19,12 @@ var errEmptySessionID = errors.New("admin session ID is required")
 
 // Credential 保存唯一管理凭证的摘要与认证代次。
 type Credential struct {
-	ID             int    `gorm:"column:id;primaryKey;autoIncrement:false"`
-	TokenSHA256    []byte `gorm:"column:token_sha256"`
-	AuthGeneration int64  `gorm:"column:auth_generation"`
-	UpdatedAt      int64  `gorm:"column:updated_at;autoUpdateTime:false"` // Unix 毫秒，由调用方赋值
+	ID                 int    `gorm:"column:id;primaryKey;autoIncrement:false"`
+	TokenSHA256        []byte `gorm:"column:token_sha256"`
+	AuthGeneration     int64  `gorm:"column:auth_generation"`
+	UpdatedAt          int64  `gorm:"column:updated_at;autoUpdateTime:false"` // Unix 毫秒，由调用方赋值。
+	CustomToken        bool   `gorm:"column:custom_token"`                    // 自定义令牌不开放本机领取。
+	FirstConfigPending bool   `gorm:"column:first_config_pending"`
 }
 
 // TableName 指定管理凭证表。
@@ -30,6 +32,7 @@ func (Credential) TableName() string { return "admin_credential" }
 
 // Session 保存管理会话的 CSRF 凭证、认证代次与固定到期时刻。
 type Session struct {
+	Persistent     bool   `gorm:"column:persistent"` // 浏览器关闭后是否保留 Cookie。
 	SessionID      string `gorm:"column:session_id;primaryKey"`
 	CSRFToken      string `gorm:"column:csrf_token"`
 	AuthGeneration int64  `gorm:"column:auth_generation"`
@@ -65,14 +68,20 @@ func (s *Store) InitToken(ctx context.Context, digest []byte, updatedAt int64) e
 			return err
 		}
 		return tx.Create(&Credential{
-			ID: credentialID, TokenSHA256: digest, AuthGeneration: initialAuthGeneration, UpdatedAt: updatedAt,
+			ID: credentialID, TokenSHA256: digest, AuthGeneration: initialAuthGeneration, UpdatedAt: updatedAt, FirstConfigPending: true,
 		}).Error
 	})
 }
 
+// CompleteFirstConfig 将部署标记为已完成首次管理配置。
+func (s *Store) CompleteFirstConfig(ctx context.Context) error {
+	return s.db.WithContext(ctx).Model(&Credential{}).Where(&Credential{ID: credentialID}).Update("first_config_pending", false).Error
+}
+
 // ResetToken 替换摘要、递增认证代次，并在同一事务内撤销全部管理会话。
+// 自定义令牌关闭首次配置和本机领取，仅首次配置时保留替换会话。
 // 尚未初始化时返回 database.ErrNotFound；updatedAt 使用 Unix 毫秒。
-func (s *Store) ResetToken(ctx context.Context, digest []byte, updatedAt int64) error {
+func (s *Store) ResetToken(ctx context.Context, digest []byte, updatedAt int64, custom bool, replacement *Session) error {
 	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 读出当前代次，再保存新凭证。
 		credential, err := readCredential(tx)
@@ -82,12 +91,22 @@ func (s *Store) ResetToken(ctx context.Context, digest []byte, updatedAt int64) 
 		credential.TokenSHA256 = digest
 		credential.AuthGeneration++
 		credential.UpdatedAt = updatedAt
+		credential.CustomToken = custom
+		if custom {
+			credential.FirstConfigPending = false
+		}
 		if err := tx.Save(&credential).Error; err != nil {
 			return err
 		}
 
 		// 2. 和凭证替换一起提交，避免遗留旧管理会话。
-		return tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&Session{}).Error
+		if err := tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&Session{}).Error; err != nil {
+			return err
+		}
+		if replacement != nil {
+			return tx.Create(replacement).Error
+		}
+		return nil
 	})
 }
 

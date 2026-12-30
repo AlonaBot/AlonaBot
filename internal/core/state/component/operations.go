@@ -14,6 +14,7 @@ import (
 type pluginOperation struct {
 	PluginID      string        `gorm:"column:plugin_id;primaryKey"`
 	Name          string        `gorm:"column:name;primaryKey"`
+	Description   string        `gorm:"column:description"`
 	DefaultPolicy pb.ToolPolicy `gorm:"column:default_policy"`
 	Effect        pb.ToolEffect `gorm:"column:effect"`
 	UpdatedAt     string        `gorm:"column:updated_at;autoUpdateTime:false"` // 目录同步时间，UTC RFC3339Nano 文本。
@@ -32,7 +33,7 @@ func (s *Store) ReplaceOperations(ctx context.Context, pluginID string, specs []
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	rows := make([]pluginOperation, 0, len(specs))
 	for _, spec := range specs {
-		rows = append(rows, pluginOperation{PluginID: pluginID, Name: spec.GetName(), DefaultPolicy: spec.GetDefaultPolicy(), Effect: spec.GetEffect(), UpdatedAt: now})
+		rows = append(rows, pluginOperation{PluginID: pluginID, Name: spec.GetName(), Description: spec.GetDescription(), DefaultPolicy: spec.GetDefaultPolicy(), Effect: spec.GetEffect(), UpdatedAt: now})
 	}
 
 	// 2. 删除和写入共用事务，失败时保留上一份完整目录。
@@ -59,7 +60,7 @@ func (s *Store) ListOperations(ctx context.Context, pluginID string) ([]*pb.Tool
 	slices.SortFunc(rows, func(a, b pluginOperation) int { return strings.Compare(a.Name, b.Name) })
 	result := make([]*pb.ToolOperationSpec, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, &pb.ToolOperationSpec{Name: row.Name, DefaultPolicy: row.DefaultPolicy, Effect: row.Effect})
+		result = append(result, &pb.ToolOperationSpec{Name: row.Name, Description: row.Description, DefaultPolicy: row.DefaultPolicy, Effect: row.Effect})
 	}
 	return result, nil
 }

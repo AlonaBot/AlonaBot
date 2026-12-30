@@ -129,6 +129,8 @@ message ToolOperationSpec {
   // 仅允许 ALLOW 或 CONFIRM；未指定时按 ALLOW 处理。
   ToolPolicy default_policy = 2;
   ToolEffect effect = 3;
+  // 面向管理界面的操作说明。
+  string description = 4;
 }
 
 // ToolSyncOperationsRequest 整份替换调用插件当前声明的操作目录。

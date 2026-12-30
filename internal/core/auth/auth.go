@@ -54,6 +54,7 @@ func (a *Auth) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/login", a.login)
 	mux.HandleFunc("POST /api/auth/bootstrap", a.bootstrap)
 	mux.HandleFunc("POST /api/auth/bootstrap/confirm", a.confirmBootstrap)
+	mux.HandleFunc("POST /api/auth/bootstrap/configure", a.configureBootstrap)
 	mux.HandleFunc("GET /api/auth/session", a.currentSession)
 	mux.Handle("POST /api/auth/logout", a.Require(http.HandlerFunc(a.logout)))
 	mux.Handle("POST /api/auth/token/rotate", a.Require(http.HandlerFunc(a.rotateToken)))
@@ -205,7 +206,7 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	if input.Remember {
 		lifetime = rememberLifetime
 	}
-	session := admin.Session{SessionID: randomToken(), CSRFToken: randomToken(), AuthGeneration: credential.AuthGeneration, ExpiresAt: now.Add(lifetime).UnixMilli()}
+	session := admin.Session{Persistent: input.Remember, SessionID: randomToken(), CSRFToken: randomToken(), AuthGeneration: credential.AuthGeneration, ExpiresAt: now.Add(lifetime).UnixMilli()}
 	if err := a.store.CreateSession(r.Context(), session, now.UnixMilli()); err != nil {
 		a.loginFailed(r)
 		a.respondError(w, err)

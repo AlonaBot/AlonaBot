@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"strings"
 )
 
 // rotateToken 校验替换令牌并切换凭证代次，原有管理会话随代次失效。
@@ -15,7 +16,9 @@ func (a *Auth) rotateToken(w http.ResponseWriter, r *http.Request) {
 
 	// 1. 在凭证锁外读取完整请求，管理认证和 CSRF 已由 Require 检查。
 	var input struct {
-		Token string `json:"token"`
+		Token        string  `json:"token"`
+		NewToken     *string `json:"new_token"`
+		Confirmation *string `json:"confirmation"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -35,16 +38,31 @@ func (a *Auth) rotateToken(w http.ResponseWriter, r *http.Request) {
 		rotationError(w, http.StatusForbidden, "PERMISSION_DENIED", "admin token reauthentication failed")
 		return
 	}
-	token, err := ResetToken(r.Context(), a.store, filepath.Dir(a.firstTokenPath))
+	custom := input.NewToken != nil || input.Confirmation != nil
+	var token string
+	if custom {
+		if input.NewToken == nil || input.Confirmation == nil || strings.TrimSpace(*input.NewToken) == "" || strings.TrimSpace(*input.NewToken) != strings.TrimSpace(*input.Confirmation) {
+			rotationError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "a non-empty matching token and confirmation are required")
+			return
+		}
+		token = strings.TrimSpace(*input.NewToken)
+	} else {
+		token = randomToken()
+	}
+	_, err := resetToken(r.Context(), a.store, filepath.Dir(a.firstTokenPath), token, custom, nil)
 	if err != nil {
 		a.respondError(w, err)
 		return
 	}
 
-	// 3. 事务已撤销全部会话，只在本次响应交付明文令牌。
+	// 3. 事务已撤销全部会话，仅随机生成的令牌需要回显。
 	cookie := a.cookie("")
 	cookie.MaxAge = -1
 	http.SetCookie(w, cookie)
+	if custom {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(struct {
 		Token string `json:"token"`
