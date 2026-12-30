@@ -79,7 +79,7 @@ func (c *Controller) StartDevelopment(ctx context.Context, entry launch.Developm
 	boot := launch.Bootstrap(generation)
 	boot.CandidateConfigJson = string(configJSON)
 	if entry.Manifest.Role != component.RoleAdapter {
-		boot.DatabaseDescriptor, err = launch.DevelopmentDatabase(pluginDir)
+		boot.DatabaseDescriptor, err = launch.DevelopmentDatabase(pluginDir, entry.Manifest.MigrationMode)
 		if err != nil {
 			return err
 		}
