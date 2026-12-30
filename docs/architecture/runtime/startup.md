@@ -68,7 +68,7 @@ CLI、嵌入模式和 `plugintest` 都从 [`internal/core/app`](../../../interna
 
 构建器在 SDK 依赖中查找 `internal/shared/componentresources/lookup.go`。旧版 SDK 的这个文件没有 `shared` 一级目录，两个位置都支持。
 
-宿主优先使用 CLI 为入口包生成的绑定。没有生成绑定时，插件先使用构造时显式传入的 `component.Metadata`，省略参数才读取同包 `sdk.EmbedPlugin` 声明的编译资源。两者都省略时按入口包推导身份。页面和随包文件的来源见[组件页面与资源](components.md)。
+宿主优先使用 CLI 为入口包生成的绑定。没有生成绑定时，SDK 使用构造时传入的 `component.Metadata`，缺省的插件 ID 由入口包推导。页面和随包文件的来源见[组件页面与资源](components.md)。
 
 ## HTTP 与管理服务
 

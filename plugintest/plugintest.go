@@ -160,7 +160,7 @@ type Harness struct {
 }
 
 // Start 在 t.TempDir 装配真实 Core，测试清理时停止全部组件。
-// 优先使用套件指定的资源和编译资源。仅未绑定的入口按工程清单扫描资源。
+// 优先使用套件指定的绑定或 CLI 生成的绑定。其余入口按工程清单扫描资源。
 func (o builder) Start() *Harness {
 	t := o.t
 	t.Helper()
@@ -497,19 +497,13 @@ type projectBinding struct {
 	binding   *componentresources.Binding
 }
 
-// testProject 仅在入口既没有编译声明也没有生成绑定时查询 Go 工程。
+// testProject 仅在入口没有 CLI 生成的绑定时查询 Go 工程。
 func testProject(t testing.TB, entry string) projectBinding {
 	t.Helper()
-
-	// 1. 同包插件可分别提供 Metadata。保留 SDK 的优先级，已有生成绑定只查找一次。
-	if componentresources.HasEmbeddedPlugin(entry) {
-		return projectBinding{}
-	}
 	if binding, found := componentresources.Lookup(entry); found {
 		return projectBinding{binding: &binding}
 	}
 
-	// 2. 仅有清单的工程使用扫描结果，随包文件直接从工程目录读取。
 	directory := locateProject(t, entry)
 	_, err := os.Stat(filepath.Join(directory, componentresources.ManifestFile))
 	if errors.Is(err, os.ErrNotExist) {

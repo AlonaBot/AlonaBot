@@ -35,19 +35,8 @@ func TestPackAssets(t *testing.T) {
 	const content = "archive-only-asset-0123456789-keep-this-content-external\x00\xff"
 	for name, raw := range map[string][]byte{
 		"go.mod": module, "go.sum": sum,
-		"plugin.yaml": []byte("id: assetsprobe\nname: Assets probe\nversion: 0.1.0\nsource: github.com/example/assetsprobe\nrole: plugin\n"),
-		"main.go": []byte(`package assetsprobe
-import (
-	"embed"
-	"github.com/AlonaBot/AlonaBot/sdk"
-)
-//go:embed plugin.yaml assets
-var files embed.FS
-func init() {
-	if err := sdk.EmbedPlugin(files); err != nil { panic(err) }
-}
-func New() *sdk.Plugin { return sdk.NewPlugin() }
-`),
+		"plugin.yaml":            []byte("id: assetsprobe\nname: Assets probe\nversion: 0.1.0\nsource: github.com/example/assetsprobe\nrole: plugin\n"),
+		"main.go":                []byte("package assetsprobe\nimport \"github.com/AlonaBot/AlonaBot/sdk\"\nfunc New() *sdk.Plugin { return sdk.NewPlugin() }\n"),
 		"assets/help/nested.bin": []byte(content),
 	} {
 		path := filepath.Join(project, filepath.FromSlash(name))

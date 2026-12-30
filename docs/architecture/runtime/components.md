@@ -35,7 +35,7 @@
 | --- | --- |
 | `alonabot` 开发命令 | 监控工程中的页面目录，构建成功后发布新版本 |
 | CLI 构建的嵌入应用 | 构建器检查 `pages.dir` 下的文件和清单中的入口、图标，按入口包编入应用。Core 从绑定的 `PageRoot` 读取页面 |
-| 普通 Go 构建的嵌入应用 | 显式传给 `component.FromFS` 的文件系统，或插件入口包通过 `sdk.EmbedPlugin` 声明的 `embed.FS` |
+| 显式传入组件资源的嵌入应用 | `component.FromFS` 读取的文件系统 |
 
 页面的业务数据由组件的 HTTP 路由提供，经 `httpproxy` 转发。它会移除响应中的跨域授权头，包括 trailer 中的，避免组件自行放宽跨域访问。
 
@@ -81,7 +81,7 @@ Core 的更新日志来自 `changelog/v<SemVer>/` 下的中英文文件，经 `c
 
 CLI 构建嵌入应用时，构建器将每个组件的 `assets/` 和 `pages.dir` 按独立包的路径与文件类型规则检查，通过 Go overlay 把检查过的文件编入应用。项目选用的 SDK 需要支持 `Resources.WithEmbeddedFiles`。独立组件的 `pack` 仍将这些文件放在归档中。
 
-普通 Go 宿主从 `component.Metadata.Assets` 或 `sdk.EmbedPlugin` 声明的 `assets/` 读取文件。资源选择顺序见[组件资源入口](startup.md#组件资源入口)。
+没有 CLI 绑定时，宿主从 `component.Metadata.Assets` 读取随包文件，见[组件资源入口](startup.md#组件资源入口)。
 
 启动同进程组件时，Core 把 `assets/` 复制到组件数据目录下的受管目录：
 
@@ -89,6 +89,6 @@ CLI 构建嵌入应用时，构建器将每个组件的 `assets/` 和 `pages.dir
 - 新构建没有随包文件时，Core 只清理带有自己标记的旧副本。发布文件时若同名目录没有标记，Core 拒绝覆盖。
 - 只接受普通文件和目录，不接受符号链接。
 
-组件通过 `component.PackageDir(ctx)` 下的 `assets/` 读取这些文件。`plugintest` 优先使用套件指定的绑定。入口已有生成绑定或 `sdk.EmbedPlugin` 声明时，测试沿用宿主的资源优先级和受管目录。其余入口按工程清单扫描，扫描成功后直接使用工程目录。独立运行的 Bot 不经过 Core，因此不会复制。
+组件通过 `component.PackageDir(ctx)` 下的 `assets/` 读取这些文件。独立运行的 Bot 不经过 Core，因此不会复制。
 
-组件工程的写法见[普通 Go 构建的组件资源](https://alonabot.github.io/docs/tutorial/embedded#普通-go-构建的组件资源)。
+`plugintest` 优先使用套件指定的绑定，其次使用 CLI 生成的绑定。两者都缺省且入口目录含有 `plugin.yaml` 时，测试套件扫描工程，直接从工程目录读取随包文件。
