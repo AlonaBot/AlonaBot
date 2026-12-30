@@ -12,7 +12,7 @@ type Resources struct {
 	I18n                map[string][]byte   // i18n 文件名对应的原文。
 	ParamNames          map[string][]string // Handler 全名或包路径:文件名:行号对应的参数名。
 	PageRoot            fs.FS               // 声明页面时保留组件资源根，路径相对于 plugin.yaml。
-	Assets              fs.FS               // 普通构建的 assets 目录内容。
+	Assets              fs.FS               // 同进程组件的 assets 目录内容。
 	InferSchemas        bool                // 普通构建在 SDK 收集时推导载荷 Schema。
 	Err                 error               // 资源读取失败与登记失败合并返回。
 }

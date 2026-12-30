@@ -35,13 +35,14 @@ type Metadata struct {
 	ConfigSchema, PluginSchema, Project []byte
 	I18n, Assets, PageRoot              fs.FS
 	Err                                 error
+	implicit                            bool // 仅省略构造参数时才查找包声明，显式零值也有优先权。
 }
 
 // Declaration 从构造参数保存普通构建资源，错误留到启动时报告。
 func Declaration[T any](values []T, read func(T) Metadata) (Metadata, error) {
 	switch len(values) {
 	case 0:
-		return Metadata{}, nil
+		return Metadata{implicit: true}, nil
 	case 1:
 		m := read(values[0])
 		m.ConfigSchema = bytes.Clone(m.ConfigSchema)
@@ -51,12 +52,21 @@ func Declaration[T any](values []T, read func(T) Metadata) (Metadata, error) {
 	}
 }
 
-// BindingFor 选择 CLI 注入或构造声明，生成普通构建所需的启动资源。
+// BindingFor 优先使用 CLI 绑定，插件省略构造参数时才读取入口包的编译资源。
 func (m Metadata) BindingFor(entry string, role manifest.Role, platform string) (Binding, error) {
 	if binding, found := Lookup(entry); found {
 		return binding, nil
 	}
+	if !StandaloneBuild && m.implicit && role == manifest.RolePlugin {
+		if load, ok := embeddedPlugins.Load(entry); ok {
+			return load.(func() (Binding, error))()
+		}
+	}
+	return m.ordinaryBinding(entry, role, platform)
+}
 
+// ordinaryBinding 将普通 Go 构建的组件声明转换为启动资源。
+func (m Metadata) ordinaryBinding(entry string, role manifest.Role, platform string) (Binding, error) {
 	// 1. 在普通构建中补齐身份，再按工程清单规则校验。
 	source := entry
 	if source == "main" {

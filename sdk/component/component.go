@@ -22,7 +22,8 @@ import (
 func DataDir(ctx context.Context) string { return registry.DataDir(ctx) }
 
 // PackageDir returns the installed package directory or the managed package
-// directory for a component started with Metadata.Assets.
+// directory for an embedded component with assets. Project tests can use
+// the project directory directly.
 //
 //	file, err := os.Open(filepath.Join(component.PackageDir(ctx), "assets", "help.txt"))
 //

@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"runtime"
@@ -101,6 +102,51 @@ type pluginScope struct {
 
 type pluginContextKey struct{}
 
+const (
+	newPluginCaller   = 2                   // Skip pluginPackage and NewPlugin.
+	embedPluginCaller = newPluginCaller + 1 // EmbedPlugin also goes through declarePlugin.
+)
+
+// EmbedPlugin declares read-only project files for [NewPlugin] in the calling package.
+// Call it once in the same package that calls NewPlugin. Duplicate declarations
+// return an error and keep the original binding. Standalone CLI builds use
+// their packaged resources.
+//
+//	//go:embed plugin.yaml plugin_config_schema.json i18n assets pages
+//	var files embed.FS
+//
+//	func init() {
+//		if err := sdk.EmbedPlugin(files); err != nil {
+//			panic(err)
+//		}
+//	}
+//
+// Include plugin.yaml and the optional files present in the project, including
+// the directory named by pages.dir. The host reads the files on first use,
+// only if neither a CLI binding nor explicit metadata was supplied.
+// See [Plugin project layout].
+//
+// [Plugin project layout]: https://alonabot.github.io/en/docs/tutorial/project
+func EmbedPlugin(files embed.FS) error {
+	// Drop the reference at the call site so the linker can omit packaged files.
+	if componentresources.StandaloneBuild {
+		files = embed.FS{}
+	}
+	return declarePlugin(files)
+}
+
+// declarePlugin keeps caller identification outside the inlined EmbedPlugin.
+func declarePlugin(files embed.FS) error {
+	return componentresources.EmbedPlugin(pluginPackage(embedPluginCaller), files)
+}
+
+// pluginPackage identifies the package calling NewPlugin or EmbedPlugin.
+func pluginPackage(skip int) string {
+	pc, _, _, _ := runtime.Caller(skip)
+	pkgPath, _ := inproc.RuntimeFunctionParts(runtime.FuncForPC(pc).Name())
+	return pkgPath
+}
+
 // NewPlugin returns a plugin ready for registration, with optional build resources.
 //
 //	func New() *sdk.Plugin {
@@ -114,13 +160,15 @@ type pluginContextKey struct{}
 // Call it from the plugin package's New function and return a fresh Plugin each
 // time. Pass at most one Metadata value, for example
 // sdk.NewPlugin(component.Metadata{ID: "alonabot-plugin-ping"}).
-// Ordinary builds use metadata or derive the identity from the caller's package.
+// CLI builds use the entry package's manifest, configuration schema and
+// translations. CLI-built embedded apps also include assets and pages.dir.
+// Ordinary Go hosts use explicit metadata, then [EmbedPlugin] files, and
+// otherwise derive the identity from the caller's package.
 // Startup reports invalid resources and registration. See [The New function].
 //
 // [The New function]: https://alonabot.github.io/en/docs/tutorial/project#the-new-function
 func NewPlugin(metadata ...component.Metadata) *Plugin {
-	pc, _, _, _ := runtime.Caller(1)
-	pkgPath, _ := inproc.RuntimeFunctionParts(runtime.FuncForPC(pc).Name())
+	pkgPath := pluginPackage(newPluginCaller)
 	p := &Plugin{launchAccess: inproc.NewAccess[componentRunner](pkgPath), callbacks: make(map[string]bool), jobSubPlugins: make(map[string]string)}
 	m, err := componentresources.Declaration(metadata, func(value component.Metadata) componentresources.Metadata {
 		return componentresources.WithPrivateMetadata(value, componentresources.Metadata{

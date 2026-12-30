@@ -316,8 +316,8 @@ func selectedResourcePackage(ctx context.Context, options generate.Options) (sel
 }
 
 // writeResourceOverlay 写入共享生成文件并登记其实际 Go 包路径。
-func writeResourceOverlay(staging, virtual string, bindings []componentresources.Binding, standalone string, replacements generate.Overlay) error {
-	source, err := generate.ResourceSource(bindings, standalone)
+func writeResourceOverlay(staging, virtual string, bindings []componentresources.Binding, standalone string, files map[string]generate.EmbeddedFiles, replacements generate.Overlay) error {
+	source, err := generate.ResourceSource(bindings, standalone, files)
 	if err != nil {
 		return err
 	}
