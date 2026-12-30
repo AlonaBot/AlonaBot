@@ -78,6 +78,9 @@ func (s *Store) grant(ctx context.Context, c router.Caller, in *wire.Inbound, di
 	if !ok {
 		return denied
 	}
+	if parent, ok := router.ParentInvocation(in); ok && parent.ServiceCaller.PluginID == grantee.PluginID && parent.ServiceCaller != grantee {
+		return denied
+	}
 	if incoming != nil && (incoming.event == nil || !dispatch.HasInFlight(grantee, incoming.event)) {
 		permitted, err := allowed(ctx, grantee.PluginID, incoming.object.source.instance.InstanceID())
 		if err != nil {

@@ -87,6 +87,8 @@ message ToolInvokeRequest {
   // plugin_id/name。
   string name = 1;
   string arguments_json = 2;
+  // 仅当前 Agent 可提交本次调用的模型批准结果，显式人工确认仍优先。
+  string approved_by_model = 3;
 }
 
 // ToolInvokeResponse 携带工具结果和调用期间的平台发送回执。
@@ -113,6 +115,8 @@ message ToolConfirmRequest {
   ToolEffect effect = 3;
   // 即使策略为 allow 也要求可信交互用户确认；deny 仍优先。
   bool require_confirmation = 4;
+  // 仅当前 Agent 可提交本次调用的模型批准结果，显式人工确认仍优先。
+  string approved_by_model = 5;
 }
 
 // ToolConfirmResponse 表示用户允许本次操作。

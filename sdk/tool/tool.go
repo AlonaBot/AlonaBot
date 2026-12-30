@@ -36,7 +36,7 @@ type Policy string
 const (
 	// PolicyAllow permits direct execution.
 	PolicyAllow Policy = "allow"
-	// PolicyConfirm requires user confirmation.
+	// PolicyConfirm requires approval from the user or an authorized Agent.
 	PolicyConfirm Policy = "confirm"
 	// PolicyDeny rejects the operation.
 	PolicyDeny Policy = "deny"
@@ -150,8 +150,20 @@ type Result struct {
 //
 // [Call tools from a plugin]: https://alonabot.github.io/en/docs/advanced/tools#call-tools-from-a-plugin
 func Invoke(ctx context.Context, name string, arguments json.RawMessage) (Result, error) {
+	return InvokeApproved(ctx, name, arguments, "")
+}
+
+// InvokeApproved submits one Agent model approval with the exact tool invocation.
+// An empty model uses normal confirmation. Core verifies the Agent identity and policy.
+//
+//	result, err := tool.InvokeApproved(ctx, name, arguments, model)
+//
+// See [Call tools from a plugin].
+//
+// [Call tools from a plugin]: https://alonabot.github.io/en/docs/advanced/tools#call-tools-from-a-plugin
+func InvokeApproved(ctx context.Context, name string, arguments json.RawMessage, model string) (Result, error) {
 	response := &pb.ToolInvokeResponse{}
-	err := callTool(ctx, wire.ServiceToolInvoke, &pb.ToolInvokeRequest{Name: name, ArgumentsJson: string(arguments)}, response)
+	err := callTool(ctx, wire.ServiceToolInvoke, &pb.ToolInvokeRequest{Name: name, ArgumentsJson: string(arguments), ApprovedByModel: model}, response)
 	result := Result{Content: json.RawMessage(response.GetContent()), Terminate: response.GetTerminate()}
 	for _, delivery := range response.GetDeliveries() {
 		result.Deliveries = append(result.Deliveries, convert.SendResultFromProto(delivery))
@@ -167,10 +179,22 @@ func Invoke(ctx context.Context, name string, arguments json.RawMessage) (Result
 // user. A deny policy returns [errcode.PermissionDenied]. The argument and
 // parent invocation rules are in the package's Operation approval section.
 func Authorize(ctx context.Context, operation, summary string, effect Effect) error {
+	return AuthorizeApproved(ctx, operation, summary, effect, "")
+}
+
+// AuthorizeApproved submits one Agent model approval for a managed operation.
+// An empty model uses normal confirmation. Explicit user confirmation stays separate.
+//
+//	err := tool.AuthorizeApproved(ctx, operation, summary, effect, model)
+//
+// See [Require interactive confirmation].
+//
+// [Require interactive confirmation]: https://alonabot.github.io/en/docs/advanced/tools#require-interactive-confirmation
+func AuthorizeApproved(ctx context.Context, operation, summary string, effect Effect, model string) error {
 	if effect < Unspecified || effect > Destructive {
 		return errcode.InvalidArgument.Errorf("unknown tool effect %d", effect)
 	}
-	return callTool(ctx, wire.ServiceToolConfirm, &pb.ToolConfirmRequest{Operation: operation, Summary: summary, Effect: pb.ToolEffect(effect)}, &pb.ToolConfirmResponse{})
+	return callTool(ctx, wire.ServiceToolConfirm, &pb.ToolConfirmRequest{Operation: operation, Summary: summary, Effect: pb.ToolEffect(effect), ApprovedByModel: model}, &pb.ToolConfirmResponse{})
 }
 
 // RequireConfirmation asks the current user for approval even when the operation is allowed.

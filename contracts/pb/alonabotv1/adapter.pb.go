@@ -1771,6 +1771,8 @@ type ActionRequest struct {
 	ResolveScope    bool   `protobuf:"varint,7,opt,name=resolve_scope,json=resolveScope,proto3" json:"resolve_scope,omitempty"`
 	RegistryEpoch   uint64 `protobuf:"varint,8,opt,name=registry_epoch,json=registryEpoch,proto3" json:"registry_epoch,omitempty"`
 	ExpectedAccount string `protobuf:"bytes,9,opt,name=expected_account,json=expectedAccount,proto3" json:"expected_account,omitempty"`
+	// 仅当前 Agent 可提交本次调用的模型批准结果，显式人工确认仍优先。
+	ApprovedByModel string `protobuf:"bytes,10,opt,name=approved_by_model,json=approvedByModel,proto3" json:"approved_by_model,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1864,6 +1866,13 @@ func (x *ActionRequest) GetRegistryEpoch() uint64 {
 func (x *ActionRequest) GetExpectedAccount() string {
 	if x != nil {
 		return x.ExpectedAccount
+	}
+	return ""
+}
+
+func (x *ActionRequest) GetApprovedByModel() string {
+	if x != nil {
+		return x.ApprovedByModel
 	}
 	return ""
 }
@@ -3012,7 +3021,7 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"\n" +
 	"extensions\x18\x06 \x03(\v2!.alonabot.v1.ExtensionDeclarationR\n" +
 	"extensions\x12%\n" +
-	"\x0eregistry_epoch\x18\a \x01(\x04R\rregistryEpoch\"\xd8\x02\n" +
+	"\x0eregistry_epoch\x18\a \x01(\x04R\rregistryEpoch\"\x84\x03\n" +
 	"\rActionRequest\x12#\n" +
 	"\x02to\x18\x01 \x01(\v2\x13.alonabot.v1.TargetR\x02to\x12.\n" +
 	"\x13adapter_instance_id\x18\x02 \x01(\tR\x11adapterInstanceId\x12\x12\n" +
@@ -3023,7 +3032,9 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"\x12use_default_target\x18\x06 \x01(\bR\x10useDefaultTarget\x12#\n" +
 	"\rresolve_scope\x18\a \x01(\bR\fresolveScope\x12%\n" +
 	"\x0eregistry_epoch\x18\b \x01(\x04R\rregistryEpoch\x12)\n" +
-	"\x10expected_account\x18\t \x01(\tR\x0fexpectedAccount\"1\n" +
+	"\x10expected_account\x18\t \x01(\tR\x0fexpectedAccount\x12*\n" +
+	"\x11approved_by_model\x18\n" +
+	" \x01(\tR\x0fapprovedByModel\"1\n" +
 	"\x0eActionResponse\x12\x1f\n" +
 	"\vresult_json\x18\x01 \x01(\tR\n" +
 	"resultJson\"\xe4\x01\n" +

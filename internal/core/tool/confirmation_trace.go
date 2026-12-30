@@ -15,10 +15,10 @@ type confirmationResult struct {
 }
 
 // confirmation 记录确认流程的预检、提示、等待及终态。
-func (i *invoker) confirmation(ctx context.Context, caller router.Caller, parent *router.Invocation, name, detail string, arguments bool) (bool, *pb.ErrorInfo) {
+func (i *invoker) confirmation(ctx context.Context, caller router.Caller, parent *router.Invocation, name, detail string, arguments bool, model string) (bool, *pb.ErrorInfo) {
 	step := tracing.Step{Category: tracing.Wait, Operation: tracing.ToolConfirmation, Source: caller.PluginID, Target: tracing.Target(parent.DefaultTarget)}
 	result := tracing.Record(ctx, step, func(ctx context.Context) confirmationResult {
-		decided, safe := i.ask(ctx, caller, parent, name, detail, arguments)
+		decided, safe := i.ask(ctx, caller, parent, name, detail, arguments, model)
 		return confirmationResult{decided: decided, safe: safe}
 	}, func(result confirmationResult) tracing.Outcome {
 		return tracing.Result(wire.Response{Err: result.safe}, nil)

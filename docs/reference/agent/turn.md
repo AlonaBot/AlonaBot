@@ -30,14 +30,14 @@ Agent 把 `input` 解码为 `message.Chain`。媒体必须在提交调用结束�
 
 | 操作与后缀 | JSON 输入 → 输出 | 语义 |
 | --- | --- | --- |
-| `Run` / `run` | Submission → Reference | 返回新 ID |
-| `Get` / `get` | Reference → Reference | 核对原插件身份及保留状态 |
+| `Run` / `run.v2` | Submission → Reference | 返回新 ID |
+| `Get` / `get.v2` | Reference → Reference | 核对原插件身份及保留状态 |
 | `Status` / `status` | Reference → Status | 查询最新状态 |
-| `Result` / `result` | Reference → Result | 取消 ctx 只结束等待；错误可随部分结果返回 |
-| `Events` / `events` | Reference → Event 流 → Status | 实时订阅，无回放；回调报错或 ctx 取消只结束订阅，之后仍可查结果 |
+| `Result` / `result.v2` | Reference → Result | 取消 ctx 只结束等待；错误可随部分结果返回 |
+| `Events` / `events.v2` | Reference → Event 流 → Status | 实时订阅，无回放；回调报错或 ctx 取消只结束订阅，之后仍可查结果 |
 | `Cancel` / `cancel` | Reference → Status | 停止后续工作，保留已生效操作和部分结果 |
-| `FollowUp` / `follow_up` | Addition → Reference | 在原会话排队，继承自动交付，返回新 ID |
-| `Steer` / `steer` | Addition → SteerReceipt | `accepted` 已接收，`rejected` 拒绝时由调用方决定下一步 |
+| `FollowUp` / `follow_up.v2` | Addition → Reference | 在原会话排队，继承自动交付，返回新 ID |
+| `Steer` / `steer.v2` | Addition → SteerReceipt | `accepted` 已接收，`rejected` 拒绝时由调用方决定下一步 |
 
 ### 状态
 

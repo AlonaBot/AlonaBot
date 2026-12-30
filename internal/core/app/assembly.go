@@ -215,7 +215,9 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 		Profiles: profiles, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout,
 		Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
 		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming,
-		Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm,
+		Buttons: a.buttons.Resolve, Intercept: func(ctx context.Context, ev *pb.Event) bool {
+			return a.buttons.InterceptConfirm(ctx, ev) || a.tools.InterceptReply(ctx, ev)
+		},
 		Policy: a.policy, CommandState: a.policy.CommandState, CommandNames: a.policy.CommandNames,
 		Continuations: a.continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
 		SendReply: router.BindReplySender(a.mux.Call),

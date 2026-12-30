@@ -51,8 +51,8 @@ type Catalog struct {
 	router             *router.Router
 	agent              func(context.Context) (string, error) // 解析调用方条件中的 Agent 别名；返回空 ID 表示未安装。
 	profiles           profile.Reader
-	adapterDescriptors func(string) *pb.AdapterDescriptor                                                                   // 装配后只读；运行时返回已激活组件的声明。
-	confirmAction      func(context.Context, router.Caller, *router.Invocation, string, string, bool) (bool, *pb.ErrorInfo) // 与普通工具共用确认按钮和父调用期限。
+	adapterDescriptors func(string) *pb.AdapterDescriptor                                                                           // 装配后只读；运行时返回已激活组件的声明。
+	confirmAction      func(context.Context, router.Caller, *router.Invocation, string, string, bool, string) (bool, *pb.ErrorInfo) // 与普通工具共用确认按钮和父调用期限。
 	invoker            *invoker
 }
 

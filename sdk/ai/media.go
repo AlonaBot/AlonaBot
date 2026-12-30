@@ -7,9 +7,9 @@ import "strings"
 const AgentTarget = "@agent"
 
 // MediaPart accepts an uploaded ref.Token or an incoming segment's Source.Incoming.Token,
-// together with its MIME, byte size and optional filename. Generate, Run and Transcribe grant read access.
+// together with its MIME, byte size and optional filename. Ask, Generate, Run and Transcribe grant read access.
 type MediaPart struct {
-	Token    string `json:"token,omitempty"` // Required for generation, runs and transcription; omitted from hook views by the Agent.
+	Token    string `json:"token,omitempty"` // Required for decisions, generation, runs and transcription; omitted from hook views by the Agent.
 	MIME     string `json:"mime"`            // Required for modality selection.
 	Size     uint64 `json:"size,omitempty"`
 	Filename string `json:"filename,omitempty"`

@@ -63,11 +63,11 @@ func New() *sdk.Plugin {
 	p.Command("edit").Handle(edit)
 	p.Command("ask").Handle(ask)
 	p.Command("llmask").Handle(func(c *sdk.CommandContext) (message.Content, error) {
-		response, err := llm.Generate(c, llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Text: "  original prompt\n"}}})
+		response, err := llm.Generate(c, llm.Request{Messages: []llm.Message{llm.User("  original prompt\n")}})
 		if err != nil {
 			return nil, err
 		}
-		return message.Text(response.Text), nil
+		return message.Text(response.Text()), nil
 	})
 	registerScenarios(p)
 	return p

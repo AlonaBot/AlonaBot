@@ -135,7 +135,7 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 	}
 
 	parent, _ := router.ParentInvocation(in)
-	checkPermission := func() *pb.ErrorInfo {
+	checkPermission := func(confirmed bool) *pb.ErrorInfo {
 		allowed, err := i.catalog.accessible(ctx, route, caller.PluginID, located.pluginID, false, parent)
 		if err != nil {
 			return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "resolve tool access: " + err.Error()}
@@ -147,12 +147,17 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 		if err != nil {
 			return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "read tool policy: " + err.Error()}
 		}
+		if confirmed {
+			if safe := i.catalog.checkAfterConfirmation(ctx, in, located.pluginID, located.name, false, latestRule.Policy); safe != nil {
+				return safe
+			}
+		}
 		if !allowsUser(latestRule.Permissions, parent) {
 			return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "tool permission denied"}
 		}
 		return nil
 	}
-	if denied := checkPermission(); denied != nil {
+	if denied := checkPermission(false); denied != nil {
 		return wire.Response{Err: denied}
 	}
 
@@ -160,7 +165,7 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 	var decision *pb.ErrorInfo
 	if policy == pb.ToolPolicy_TOOL_POLICY_CONFIRM {
 		var decided bool
-		decided, decision = i.confirmation(ctx, caller, parent, request.GetName(), arguments, true)
+		decided, decision = i.confirmation(ctx, caller, parent, request.GetName(), arguments, true, request.GetApprovedByModel())
 		if !decided {
 			return wire.Response{Err: decision}
 		}
@@ -208,8 +213,8 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 		return wire.Response{Err: decision}
 	}
 
-	if located.generation != "" {
-		if denied := checkPermission(); denied != nil {
+	if located.generation != "" || policy == pb.ToolPolicy_TOOL_POLICY_CONFIRM {
+		if denied := checkPermission(policy == pb.ToolPolicy_TOOL_POLICY_CONFIRM); denied != nil {
 			return wire.Response{Err: denied}
 		}
 	}

@@ -102,27 +102,27 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 	if safe != nil || list[v1] != pb.ToolPolicy_TOOL_POLICY_CONFIRM || list[v2] != pb.ToolPolicy_TOOL_POLICY_CONFIRM {
 		t.Fatalf("cross-target policies=%+v error=%v", list, safe)
 	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, source, v1, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, source, v1, "{}", ""); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("global deny error=%v", safe)
 	}
 
 	// 2. 再测试两条不能执行的路线：没有用户可确认，以及等待时管理员收回权限。
-	if safe := catalog.AuthorizeAdapterAction(ctx, caller, &wire.Inbound{}, target, v1, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, caller, &wire.Inbound{}, target, v1, "{}", ""); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("unattended action was not rejected: %v", safe)
 	}
-	catalog.confirmAction = func(_ context.Context, _ router.Caller, gotParent *router.Invocation, name, detail string, arguments bool) (bool, *pb.ErrorInfo) {
+	catalog.confirmAction = func(_ context.Context, _ router.Caller, gotParent *router.Invocation, name, detail string, arguments bool, _ string) (bool, *pb.ErrorInfo) {
 		if gotParent != parent || name != operation+" [test:group:restricted]" || detail != "{}" || !arguments {
 			t.Errorf("confirmation used untrusted or wrong target: %q %q", name, detail)
 		}
 		override("deny")
 		return true, nil
 	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, target, v1, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, target, v1, "{}", ""); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("revoked action after confirmation was not denied: %v", safe)
 	}
 
 	// 3. 最后用普通插件重复调用，确认 Agent 的策略没有扩展到普通插件。
-	if safe := catalog.AuthorizeAdapterAction(ctx, router.NewCaller("plugin", "mock"), in, target, v1, "{}"); safe != nil {
+	if safe := catalog.AuthorizeAdapterAction(ctx, router.NewCaller("plugin", "mock"), in, target, v1, "{}", ""); safe != nil {
 		t.Fatalf("agent policy leaked into plugin action: %v", safe)
 	}
 }
@@ -293,13 +293,13 @@ func TestToolUserPermissionRestrictions(t *testing.T) {
 	if list, safe := catalog.AdapterActionPolicies(ctx, agentCaller, inOwner, source, []*pb.ActionDeclaration{decl}); safe != nil || list[decl] != pb.ToolPolicy_TOOL_POLICY_ALLOW {
 		t.Fatalf("owner action discovery = %v err=%v", list, safe)
 	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, agentCaller, inUser, source, decl, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, agentCaller, inUser, source, decl, "{}", ""); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("plain user action execute not denied: %v", safe)
 	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, agentCaller, &wire.Inbound{}, source, decl, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
+	if safe := catalog.AuthorizeAdapterAction(ctx, agentCaller, &wire.Inbound{}, source, decl, "{}", ""); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("background action execute not denied: %v", safe)
 	}
-	if safe := catalog.AuthorizeAdapterAction(ctx, agentCaller, inOwner, source, decl, "{}"); safe != nil {
+	if safe := catalog.AuthorizeAdapterAction(ctx, agentCaller, inOwner, source, decl, "{}", ""); safe != nil {
 		t.Fatalf("owner action execute failed: %v", safe)
 	}
 }
@@ -345,7 +345,7 @@ func TestDeclaredActionPermissions(t *testing.T) {
 				t.Errorf("%s: discovery allowed=%v want=%v error=%v", name, got, allowed, safe)
 			}
 		}
-		if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, target, declaration, "{}"); (safe == nil) != allowed {
+		if safe := catalog.AuthorizeAdapterAction(ctx, caller, in, target, declaration, "{}", ""); (safe == nil) != allowed {
 			t.Errorf("%s: execution error=%v want allowed=%v", name, safe, allowed)
 		}
 	}

@@ -53,3 +53,15 @@ func (a *Client) Session() string { return a.target().Session }
 func (a *Client) Call(name string, version uint32, params any) (json.RawMessage, error) {
 	return a.target().Call("", name, version, params)
 }
+
+// CallApproved submits the Agent's approval for this action on the bound target.
+// An empty model uses the ordinary confirmation policy.
+//
+//	body, err := client.CallApproved(name, version, params, model)
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
+func (a *Client) CallApproved(name string, version uint32, params any, model string) (json.RawMessage, error) {
+	return a.target().CallApproved("", name, version, params, model)
+}
