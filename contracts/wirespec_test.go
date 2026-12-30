@@ -804,7 +804,7 @@ func TestToolFieldNumbers(t *testing.T) {
 		{&pb.ToolTerminateResponse{}, nil, nil},
 		{&pb.ToolConfirmRequest{}, []protoreflect.Name{"operation", "summary", "effect", "require_confirmation"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.BoolKind}},
 		{&pb.ToolConfirmResponse{}, nil, nil},
-		{&pb.ToolOperationSpec{}, []protoreflect.Name{"name", "default_policy", "effect"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.EnumKind}},
+		{&pb.ToolOperationSpec{}, []protoreflect.Name{"name", "default_policy", "effect", "description"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.EnumKind, protoreflect.StringKind}},
 		{&pb.ToolSyncOperationsRequest{}, []protoreflect.Name{"operations"}, []protoreflect.Kind{protoreflect.MessageKind}},
 		{&pb.ToolSyncOperationsResponse{}, nil, nil},
 		{&pb.ToolOperationPolicy{}, []protoreflect.Name{"name", "policy"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind}},

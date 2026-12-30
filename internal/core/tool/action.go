@@ -47,7 +47,7 @@ func (c *Catalog) mergeAdapterActions(ctx context.Context, entries map[string]To
 		for _, action := range c.adapterDescriptors(installed.PluginID).GetActions() {
 			operation := adapterops.ActionOperation(action.GetName())
 			fallback := defaultActionPolicy(action)
-			mergeOperation(entries, installed.PluginID, operation, fallback, action.GetEffect())
+			mergeOperation(entries, installed.PluginID, operation, action.GetDescription(), fallback, action.GetEffect())
 
 			key := installed.PluginID + "/" + operation
 			entry := entries[key]

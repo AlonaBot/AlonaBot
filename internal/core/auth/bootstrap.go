@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -128,7 +129,7 @@ func (a *Auth) bootstrap(w http.ResponseWriter, r *http.Request) {
 		a.respondError(w, err)
 		return
 	}
-	if confirmed {
+	if confirmed || credential.CustomToken {
 		http.Error(w, "admin token already confirmed", http.StatusConflict)
 		return
 	}
@@ -146,7 +147,7 @@ func (a *Auth) bootstrap(w http.ResponseWriter, r *http.Request) {
 
 	// 3. 先保存凭证代次绑定的会话，再下发 Cookie、令牌和 CSRF。
 	now := a.now()
-	session := admin.Session{SessionID: randomToken(), CSRFToken: randomToken(), AuthGeneration: credential.AuthGeneration, ExpiresAt: now.Add(sessionLifetime).UnixMilli()}
+	session := admin.Session{Persistent: true, SessionID: randomToken(), CSRFToken: randomToken(), AuthGeneration: credential.AuthGeneration, ExpiresAt: now.Add(sessionLifetime).UnixMilli()}
 	if err := a.store.CreateSession(r.Context(), session, now.UnixMilli()); err != nil {
 		a.respondError(w, err)
 		return
@@ -157,9 +158,10 @@ func (a *Auth) bootstrap(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, cookie)
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(struct {
-		Token     string `json:"token"`
-		CSRFToken string `json:"csrf_token"`
-	}{token, session.CSRFToken}); err != nil {
+		FirstConfigPending bool   `json:"first_config_pending"`
+		Token              string `json:"token"`
+		CSRFToken          string `json:"csrf_token"`
+	}{credential.FirstConfigPending, token, session.CSRFToken}); err != nil {
 		slog.Error(fmt.Sprintf("Failed to write the bootstrap response: %v", err), "err", err)
 	}
 }
@@ -186,6 +188,10 @@ func (a *Auth) confirmBootstrap(w http.ResponseWriter, r *http.Request) {
 	if err := a.confirmGeneration(session.AuthGeneration); err != nil {
 		slog.Error(fmt.Sprintf("Failed to confirm the admin token: %v", err), "err", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := a.store.CompleteFirstConfig(r.Context()); err != nil {
+		a.respondError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -229,4 +235,68 @@ func removeTemporary(name string) error {
 		return nil
 	}
 	return err
+}
+
+// configureBootstrap 仅在部署首次配置时更换管理令牌。
+func (a *Auth) configureBootstrap(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var input struct {
+		Token        string `json:"token"`
+		Confirmation string `json:"confirmation"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		http.Error(w, "invalid request JSON", http.StatusBadRequest)
+		return
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		http.Error(w, "request must contain one JSON object", http.StatusBadRequest)
+		return
+	}
+
+	a.credentials.Lock()
+	defer a.credentials.Unlock()
+	credential, err := a.credential(r.Context())
+	if err != nil {
+		a.respondError(w, err)
+		return
+	}
+	session, ok, err := a.cookieSession(r, credential.AuthGeneration)
+	if err != nil {
+		a.respondError(w, err)
+		return
+	}
+	if !ok || !a.validOrigin(r) || subtle.ConstantTimeCompare([]byte(r.Header.Get(csrfHeader)), []byte(session.CSRFToken)) != 1 {
+		http.Error(w, "session and CSRF required", http.StatusForbidden)
+		return
+	}
+	if !credential.FirstConfigPending {
+		http.Error(w, "initial configuration already completed", http.StatusConflict)
+		return
+	}
+	input.Token = strings.TrimSpace(input.Token)
+	input.Confirmation = strings.TrimSpace(input.Confirmation)
+	if input.Token == "" || input.Token != input.Confirmation {
+		http.Error(w, "a non-empty matching token and confirmation are required", http.StatusBadRequest)
+		return
+	}
+
+	// 更换会话标识和 CSRF，保留当前浏览器原有的到期时间和持久化选择。
+	newSession := admin.Session{SessionID: randomToken(), CSRFToken: randomToken(), AuthGeneration: credential.AuthGeneration + 1, ExpiresAt: session.ExpiresAt, Persistent: session.Persistent}
+	if _, err := resetToken(r.Context(), a.store, filepath.Dir(a.firstTokenPath), input.Token, true, &newSession); err != nil {
+		a.respondError(w, err)
+		return
+	}
+	cookie := a.cookie(newSession.SessionID)
+	if newSession.Persistent {
+		cookie.Expires = time.UnixMilli(newSession.ExpiresAt)
+	}
+	http.SetCookie(w, cookie)
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(struct {
+		CSRFToken string `json:"csrf_token"`
+	}{newSession.CSRFToken}); err != nil {
+		slog.Error(fmt.Sprintf("Failed to write the first admin configuration response: %v", err), "err", err)
+	}
 }

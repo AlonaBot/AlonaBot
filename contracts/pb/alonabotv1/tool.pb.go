@@ -853,6 +853,8 @@ type ToolOperationSpec struct {
 	// 仅允许 ALLOW 或 CONFIRM；未指定时按 ALLOW 处理。
 	DefaultPolicy ToolPolicy `protobuf:"varint,2,opt,name=default_policy,json=defaultPolicy,proto3,enum=alonabot.v1.ToolPolicy" json:"default_policy,omitempty"`
 	Effect        ToolEffect `protobuf:"varint,3,opt,name=effect,proto3,enum=alonabot.v1.ToolEffect" json:"effect,omitempty"`
+	// 面向管理界面的操作说明。
+	Description   string `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -906,6 +908,13 @@ func (x *ToolOperationSpec) GetEffect() ToolEffect {
 		return x.Effect
 	}
 	return ToolEffect_TOOL_EFFECT_UNSPECIFIED
+}
+
+func (x *ToolOperationSpec) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
 }
 
 // ToolSyncOperationsRequest 整份替换调用插件当前声明的操作目录。
@@ -1171,11 +1180,12 @@ const file_alonabot_v1_tool_proto_rawDesc = "" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x12/\n" +
 	"\x06effect\x18\x03 \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\x121\n" +
 	"\x14require_confirmation\x18\x04 \x01(\bR\x13requireConfirmation\"\x15\n" +
-	"\x13ToolConfirmResponse\"\x98\x01\n" +
+	"\x13ToolConfirmResponse\"\xba\x01\n" +
 	"\x11ToolOperationSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12>\n" +
 	"\x0edefault_policy\x18\x02 \x01(\x0e2\x17.alonabot.v1.ToolPolicyR\rdefaultPolicy\x12/\n" +
-	"\x06effect\x18\x03 \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\"[\n" +
+	"\x06effect\x18\x03 \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\x12 \n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\"[\n" +
 	"\x19ToolSyncOperationsRequest\x12>\n" +
 	"\n" +
 	"operations\x18\x01 \x03(\v2\x1e.alonabot.v1.ToolOperationSpecR\n" +

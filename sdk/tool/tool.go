@@ -45,6 +45,7 @@ const (
 // OperationSpec declares a dynamic operation governed by Core policy.
 type OperationSpec struct {
 	Name          string
+	Description   string
 	DefaultPolicy Default // The default policy is DefaultAllow when omitted.
 	Effect        Effect
 }
@@ -232,6 +233,7 @@ func SyncOperations(ctx context.Context, operations []OperationSpec) error {
 		}
 		request.Operations = append(request.Operations, &pb.ToolOperationSpec{
 			Name:          op.Name,
+			Description:   op.Description,
 			DefaultPolicy: defaultPolicy,
 			Effect:        pb.ToolEffect(op.Effect),
 		})

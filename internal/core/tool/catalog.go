@@ -59,6 +59,7 @@ type Catalog struct {
 // ToolPolicyEntry 列出当前目录身份、缺省策略、已保存覆盖与用户权限。
 type ToolPolicyEntry struct {
 	PluginID, Service  string
+	Description        string
 	Identities         []string       // 按 tool、operation 排列；仅保存覆盖时为空数组。
 	Default            pb.ToolPolicy  // UNSPECIFIED 表示目录没有可用的缺省策略。
 	Override           pb.ToolPolicy  // UNSPECIFIED 表示没有已保存覆盖。
@@ -164,6 +165,7 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 			entry := entries[key]
 			entry.PluginID, entry.Service = pluginID, spec.GetName()
 			entry.Identities = []string{ToolIdentity}
+			entry.Description = spec.GetDescription()
 			entry.Default, entry.Effect = spec.GetDefaultPolicy(), spec.GetEffect()
 			entry.DeclaredPermission = permission.ExtractUser(route.GetPermission())
 			entries[key] = entry
@@ -172,7 +174,7 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 		declared, observed := declaration.DeclaredOperations, declaration.ObservedOperations
 		for name, effect := range observed {
 			if declared[name] == nil {
-				mergeOperation(entries, pluginID, name, pb.ToolPolicy_TOOL_POLICY_ALLOW, effect)
+				mergeOperation(entries, pluginID, name, "", pb.ToolPolicy_TOOL_POLICY_ALLOW, effect)
 			}
 		}
 		for name, spec := range declared {
@@ -181,7 +183,7 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 				effect = latest
 			}
 
-			mergeOperation(entries, pluginID, name, spec.GetDefaultPolicy(), effect)
+			mergeOperation(entries, pluginID, name, spec.GetDescription(), spec.GetDefaultPolicy(), effect)
 		}
 	}
 
@@ -204,10 +206,13 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 }
 
 // mergeOperation 补充操作身份，沿用同名工具缺省策略，重复操作取最严格的副作用类别。
-func mergeOperation(entries map[string]ToolPolicyEntry, pluginID, name string, fallback pb.ToolPolicy, effect pb.ToolEffect) {
+func mergeOperation(entries map[string]ToolPolicyEntry, pluginID, name, description string, fallback pb.ToolPolicy, effect pb.ToolEffect) {
 	key := pluginID + "/" + name
 	entry := entries[key]
 	entry.PluginID, entry.Service = pluginID, name
+	if description != "" {
+		entry.Description = description
+	}
 	if slices.Contains(entry.Identities, OperationIdentity) {
 		effect = max(entry.Effect, effect)
 	} else {

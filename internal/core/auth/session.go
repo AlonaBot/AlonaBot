@@ -35,10 +35,11 @@ func (a *Auth) currentSession(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	if err := json.NewEncoder(w).Encode(struct {
-		BootstrapPending bool   `json:"bootstrap_pending"`
-		CSRFToken        string `json:"csrf_token"`
-		ExpiresAt        int64  `json:"expires_at_unix_ms"`
-	}{!confirmed && a.bootstrapConnection(r), session.CSRFToken, session.ExpiresAt}); err != nil {
+		BootstrapPending   bool   `json:"bootstrap_pending"`
+		FirstConfigPending bool   `json:"first_config_pending"`
+		CSRFToken          string `json:"csrf_token"`
+		ExpiresAt          int64  `json:"expires_at_unix_ms"`
+	}{!credential.CustomToken && !confirmed && a.bootstrapConnection(r), credential.FirstConfigPending, session.CSRFToken, session.ExpiresAt}); err != nil {
 		slog.Error(fmt.Sprintf("Failed to write the admin Session response: %v", err), "err", err)
 	}
 }
