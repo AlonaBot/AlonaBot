@@ -157,3 +157,129 @@ func TestLocalBootstrap(t *testing.T) {
 	}
 
 }
+
+// TestConfigureFirstAdminCredential 验证首次配置可替换管理凭据并续签当前浏览器会话。
+func TestConfigureFirstAdminCredential(t *testing.T) {
+	dir := t.TempDir()
+	st, err := state.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	oldToken, err := auth.InitToken(t.Context(), st.Admin, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, _ := url.Parse("http://localhost:7650")
+	mux := http.NewServeMux()
+	auth.New(st.Admin, time.Now, base, dir).Routes(mux)
+
+	claim := httptest.NewRequest(http.MethodPost, base.String()+"/api/auth/bootstrap", nil)
+	claim.RemoteAddr = "127.0.0.1:1234"
+	claim.Host = base.Host
+	claim.Header.Set("Origin", base.String())
+	claimed := httptest.NewRecorder()
+	mux.ServeHTTP(claimed, claim)
+	if claimed.Code != http.StatusOK {
+		t.Fatalf("claim: %d %s", claimed.Code, claimed.Body.String())
+	}
+	cookies := claimed.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("claim cookies: %d", len(cookies))
+	}
+	var claimBody struct {
+		CSRF string `json:"csrf_token"`
+	}
+	if err := json.Unmarshal(claimed.Body.Bytes(), &claimBody); err != nil {
+		t.Fatal(err)
+	}
+
+	configure := func(body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, base.String()+"/api/auth/bootstrap/configure", strings.NewReader(body))
+		request.AddCookie(cookies[0])
+		request.Header.Set("Origin", base.String())
+		request.Header.Set("X-Alonabot-CSRF", claimBody.CSRF)
+		request.Header.Set("Content-Type", "application/json")
+		result := httptest.NewRecorder()
+		mux.ServeHTTP(result, request)
+		return result
+	}
+	for _, body := range []string{`{}`, `{"token":" "}`, `{"token":"x"}`, `{"token":"x","confirmation":"y"}`} {
+		if result := configure(body); result.Code != http.StatusBadRequest {
+			t.Fatalf("invalid configuration: %d", result.Code)
+		}
+	}
+	newToken := "x"
+	configured := configure(`{"token":"x","confirmation":"x"}`)
+	if configured.Code != http.StatusOK || len(configured.Result().Cookies()) != 1 {
+		t.Fatalf("configure: %d %s", configured.Code, configured.Body.String())
+	}
+	for cookie, want := range map[*http.Cookie]int{cookies[0]: http.StatusUnauthorized, configured.Result().Cookies()[0]: http.StatusOK} {
+		request := httptest.NewRequest(http.MethodGet, base.String()+"/api/auth/session", nil)
+		request.AddCookie(cookie)
+		result := httptest.NewRecorder()
+		mux.ServeHTTP(result, request)
+		if result.Code != want {
+			t.Fatalf("session: got %d, want %d", result.Code, want)
+		}
+	}
+	credential, err := st.Admin.Credential(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if credential.FirstConfigPending {
+		t.Fatal("first configuration remained pending")
+	}
+	persisted, err := os.ReadFile(filepath.Join(dir, auth.FirstTokenFile))
+	if err != nil || strings.TrimSpace(string(persisted)) != newToken {
+		t.Fatalf("persisted token: %v", err)
+	}
+
+	oldLogin := httptest.NewRequest(http.MethodPost, base.String()+"/api/auth/login", strings.NewReader(`{"token":"`+oldToken+`"}`))
+	oldLogin.Header.Set("Origin", base.String())
+	oldLogin.Header.Set("Content-Type", "application/json")
+	oldResult := httptest.NewRecorder()
+	mux.ServeHTTP(oldResult, oldLogin)
+	if oldResult.Code != http.StatusUnauthorized {
+		t.Fatalf("old token login: %d", oldResult.Code)
+	}
+
+	newLogin := httptest.NewRequest(http.MethodPost, base.String()+"/api/auth/login", strings.NewReader(`{"token":"`+newToken+`"}`))
+	newLogin.Header.Set("Origin", base.String())
+	newLogin.Header.Set("Content-Type", "application/json")
+	newResult := httptest.NewRecorder()
+	mux.ServeHTTP(newResult, newLogin)
+	if newResult.Code != http.StatusOK {
+		t.Fatalf("new token login: %d %s", newResult.Code, newResult.Body.String())
+	}
+
+	// 设置页自定义轮换须再次核验当前令牌，且不向本机重新开放领取。
+	rotate := func(body string) int {
+		req := httptest.NewRequest(http.MethodPost, base.String()+"/api/auth/token/rotate", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+newToken)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w.Code
+	}
+	if got := rotate(`{"token":"wrong","new_token":"y","confirmation":"y"}`); got != http.StatusForbidden {
+		t.Fatalf("wrong current token: %d", got)
+	}
+	for _, body := range []string{`{"token":"x","new_token":"y"}`, `{"token":"x","new_token":" ","confirmation":" "}`, `{"token":"x","new_token":"y","confirmation":"z"}`} {
+		if got := rotate(body); got != http.StatusBadRequest {
+			t.Fatalf("invalid rotation: %d", got)
+		}
+	}
+	if got := rotate(`{"token":"x","new_token":"y","confirmation":"y"}`); got != http.StatusNoContent {
+		t.Fatalf("custom rotation: %d", got)
+	}
+	after := httptest.NewRecorder()
+	mux.ServeHTTP(after, claim)
+	if after.Code != http.StatusConflict {
+		t.Fatalf("claim after custom rotation: %d", after.Code)
+	}
+}

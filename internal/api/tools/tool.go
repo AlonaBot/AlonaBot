@@ -20,6 +20,7 @@ import (
 type toolPolicy struct {
 	PluginID            string                  `json:"plugin_id"`
 	Service             string                  `json:"service"`
+	Description         string                  `json:"description,omitempty"`
 	Identities          []string                `json:"identities"` // 空数组表示只保存了覆盖，没有可用的目录身份。
 	Default             string                  `json:"default"`    // unknown 表示没有已知的缺省策略。
 	Override            string                  `json:"override"`   // inherit 表示没有全局覆盖。
@@ -43,6 +44,7 @@ func (s *Handler) Register(mux *http.ServeMux) {
 			result = append(result, toolPolicy{
 				PluginID:            entry.PluginID,
 				Service:             entry.Service,
+				Description:         entry.Description,
 				Identities:          entry.Identities,
 				Default:             toolDefaultPolicyName(entry.Default),
 				Override:            tool.PolicyName(entry.Override),

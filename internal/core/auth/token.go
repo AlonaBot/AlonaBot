@@ -27,7 +27,7 @@ var ErrNotInitialized = errors.New("admin token is not initialized")
 
 // InitToken 初始化并持久保存管理 token；已有凭据时保留原值。
 func InitToken(ctx context.Context, st *admin.Store, dataDir string) (string, error) {
-	return persistToken(dataDir, func(token string) error {
+	return persistToken(dataDir, randomToken(), func(token string) error {
 		digest := sha256.Sum256([]byte(token))
 		return st.InitToken(ctx, digest[:], time.Now().UnixMilli())
 	})
@@ -54,9 +54,14 @@ func FirstToken(ctx context.Context, st *admin.Store, dataDir string) error {
 
 // ResetToken 保存新凭据、递增代次并撤销旧会话；失败时恢复旧文件。
 func ResetToken(ctx context.Context, st *admin.Store, dataDir string) (string, error) {
-	return persistToken(dataDir, func(token string) error {
+	return resetToken(ctx, st, dataDir, randomToken(), false, nil)
+}
+
+// resetToken 将首次配置的替换会话与凭据放在同一事务中。
+func resetToken(ctx context.Context, st *admin.Store, dataDir, token string, custom bool, replacement *admin.Session) (string, error) {
+	return persistToken(dataDir, token, func(token string) error {
 		digest := sha256.Sum256([]byte(token))
-		err := st.ResetToken(ctx, digest[:], time.Now().UnixMilli())
+		err := st.ResetToken(ctx, digest[:], time.Now().UnixMilli(), custom, replacement)
 		if errors.Is(err, database.ErrNotFound) {
 			return ErrNotInitialized
 		}
@@ -66,9 +71,8 @@ func ResetToken(ctx context.Context, st *admin.Store, dataDir string) (string, e
 
 // persistToken 先准备可恢复的文件，再提交数据库；失败时原子恢复旧文件。
 // 调用方持有实例锁，在线更新还持有 credentials 锁。
-func persistToken(dataDir string, save func(string) error) (result string, err error) {
+func persistToken(dataDir, token string, save func(string) error) (result string, err error) {
 	// 1. 在数据目录写入并同步新令牌，拒绝替换非常规文件。
-	token := randomToken()
 	name := filepath.Join(dataDir, FirstTokenFile)
 	if info, err := os.Lstat(name); err == nil {
 		if !info.Mode().IsRegular() {
