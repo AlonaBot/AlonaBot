@@ -177,3 +177,33 @@ func TestProjectManifestPreflight(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestPublishUpdateReusesOnlyMatchingPackage 验证旧代次的目录不会转交给新候选清理，内容变化时拒绝复用。
+func TestPublishUpdateReusesOnlyMatchingPackage(t *testing.T) {
+	entries := validEntries()
+	p := newPackage(t, entries)
+	root := filepath.Join(p.root, "packages")
+	stage := func() *Staged {
+		t.Helper()
+		candidate, err := Preflight(p.input, filepath.Join(p.root, "staging"), NewLimits(tune.Defaults()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return candidate
+	}
+	directory, created, err := stage().PublishUpdate(root)
+	if err != nil || !created {
+		t.Fatalf("publish new package: created=%t, err=%v", created, err)
+	}
+	candidate := stage()
+	if got, owned, err := candidate.PublishUpdate(root); err != nil || owned || got != directory {
+		t.Fatalf("reuse package: directory=%q, owned=%t, err=%v", got, owned, err)
+	}
+	executable := filepath.Join(directory, "bin", "plugin")
+	if err := os.WriteFile(executable, bytes.Repeat([]byte{'x'}, len(entries[2].body)), executableMode); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := candidate.PublishUpdate(root); err == nil {
+		t.Fatal("reused modified executable")
+	}
+}

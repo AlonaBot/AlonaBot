@@ -22,6 +22,7 @@ type InstallRequest struct {
 
 // InstallTarget 固定用户查看的清单身份和适配器建议。
 type InstallTarget struct {
+	Review                                 *InstallReview `json:",omitempty"` // 安装预览时的本地状态，提交前重新核对。
 	ID, Source, Version, AdapterID, Commit string
 	Role                                   manifest.Role
 	Platforms                              []string
@@ -32,4 +33,13 @@ type InstallTarget struct {
 func (target *InstallTarget) Matches(m *manifest.Manifest, commit string) bool {
 	return target.ID == m.ID && target.Role == m.Role && target.Source == m.Source && target.Version == m.Version &&
 		target.AdapterID == m.AdapterID && target.Commit == commit && slices.Equal(target.Platforms, m.Platforms) && slices.Equal(target.Adapters, m.Adapters)
+}
+
+// InstallReview 记录需要用户确认的安装影响和同 ID 更新的原版本。
+type InstallReview struct {
+	ArchiveDigest  []byte   `json:",omitempty"` // 源码预览尚未生成归档，由 Commit 固定构建输入。
+	CurrentVersion string   `json:",omitempty"`
+	Downgrade      bool     `json:",omitempty"`
+	Replaced       []string `json:",omitempty"`
+	Affected       []string `json:",omitempty"`
 }

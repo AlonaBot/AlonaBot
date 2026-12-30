@@ -101,9 +101,12 @@
 | 返回字段 | 说明 |
 | --- | --- |
 | `Target` | 组件的 `ID`、`Role`、`Source`、`Version`、`AdapterID`、`Platforms`、`Adapters` 和源码的 `Commit` |
+| `Target.Review` | 同 ID 插件的当前版本 `CurrentVersion`、是否降级 `Downgrade`、被替换组件 `Replaced` 和确认事项 `Affected`。归档预览另含 `ArchiveDigest`，源码预览由 `Target.Commit` 固定输入。 |
 | `Affected` | 需要确认的信任与替换影响 |
 | `Incompatible` | 版本不在推荐范围内的组件 ID |
 
+- **确认安装影响**：预览会自动列出互斥组件。将替换、来源信任、依赖影响和降级合并为一次确认。用户同意后，存在替换项时传 `Replace=true`，有确认事项或降级时传 `Confirm=true`。上传请求使用小写字段名。
+- **更新同 ID 插件**：提交带 `Review` 的预览目标时，已安装的同 ID 插件走更新流程，同版本也可更新。来源绑定与版本固定限制仍然有效。
 - **安装预览过的目标**：把 `Target` 原样放入 JSON 的 `Expected`，或上传请求的 `expected`。目标已变化时返回 412，需要重新预览。
 - **比较 Adapter 版本**：预览候选 Adapter 时，可以在 JSON 中用 `RecommendedVersion` 传入推荐范围。
 - **预览源码构建**：带 `Build` 时返回 202，从[后台任务](source-build.md#后台构建任务)读取结果。它只解析源码中的清单，不编译。
