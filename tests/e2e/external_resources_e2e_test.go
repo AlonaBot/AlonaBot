@@ -65,7 +65,7 @@ func TestExternalResourceBuild(t *testing.T) {
 	developmentWrite(t, filepath.Join(app, "main.go"), externalResourceApp)
 	for dir, identity := range map[string][2]string{plugin: {"plugin", "example.com/author/plugin"}, standalone: {"main", "main"}} {
 		path := filepath.Join(dir, "plugin.go")
-		const constructor = "p := sdk.NewPlugin(component.FromFS(projectFiles))"
+		const constructor = "p := sdk.NewPlugin()"
 		source := string(developmentRead(t, path))
 		if !strings.Contains(source, constructor) {
 			t.Fatalf("%s: probe could not find the plugin constructor", path)

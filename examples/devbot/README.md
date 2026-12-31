@@ -143,12 +143,13 @@ set -gx DEVBOT_LIBRARY_DATA (mktemp -d)
 set -gx DEVBOT_OUTPUT (mktemp)
 cp examples/devbot/core_config.example.json $DEVBOT_LIBRARY_DATA/core_config.json
 printf 'DEVBOT_LIBRARY_DATA=%s\nDEVBOT_OUTPUT=%s\n' $DEVBOT_LIBRARY_DATA $DEVBOT_OUTPUT
-go run ./examples/devbot -data-dir $DEVBOT_LIBRARY_DATA
+bin/alonabot build ./examples/devbot --out bin/devbot-app
+./bin/devbot-app/devbot -data-dir $DEVBOT_LIBRARY_DATA
 ```
 
-Follow the token and injection steps above, replacing the data directory with `DEVBOT_LIBRARY_DATA`. Pass `-console` to enable local terminal chat through `embedded.New().Console().Run()`. The component constructors load embedded project files with `component.FromFS`.
+Follow the token and injection steps above, replacing the data directory with `DEVBOT_LIBRARY_DATA`. Pass `-console` to enable local terminal chat through `embedded.New().Console().Run()`. The CLI embeds project files for both components.
 
-Set debugger breakpoints in handlers registered by `plugin.New()` and in the Adapter's `Send`. After changing source or resources, restart with `go run` or rebuild with `go build`.
+Set debugger breakpoints in handlers registered by `plugin.New()` and in the Adapter's `Send`. After changing source or resources, repeat the build and launch commands above.
 
 Both modes drain work and run stop callbacks on SIGINT/SIGTERM with the same stop budget, with `STOP_TOTAL` as the total. The supervisor isolates separate processes and performs bounded crash recovery.
 
