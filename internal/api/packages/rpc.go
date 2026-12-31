@@ -67,10 +67,11 @@ func (s *RPCHandler) callPackage(ctx context.Context, _ router.Caller, in *wire.
 		}
 		return reply.ServiceResponse(result)
 	case *pb.PackageInstallRequest:
-		if err := github.CheckRepository(request.GetSource()); err != nil {
+		source, err := github.InstallRepository(request.GetSource())
+		if err != nil {
 			return reply.ServiceFailure(err)
 		}
-		installed, err := s.Installer.Install(ctx, components.Installation{InstallRequest: packages.InstallRequest{Source: request.GetSource(), Confirm: true, Replace: true}, FromPlugin: true})
+		installed, err := s.Installer.Install(ctx, components.Installation{InstallRequest: packages.InstallRequest{Source: source, Confirm: true, Replace: true}, FromPlugin: true})
 		result := &pb.PackageInstallResponse{Affected: installed.Affected}
 		if installed.ID != "" {
 			result.Package = &pb.PackageInfo{Id: installed.ID, Name: installed.Name, Version: installed.Version, Role: string(installed.Role), Enabled: installed.Enabled, Source: installed.Source}

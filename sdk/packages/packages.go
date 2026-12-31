@@ -51,7 +51,8 @@ func List(ctx context.Context) ([]Info, error) {
 //
 //	installed, affected, err := packages.Install(ctx, "owner/repo")
 //
-// source has the form owner/repo. The admin call authorizes initial trust of
+// source accepts owner/repo or a GitHub repository URL. Use owner/repo for older Core versions.
+// The admin call authorizes initial trust of
 // that source and same-role replacement where applicable. A missing active
 // invocation returns [errcode.FailedPrecondition], and a non-admin actor is
 // denied. Keep the returned record and affected IDs when an error accompanies them.
