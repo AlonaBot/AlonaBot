@@ -44,3 +44,26 @@ message PackageUpdateResponse {
   PackageInfo package = 1;
   repeated string affected = 2;
 }
+
+// ComponentSkillsRequest 省略组件时列目录，指定组件、版本和技能子目录时读取该技能资源。
+message ComponentSkillsRequest {
+  string profile = 1;
+  string component = 2;
+  string revision = 3;
+  string directory = 4;
+}
+
+// ComponentSkill 保留包内身份，目录查询只返回 SKILL.md。
+message ComponentSkill {
+  string component = 1;
+  string revision = 2;
+  string directory = 3;
+  bytes document = 4;
+  bool enabled = 5;
+  map<string, bytes> files = 6;
+  repeated string executable_files = 7;
+  string version = 8;
+}
+
+// ComponentSkillsResponse 按组件及子目录排序。
+message ComponentSkillsResponse { repeated ComponentSkill skills = 1; }

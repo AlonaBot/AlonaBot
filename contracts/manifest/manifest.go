@@ -96,14 +96,15 @@ const (
 
 // Manifest 对应 plugin.yaml。必填字段使用指针以区分「缺失」与零值。
 type Manifest struct {
-	Name               string             `yaml:"name"`            // 英文源显示名，必填
-	Description        string             `yaml:"description"`     // 英文源描述，可选
-	Author             string             `yaml:"author"`          // 作者，可选
-	Role               Role               `yaml:"role"`            // 缺省为 plugin
-	AdapterID          string             `yaml:"adapter_id"`      // adapter 角色的平台类型
-	Icon               string             `yaml:"icon"`            // 包内图标的相对路径，可选
-	Pages              *Pages             `yaml:"pages,omitempty"` // 组件页面与静态资源目录。
-	Assets             string             `yaml:"assets"`          // webui 的包内静态根目录
+	Name               string             `yaml:"name"`             // 英文源显示名，必填
+	Description        string             `yaml:"description"`      // 英文源描述，可选
+	Author             string             `yaml:"author"`           // 作者，可选
+	Role               Role               `yaml:"role"`             // 缺省为 plugin
+	AdapterID          string             `yaml:"adapter_id"`       // adapter 角色的平台类型
+	Icon               string             `yaml:"icon"`             // 包内图标的相对路径，可选
+	Pages              *Pages             `yaml:"pages,omitempty"`  // 组件页面与静态资源目录。
+	Skills             string             `yaml:"skills,omitempty"` // 组件技能目录，省略时扫描 skills。
+	Assets             string             `yaml:"assets"`           // webui 的包内静态根目录
 	AdminAPIMinMajor   uint32             `yaml:"admin_api_min_major"`
 	AdminAPIMaxMajor   uint32             `yaml:"admin_api_max_major"`
 	PluginDependencies []PluginDependency `yaml:"plugin_dependencies"`
@@ -235,6 +236,17 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 		return nil, errors.New("missing source")
 	}
 
+	if node, ok := declared["skills"]; ok {
+		if node.ShortTag() != "!!str" || m.Skills == "" {
+			return nil, errors.New("skills must be a non-empty directory path")
+		}
+		if m.Role == RoleWebUI {
+			return nil, errors.New("webui cannot declare skills")
+		}
+		if err := ValidateRelPath(m.Skills); err != nil {
+			return nil, fmt.Errorf("skills: %w", err)
+		}
+	}
 	if m.Icon != "" {
 		if err := ValidateRelPath(m.Icon); err != nil {
 			return nil, fmt.Errorf("icon: %w", err)
@@ -394,6 +406,9 @@ func forbidFields(declared map[string]yaml.Node, role string, names ...string) e
 	}
 	return nil
 }
+
+// DefaultSkillsDirectory 是未指定技能路径时扫描的包内目录。
+const DefaultSkillsDirectory = "skills"
 
 // ValidateRelPath 校验包内相对路径：使用 / 分隔，非空、非绝对、无 ..、无反斜杠或盘符，且已是规范形式。
 func ValidateRelPath(p string) error {

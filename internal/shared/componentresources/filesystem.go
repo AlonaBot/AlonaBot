@@ -37,9 +37,7 @@ func MetadataFromFS(files fs.FS) (Metadata, PrivateMetadata) {
 			m := parsed.Manifest
 			metadata.ID, metadata.Name, metadata.Version = m.ID, m.Name, m.Version
 			hidden.project, role = raw, m.Role
-			if m.Pages != nil {
-				hidden.pageRoot = files
-			}
+			hidden.pageRoot = files
 		}
 	}
 	if err != nil {
