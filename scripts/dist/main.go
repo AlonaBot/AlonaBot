@@ -196,7 +196,7 @@ func run(ctx context.Context, args []string) (err error) {
 
 // buildCore 使用目标平台参数构建 Core 可执行文件。
 func buildCore(ctx context.Context, output, goos, goarch, version string) error {
-	link := "-X " + versionSymbol + "=" + version + " -X main.version=" + version +
+	link := "-w -X " + versionSymbol + "=" + version + " -X main.version=" + version +
 		" -X main.buildDate=" + time.Now().UTC().Format(time.DateOnly)
 	_, err := command(ctx, ".", []string{"CGO_ENABLED=0", "GOOS=" + goos, "GOARCH=" + goarch},
 		"go", "build", "-trimpath", "-buildvcs=false", "-ldflags", link, "-o", output, "./cmd/alonabot")
