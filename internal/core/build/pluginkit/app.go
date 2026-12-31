@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -134,6 +135,8 @@ func appOverlay(ctx context.Context, options generate.Options, staging string) (
 		return options, err
 	}
 	var bindings []componentresources.Binding
+	var resourcePath string
+	files := make(map[string]generate.EmbeddedFiles)
 	decoder := json.NewDecoder(bytes.NewReader(listed))
 	for {
 		var pkg listedPackage
@@ -143,6 +146,9 @@ func appOverlay(ctx context.Context, options generate.Options, staging string) (
 			return options, fmt.Errorf("decode application dependencies: %w", err)
 		}
 
+		if pkg.ImportPath == resourcePackage || pkg.ImportPath == priorResourcePackage {
+			resourcePath = pkg.ImportPath
+		}
 		_, err := os.Stat(filepath.Join(pkg.Dir, projectFile))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -166,12 +172,56 @@ func appOverlay(ctx context.Context, options generate.Options, staging string) (
 		if result.Binding == nil {
 			return options, fmt.Errorf("entry package %q has no component constructor", pkg.ImportPath)
 		}
+		static, err := stageAppFiles(pkg.Dir, staging, filepath.Dir(virtual), len(bindings), result, options.SourceOverlay)
+		if err != nil {
+			return options, fmt.Errorf("stage component %s: %w", pkg.ImportPath, err)
+		}
+		if len(static.Paths) > 0 {
+			files[result.Binding.Entry] = static
+		}
 		bindings = append(bindings, *result.Binding)
 	}
 
 	// 2. 在临时目录生成资源 overlay，供检查和链接共用。
-	if err := writeResourceOverlay(staging, virtual, bindings, "", options.SourceOverlay); err != nil {
+	if err := writeResourceOverlay(staging, virtual, bindings, "", files, options.SourceOverlay); err != nil {
 		return options, err
 	}
-	return options, writeBuildOverlay(filepath.Join(staging, overlayFile), options.SourceOverlay)
+	if err := writeBuildOverlay(filepath.Join(staging, overlayFile), options.SourceOverlay); err != nil {
+		return options, err
+	}
+	// 仅静态文件需要新版宿主。让所选工具链在 check 时也校验嵌入路径与 SDK 绑定接口。
+	if len(files) > 0 {
+		if _, err := targetGoCommand(ctx, options, "list", "-export", resourcePath); err != nil {
+			return options, fmt.Errorf("compile embedded assets and pages with the selected SDK (upgrade the SDK if WithEmbeddedFiles is missing): %w", err)
+		}
+	}
+	return options, nil
+}
+
+// stageAppFiles 只把校验过的静态文件快照映射到 SDK 的虚拟子目录，避免链接时重新读取作者目录。
+func stageAppFiles(dir, staging, virtual string, index int, result *generate.Result, overlay generate.Overlay) (generate.EmbeddedFiles, error) {
+	// 1. 与独立包共用路径和文件类型检查，页面目录保留工程相对路径。
+	var static generate.EmbeddedFiles
+	files := make(map[string][]byte)
+	walk := resourceWalker(dir, files)
+	if err := collectPages(result.Pages, walk, files); err != nil {
+		return static, err
+	}
+	if result.Binding.Resources.Assets != nil {
+		if err := walk(componentresources.AssetsDirectory); err != nil {
+			return static, err
+		}
+	}
+
+	// 2. 每个入口使用独立前缀，暂存文件只用序号命名。
+	static.Root = fmt.Sprintf("_alonabot_%d", index)
+	static.Paths = slices.Sorted(maps.Keys(files))
+	for i, name := range static.Paths {
+		path := filepath.Join(staging, fmt.Sprintf("%s_%d", static.Root, i))
+		if err := os.WriteFile(path, files[name], fileMode); err != nil {
+			return static, err
+		}
+		overlay[filepath.Join(virtual, static.Root, filepath.FromSlash(name))] = path
+	}
+	return static, nil
 }

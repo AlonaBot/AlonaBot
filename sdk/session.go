@@ -302,8 +302,9 @@ func prepareMigrations(ctx context.Context, runtime *session.Runtime, root *Plug
 			return
 		}
 
-		// 3. Report only the migration mode on resume or run the declared migrator.
-		if descriptor.GetActivationReason() == pb.ActivationReason_ACTIVATION_REASON_RESUME {
+		// 3. In-process development can add versioned steps between starts of the same database.
+		checkLedger := discover && mode == pb.MigrationMode_MIGRATION_MODE_VERSIONED
+		if descriptor.GetActivationReason() == pb.ActivationReason_ACTIVATION_REASON_RESUME && !checkLedger {
 			completed <- result{state: &pb.MigrationState{Mode: mode}}
 			return
 		}

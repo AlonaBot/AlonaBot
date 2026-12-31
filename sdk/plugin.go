@@ -114,7 +114,10 @@ type pluginContextKey struct{}
 // Call it from the plugin package's New function and return a fresh Plugin each
 // time. Pass at most one Metadata value, for example
 // sdk.NewPlugin(component.Metadata{ID: "alonabot-plugin-ping"}).
-// Ordinary builds use metadata or derive the identity from the caller's package.
+// CLI builds use the entry package's manifest, configuration schema and
+// translations. CLI-built embedded apps also include assets and pages.dir.
+// Without a CLI binding, NewPlugin uses metadata or derives the identity
+// from the caller's package.
 // Startup reports invalid resources and registration. See [The New function].
 //
 // [The New function]: https://alonabot.github.io/en/docs/tutorial/project#the-new-function

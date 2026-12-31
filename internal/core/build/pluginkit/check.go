@@ -157,12 +157,11 @@ func webUIHasSource(ctx context.Context, options generate.Options) (bool, error)
 	return len(pkg.GoFiles)+len(pkg.CgoFiles)+len(pkg.InvalidGoFiles) != 0 || pkg.Error != nil && pkg.Error.Pos != "", nil
 }
 
-// projectResources 在工程文件系统边界检查打包资源，所有角色共用这份白名单。
-func projectResources(dir string, project *manifest.Manifest, process bool) (map[string][]byte, error) {
-	files := map[string][]byte{}
+// resourceWalker 把各目录的普通文件读入同一份快照，跨目录检查路径冲突。
+func resourceWalker(dir string, files map[string][]byte) func(string) error {
 	names := map[string]string{}
 
-	// 1. 建立共用的资源读取规则，所有来源按同一套路径和文件类型约束入包。
+	// 1. 检查每个目录项，只保存普通文件。
 	add := func(name string, info fs.FileInfo) error {
 		if err := manifest.ValidateRelPath(name); err != nil {
 			return err
@@ -191,7 +190,9 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 		files[name] = raw
 		return nil
 	}
-	walk := func(name string) error {
+
+	// 2. 遍历前逐级拒绝符号链接。
+	return func(name string) error {
 		if err := manifest.ValidateRelPath(name); err != nil {
 			return err
 		}
@@ -217,17 +218,31 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 			return add(filepath.ToSlash(relative), info)
 		})
 	}
+}
 
-	// 2. 根据角色与入口类型收录页面资产、配置 Schema 和翻译资源。
-	if project.Pages != nil {
-		if err := walk(project.Pages.Dir); err != nil {
-			return nil, err
+// collectPages 收录整个页面目录，并核对清单声明的入口和图标。
+func collectPages(pages *manifest.Pages, walk func(string) error, files map[string][]byte) error {
+	if pages == nil {
+		return nil
+	}
+	if err := walk(pages.Dir); err != nil {
+		return err
+	}
+	for _, file := range pages.Files() {
+		if _, ok := files[file]; !ok {
+			return fmt.Errorf("page file %q is missing", file)
 		}
-		for _, file := range project.Pages.Files() {
-			if _, ok := files[file]; !ok {
-				return nil, fmt.Errorf("page file %q is missing", file)
-			}
-		}
+	}
+	return nil
+}
+
+// projectResources 在工程文件系统边界检查打包资源，所有角色共用这份白名单。
+func projectResources(dir string, project *manifest.Manifest, process bool) (map[string][]byte, error) {
+	// 1. 收录扩展页面和静态 WebUI。
+	files := map[string][]byte{}
+	walk := resourceWalker(dir, files)
+	if err := collectPages(project.Pages, walk, files); err != nil {
+		return nil, err
 	}
 	if project.Role == manifest.RoleWebUI {
 		if err := walk(project.Assets); err != nil {
@@ -238,6 +253,7 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 		}
 	}
 
+	// 2. 收录进程组件的配置 Schema、翻译和随包文件。
 	if process {
 		if project.Role == manifest.RoleAdapter {
 			if _, err := os.Stat(filepath.Join(dir, "adapter_config_schema.json")); err != nil {

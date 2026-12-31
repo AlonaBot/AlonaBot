@@ -296,7 +296,7 @@ func prepareComponentBuild(ctx context.Context, options generate.Options, stagin
 	}
 
 	// 3. 汇总入口与资源覆盖项，供后续 go build 读取。
-	if err := writeResourceOverlay(staging, virtual, []componentresources.Binding{binding}, binding.Entry, options.SourceOverlay); err != nil {
+	if err := writeResourceOverlay(staging, virtual, []componentresources.Binding{binding}, binding.Entry, nil, options.SourceOverlay); err != nil {
 		return componentBuildInputs{}, err
 	}
 	if err := writeBuildOverlay(filepath.Join(staging, overlayFile), options.SourceOverlay); err != nil {

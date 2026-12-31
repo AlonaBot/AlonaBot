@@ -122,7 +122,7 @@ func fixtureBuildCommand(args ...string) *exec.Cmd {
 
 // fixtureResourceOverlay 将显式资源与已有故障替换合并到同一 Go overlay。
 func fixtureResourceOverlay(path string, resources componentresources.Resources, replacements map[string]string) (string, error) {
-	source, err := generate.ResourceSource([]componentresources.Binding{{Entry: "main", Resources: resources}}, "main")
+	source, err := generate.ResourceSource([]componentresources.Binding{{Entry: "main", Resources: resources}}, "main", nil)
 	if err != nil {
 		return "", err
 	}

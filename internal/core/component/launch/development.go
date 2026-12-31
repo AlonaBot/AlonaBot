@@ -50,8 +50,8 @@ func DevelopmentSecretPaths(schema *configschema.Schema) ([][]string, []string) 
 	return patterns, paths
 }
 
-// DevelopmentDatabase 以开发库是否已存在决定启动原因为首装或恢复。
-func DevelopmentDatabase(pluginDir string) (*pb.DatabaseDescriptor, error) {
+// DevelopmentDatabase 为已有的版本化开发库选择重载，让 SDK 检查新增迁移。
+func DevelopmentDatabase(pluginDir string, mode manifest.MigrationMode) (*pb.DatabaseDescriptor, error) {
 	const databaseFile = "dev.sqlite"
 
 	path := filepath.Join(pluginDir, databaseFile)
@@ -60,6 +60,8 @@ func DevelopmentDatabase(pluginDir string) (*pb.DatabaseDescriptor, error) {
 		reason = pb.ActivationReason_ACTIVATION_REASON_FIRST_INSTALL
 	} else if err != nil {
 		return nil, fmt.Errorf("stat %s: %w", path, err)
+	} else if mode == manifest.MigrationVersioned {
+		reason = pb.ActivationReason_ACTIVATION_REASON_RELOAD
 	}
 	return &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_SQLITE,
 		SqlitePath: path, ActivationReason: reason, MigrationMode: pb.MigrationMode_MIGRATION_MODE_UNSPECIFIED}, nil
