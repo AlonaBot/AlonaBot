@@ -6,11 +6,11 @@ import (
 	"slices"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/release"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/api/internal/request"
 	reply "github.com/AlonaBot/AlonaBot/internal/api/internal/response"
 	components "github.com/AlonaBot/AlonaBot/internal/core/component"
-	"github.com/AlonaBot/AlonaBot/internal/core/github"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
@@ -67,9 +67,9 @@ func (s *RPCHandler) callPackage(ctx context.Context, _ router.Caller, in *wire.
 		}
 		return reply.ServiceResponse(result)
 	case *pb.PackageInstallRequest:
-		source, err := github.InstallRepository(request.GetSource())
-		if err != nil {
-			return reply.ServiceFailure(err)
+		source, ok := release.ParseRepository(request.GetSource())
+		if !ok {
+			return reply.ServiceFailure(problem.Invalid("source must be owner/repo or a GitHub repository URL"))
 		}
 		installed, err := s.Installer.Install(ctx, components.Installation{InstallRequest: packages.InstallRequest{Source: source, Confirm: true, Replace: true}, FromPlugin: true})
 		result := &pb.PackageInstallResponse{Affected: installed.Affected}

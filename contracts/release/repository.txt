@@ -1,0 +1,1 @@
+^(?:(?:(?:https?|git\+https)://)?(?:www\.)?github\.com/|ssh://git@github\.com/|git@github\.com:)?([\w.-]+/[\w.-]+?)(?:\.git)?/*(?:[?#].*)?$
