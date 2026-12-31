@@ -22,7 +22,6 @@ import (
 	"go/scanner"
 	"go/token"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
 )
 
@@ -117,6 +117,7 @@ type Diagnostic struct {
 
 // Result 保存扫描描述、资源绑定和全部构建诊断。
 type Result struct {
+	Pages             *manifest.Pages             // 库应用构建按清单收录页面目录。
 	PluginConstructor string                      // 插件的导入路径.New；Adapter 或只有实例声明时为空。
 	HTTP              bool                        // 入口工程在所选目标下登记 HTTP 路由；构建据此向包内 required_capabilities 写入 http_listener。
 	ConfigSchema      []byte                      // plugin_config_schema.json 的规范 JSON；没有该文件时为 nil
@@ -150,7 +151,6 @@ type scan struct {
 	adapterProject            bool
 	requireAdapterConstructor bool
 	projectManifest           []byte
-	pageRoot                  fs.FS
 	instanceJSON              []byte
 	paramNames                map[string][]string
 	serviceSchemas            map[string][]byte
@@ -298,10 +298,20 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 		if s.entry.Name == "main" {
 			entry = "main"
 		}
-		s.result.Binding = &componentresources.Binding{Entry: entry, Resources: componentresources.Resources{
-			Manifest: s.projectManifest, PageRoot: s.pageRoot, ConfigSchema: s.result.ConfigSchema, AdapterConfigSchema: s.instanceJSON,
+		resources := componentresources.Resources{
+			Manifest: s.projectManifest, ConfigSchema: s.result.ConfigSchema, AdapterConfigSchema: s.instanceJSON,
 			ServiceSchemas: s.serviceSchemas, I18n: s.i18nFiles, ParamNames: s.paramNames,
-		}}
+		}
+		if s.result.Pages != nil {
+			resources.PageRoot = os.DirFS(s.dir)
+		}
+		if s.resources == nil && s.projectManifest != nil {
+			resources.Assets, err = componentresources.Subdirectory(os.DirFS(s.dir), componentresources.AssetsDirectory)
+			if err != nil {
+				return nil, err
+			}
+		}
+		s.result.Binding = &componentresources.Binding{Entry: entry, Resources: resources}
 	}
 	return &s.result, nil
 }

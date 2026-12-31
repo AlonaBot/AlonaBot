@@ -40,6 +40,12 @@ CLI、嵌入模式和 `plugintest` 都从 [`internal/core/app`](../../../interna
 
 开发 Adapter 先启动并完成注册，其余开发组件再按 Adapter 实际声明的能力检查依赖。
 
+### 开发组件的数据库迁移
+
+已有 `dev.sqlite` 时，`alonabot run` 对构建清单标明 `versioned` 的组件发送 `RELOAD`。嵌入宿主由 SDK 在注册时识别迁移模式，即使收到 `RESUME`，也会为 `versioned` 组件检查迁移账本。
+
+SDK 在 `OnStart` 前只执行尚未记入账本的步骤。失败的步骤回滚，修复后下次启动会再次执行。自管迁移和已安装组件在 `RESUME` 时仍跳过迁移。
+
 ### 启动中途失败怎样清理
 
 状态库打开之前，由启动入口释放临时目录、组件登记和日志输出。打开之后，全部由 `Core.shutdown` 清理。清理再次出错时，两个错误都会返回。
@@ -68,7 +74,7 @@ CLI、嵌入模式和 `plugintest` 都从 [`internal/core/app`](../../../interna
 
 构建器在 SDK 依赖中查找 `internal/shared/componentresources/lookup.go`。旧版 SDK 的这个文件没有 `shared` 一级目录，两个位置都支持。
 
-普通 `go build` 没有经过构建器，资源来自构造组件时传入的 `component.Metadata`。
+宿主优先使用 CLI 为入口包生成的绑定。没有生成绑定时，SDK 使用构造时传入的 `component.Metadata`，缺省的插件 ID 由入口包推导。页面和随包文件的来源见[组件页面与资源](components.md)。
 
 ## HTTP 与管理服务
 

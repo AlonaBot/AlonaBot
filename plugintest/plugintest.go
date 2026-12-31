@@ -160,7 +160,7 @@ type Harness struct {
 }
 
 // Start 在 t.TempDir 装配真实 Core，测试清理时停止全部组件。
-// 入口目录含 plugin.yaml 时沿用工程扫描读取组件资源，否则使用与直接启动相同的资源来源和校验。
+// 优先使用套件指定的绑定或 CLI 生成的绑定。其余入口按工程清单扫描资源。
 func (o builder) Start() *Harness {
 	t := o.t
 	t.Helper()
@@ -170,12 +170,8 @@ func (o builder) Start() *Harness {
 	}
 	o.addLLM()
 
-	// 1. 复用普通启动的身份解析；工程夹具继续使用生成资源与工程目录。
+	// 1. 由启动入口解析身份和编译资源，只有扫描所得的绑定才使用工程目录。
 	dir := t.TempDir()
-	type projectBinding struct {
-		directory string
-		binding   *componentresources.Binding
-	}
 	projects := make(map[string]projectBinding)
 	ids := make(map[*sdk.Plugin]string)
 	listen := loopbackListen
@@ -184,28 +180,15 @@ func (o builder) Start() *Harness {
 	for _, p := range o.plugins {
 		component := development.PluginComponent(p)
 		var project projectBinding
-		if p != nil {
+		if binding, found := o.bindings[p]; found {
+			project.binding = &binding
+		} else if p != nil {
 			entry := inproc.PluginEntry(p)
-			if binding, found := o.bindings[p]; found {
-				project.directory = locateProject(t, entry)
-				project.binding = &binding
-			} else if binding, found := componentresources.Lookup(entry); found {
-				project.directory = locateProject(t, entry)
-				project.binding = &binding
-			} else {
-				var cached bool
-				project, cached = projects[entry]
-				if !cached {
-					project.directory = locateProject(t, entry)
-					_, err := os.Stat(filepath.Join(project.directory, componentresources.ManifestFile))
-					if err == nil {
-						binding := scanResources(t, entry)
-						project.binding = &binding
-					} else if !errors.Is(err, os.ErrNotExist) {
-						t.Fatalf("locate project manifest for %q: %v", entry, err)
-					}
-					projects[entry] = project
-				}
+			var cached bool
+			project, cached = projects[entry]
+			if !cached {
+				project = testProject(t, entry)
+				projects[entry] = project
 			}
 		}
 		if project.binding != nil {
@@ -217,7 +200,7 @@ func (o builder) Start() *Harness {
 		}
 		id := resolved.Manifest.ID
 		ids[p] = id
-		if project.binding != nil {
+		if project.directory != "" {
 			packageDirs[id] = project.directory
 		}
 		rootOptions.Components = append(rootOptions.Components, func() (launch.Development, error) { return resolved, nil })
@@ -506,6 +489,31 @@ func (h *Harness) result(notification dispatchResult) Result {
 // dispatchResult 保存事件结束或首次等待时的分发快照。
 type dispatchResult struct {
 	dispatch inproc.Dispatch
+}
+
+// projectBinding 只缓存同包实例共用的资源，空值交给 SDK 逐实例解析。
+type projectBinding struct {
+	directory string
+	binding   *componentresources.Binding
+}
+
+// testProject 仅在入口没有 CLI 生成的绑定时查询 Go 工程。
+func testProject(t testing.TB, entry string) projectBinding {
+	t.Helper()
+	if binding, found := componentresources.Lookup(entry); found {
+		return projectBinding{binding: &binding}
+	}
+
+	directory := locateProject(t, entry)
+	_, err := os.Stat(filepath.Join(directory, componentresources.ManifestFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return projectBinding{}
+	}
+	if err != nil {
+		t.Fatalf("locate project manifest for %q: %v", entry, err)
+	}
+	binding := scanResources(t, entry)
+	return projectBinding{directory: directory, binding: &binding}
 }
 
 // locateProject 查找测试组件所属的 Go 包目录。

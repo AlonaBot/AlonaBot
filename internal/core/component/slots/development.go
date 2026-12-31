@@ -79,7 +79,7 @@ func (c *Controller) StartDevelopment(ctx context.Context, entry launch.Developm
 	boot := launch.Bootstrap(generation)
 	boot.CandidateConfigJson = string(configJSON)
 	if entry.Manifest.Role != component.RoleAdapter {
-		boot.DatabaseDescriptor, err = launch.DevelopmentDatabase(pluginDir)
+		boot.DatabaseDescriptor, err = launch.DevelopmentDatabase(pluginDir, entry.Manifest.MigrationMode)
 		if err != nil {
 			return err
 		}
@@ -139,7 +139,8 @@ func (c *Controller) StartDevelopment(ctx context.Context, entry launch.Developm
 		return c.startDevelopmentProcess(ctx, entry, install, boot, schemas, pluginDir, current.DefaultLocale, active == "")
 	}
 
-	if entry.Binding.Resources.InferSchemas {
+	// 测试套件可直接提供工程目录。其余同进程组件即使没有资源也要清理上次的受管副本。
+	if boot.PackageDir == "" {
 		boot.PackageDir, err = launch.ReleaseDevelopmentAssets(boot.PluginDataDir, entry.Binding.Resources.Assets)
 		if err != nil {
 			entry.Binding.Resources.Err = errors.Join(entry.Binding.Resources.Err, fmt.Errorf("component %s assets: %w", id, err))

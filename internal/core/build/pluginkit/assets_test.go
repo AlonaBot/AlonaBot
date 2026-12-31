@@ -54,7 +54,7 @@ func TestPackAssets(t *testing.T) {
 		t.Fatal(err)
 	}
 	binding := *snapshot.generated.Binding
-	source, err := generate.ResourceSource([]componentresources.Binding{binding}, binding.Entry)
+	source, err := generate.ResourceSource([]componentresources.Binding{binding}, binding.Entry, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
