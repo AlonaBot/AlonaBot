@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/build"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
@@ -86,7 +87,11 @@ func (s *Installer) Install(ctx context.Context, req Installation) (result Packa
 	previous, err := s.Store.GetInstall(ctx, m.ID)
 	if err == nil {
 		if !previous.Uninstalled {
-			return result, problem.Exists("component is already installed: " + m.ID)
+			reviewed := req.Expected != nil && req.Expected.Review != nil
+			if m.Role != component.RolePlugin || req.FromPlugin || !req.Preview && !reviewed {
+				return result, problem.Exists("component is already installed: " + m.ID)
+			}
+			return s.installUpdate(ctx, req, previous, staged, commit)
 		}
 		if previous.Source != in.Source || previous.Role != in.Role || previous.AdapterID != in.AdapterID {
 			return result, problem.Denied("reinstallation source or identity differs from retained binding")
@@ -109,9 +114,12 @@ func (s *Installer) Install(ctx context.Context, req Installation) (result Packa
 	if err != nil {
 		return result, err
 	}
+	review := packages.InstallReview{Replaced: replaced, Affected: confirmation, ArchiveDigest: staged.Digest}
+
 	if req.Preview {
-		result, err = s.previewPackage(ctx, m, commit, req.RecommendedVersion)
-		result.Affected = confirmation
+		return s.previewPackage(ctx, m, commit, req.RecommendedVersion, review)
+	}
+	if err := req.checkReview(review); err != nil {
 		return result, err
 	}
 	result.Affected = confirmation
@@ -186,7 +194,9 @@ func replacementPlan(in component.Install, installs []component.Install, allowRe
 		replaced = append(replaced, old.PluginID)
 		confirmation = append(confirmation, old.PluginID)
 		if old.Role == component.RoleAdapter {
-			confirmation = append(confirmation, retainedInstances(old, group)...)
+			instances := retainedInstances(old, group)
+			slices.Sort(instances)
+			confirmation = append(confirmation, instances...)
 		}
 		affected, err := dependents(old)
 		if err != nil {
@@ -257,4 +267,54 @@ func retainedInstances(old component.Install, group settings.AdapterSettings) []
 		confirmation = append(confirmation, "adapter instance (retained, not migrated): "+id)
 	}
 	return confirmation
+}
+
+// installUpdate 在安装锁内复用更新流程，保留这次上传、下载或构建的候选包。
+func (s *Installer) installUpdate(ctx context.Context, req Installation, previous component.Install, staged *packages.Staged, commit string) (Package, error) {
+	if previous.Source == component.DevelopmentSource {
+		return Package{}, developmentError(previous.PluginID)
+	}
+	m := staged.Manifest
+	affected, err := s.updateImpact(ctx, previous, m)
+	if err != nil {
+		return Package{}, err
+	}
+	review := packages.InstallReview{
+		CurrentVersion: previous.Version, Downgrade: manifest.CompareVersions(m.Version, previous.Version) < 0,
+		Affected: affected, ArchiveDigest: staged.Digest,
+	}
+
+	if req.Preview {
+		return s.previewPackage(ctx, m, commit, req.RecommendedVersion, review)
+	}
+	if err := req.checkReview(review); err != nil {
+		return Package{}, err
+	}
+	if len(affected) > 0 && !req.Confirm {
+		return Package{}, &problem.ErrNeedsConfirm{Affected: affected}
+	}
+	if err := s.applyUpdate(ctx, previous, staged, false); err != nil {
+		return Package{}, err
+	}
+	result, err := s.Inventory.describe(ctx, m.ID, PageOptions{})
+	result.Warnings = staged.Warnings
+	return result, err
+}
+
+// checkReview 拒绝将预览确认用于已变化的本地安装状态。未携带预览的直接安装沿用原有确认规则。
+func (req Installation) checkReview(actual packages.InstallReview) error {
+	if req.Expected == nil || req.Expected.Review == nil {
+		return nil
+	}
+	expected := req.Expected.Review
+	if !req.Build && !slices.Equal(expected.ArchiveDigest, actual.ArchiveDigest) {
+		return problem.Precondition("package changed; review the installation again")
+	}
+	if expected.CurrentVersion != actual.CurrentVersion || !slices.Equal(expected.Replaced, actual.Replaced) || !slices.Equal(expected.Affected, actual.Affected) {
+		return problem.Precondition("installation impact changed; review the installation again")
+	}
+	if !req.Confirm && actual.Downgrade {
+		return problem.Precondition("installation requires confirmation")
+	}
+	return nil
 }

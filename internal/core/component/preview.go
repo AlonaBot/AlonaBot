@@ -10,11 +10,12 @@ import (
 )
 
 // previewPackage 比较本机记录，只为命中同一来源的声明判断版本。
-func (s *Installer) previewPackage(ctx context.Context, m *manifest.Manifest, commit, recommended string) (Package, error) {
+func (s *Installer) previewPackage(ctx context.Context, m *manifest.Manifest, commit, recommended string, review packages.InstallReview) (Package, error) {
 	result := Package{
 		ID: m.ID, Name: m.Name, Role: m.Role, Source: m.Source, Version: m.Version,
 		Description: m.Description, Author: m.Author, AdapterID: m.AdapterID,
-		Target: &packages.InstallTarget{ID: m.ID, Source: m.Source, Version: m.Version, Role: m.Role, AdapterID: m.AdapterID,
+		Affected: review.Affected,
+		Target: &packages.InstallTarget{Review: &review, ID: m.ID, Source: m.Source, Version: m.Version, Role: m.Role, AdapterID: m.AdapterID,
 			Commit: commit, Platforms: m.Platforms, Adapters: m.Adapters},
 	}
 	if recommended != "" && m.Role == manifest.RoleAdapter {

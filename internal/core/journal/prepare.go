@@ -268,11 +268,11 @@ func (o *Orchestrator) takeStagedPackage(ctx context.Context, r *PreparedCandida
 	if err != nil {
 		return err
 	}
-	final, err := staged.MoveTo(filepath.Join(o.opt.DataDir, "packages"))
+	final, created, err := staged.PublishUpdate(filepath.Join(o.opt.DataDir, "packages"))
 	if err != nil {
 		return err
 	}
-	r.record.PackageDir, r.record.OwnsPackage = final, true
+	r.record.PackageDir, r.record.OwnsPackage = final, created
 	spec.Executable = filepath.Join(final, relative)
 	spec.Bootstrap.PackageDir = final
 	// 即使请求已取消，取得的程序引用仍须登记，供 Abort 或崩溃恢复处理。

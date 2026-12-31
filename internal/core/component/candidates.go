@@ -85,59 +85,69 @@ func (s *Installer) Update(ctx context.Context, id string, req Installation, man
 	defer func() { err = errors.Join(err, staged.Discard()) }()
 	result.Warnings = staged.Warnings
 
-	// 3. 核对候选身份、来源、入口点和 pin，并检查依赖与降版影响；有受影响组件时先取得确认。
-	m := staged.Manifest
-	if m.ID != id || m.Role != in.Role || m.AdapterID != in.AdapterID {
-		return result, problem.Invalid("candidate identity differs from installed component")
-	}
-	if m.Source != in.Source {
-		return result, problem.Denied("candidate source differs from installed binding")
-	}
-	if in.Role == component.RoleWebUI && in.Entrypoint != "" && m.Entrypoint == "" {
-		return result, problem.Precondition("updating a WebUI with an entrypoint to a static WebUI is not supported")
-	}
-	if in.Pin != "" && m.Version != in.Pin {
-		return result, problem.Precondition("candidate version does not match pin: " + in.Pin)
-	}
-	affected, err := s.Catalog.Affected(ctx, in, m.Version)
+	affected, err := s.updateImpact(ctx, in, staged.Manifest)
 	if err != nil {
 		return result, err
 	}
 	if len(affected) != 0 && !req.Confirm {
 		return result, &problem.ErrNeedsConfirm{Affected: affected}
 	}
+	return result, s.applyUpdate(ctx, in, staged, manualMigrationApproved)
+}
+
+// updateImpact 在目录锁和组件锁内核对来源、身份和版本约束，列出更新影响。
+func (s *Installer) updateImpact(ctx context.Context, in component.Install, m *manifest.Manifest) ([]string, error) {
+	if m.ID != in.PluginID || m.Role != in.Role || m.AdapterID != in.AdapterID {
+		return nil, problem.Invalid("candidate identity differs from installed component")
+	}
+	if m.Source != in.Source {
+		return nil, problem.Denied("candidate source differs from installed binding")
+	}
+	if in.Role == component.RoleWebUI && in.Entrypoint != "" && m.Entrypoint == "" {
+		return nil, problem.Precondition("updating a WebUI with an entrypoint to a static WebUI is not supported")
+	}
+	if in.Pin != "" && m.Version != in.Pin {
+		return nil, problem.Precondition("candidate version does not match pin: " + in.Pin)
+	}
+	return s.Catalog.Affected(ctx, in, m.Version)
+}
+
+// applyUpdate 在调用方持锁并确认影响后提交已预检的候选包。
+func (s *Installer) applyUpdate(ctx context.Context, in component.Install, staged *packages.Staged, manualMigrationApproved bool) error {
+	// 1. 提交前核对依赖关系。
+	id, m := in.PluginID, staged.Manifest
 	if err := s.Catalog.CheckCycles(ctx, m, nil); err != nil {
-		return result, err
+		return err
 	}
 	if err := s.Catalog.RequireDependencies(ctx, m); err != nil {
-		return result, err
+		return err
 	}
 
-	// 4. 根据 Active 和 WebUI 入口点选择直接替换或候选切换。直接替换也须先核对迁移限制。
+	// 2. 根据 Active 和 WebUI 入口点选择直接替换或候选切换。直接替换也须先核对迁移限制。
 	active, err := s.Store.Active(ctx, id)
 	if err != nil {
-		return result, err
+		return err
 	}
 	firstWebUIProcess := in.Role == component.RoleWebUI && in.Entrypoint == "" && m.Entrypoint != ""
 	if in.Role == component.RoleWebUI && in.Entrypoint == "" && m.Entrypoint == "" || active == "" && !firstWebUIProcess {
 		// 直接替换包时不会进入 Journal，仍须遵守更新的维护门槛。
 		if manualMigrationApproved {
-			return result, problem.Precondition("manual migration requires an active process generation")
+			return problem.Precondition("manual migration requires an active process generation")
 		}
 		previous, err := s.Catalog.Manifest(ctx, id)
 		if err != nil {
-			return result, err
+			return err
 		}
 		if previous.PrepareEffects == manifest.EffectsExternal || m.PrepareEffects == manifest.EffectsExternal {
-			return result, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NEEDS_MANUAL_MIGRATION, Message: "direct package replacement requires manual migration of external data"}
+			return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NEEDS_MANUAL_MIGRATION, Message: "direct package replacement requires manual migration of external data"}
 		}
 
-		if _, err := staged.MoveTo(s.Catalog.PackageDir); err != nil {
-			return result, err
+		if _, _, err := staged.PublishUpdate(s.Catalog.PackageDir); err != nil {
+			return err
 		}
-		return result, s.Store.ReplaceProgram(ctx, id, m.Version, m.Entrypoint, "", staged.Digest)
+		return s.Store.ReplaceProgram(ctx, id, m.Version, m.Entrypoint, "", staged.Digest)
 	}
-	return result, s.Changes.Update(ctx, id, staged, manualMigrationApproved)
+	return s.Changes.Update(ctx, id, staged, manualMigrationApproved)
 }
 
 // Rollback 将组件切回指定保留代次，丢弃该代次之后的本地写入须经确认。
