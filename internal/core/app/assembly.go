@@ -364,7 +364,7 @@ func (a *assembly) bindPluginRPC(installer *componentops.Installer, profiles *ed
 		},
 	}).Register(a.mux)
 	(&packageapi.RPCHandler{
-		Installer: installer, Inventory: installer.Inventory, Policy: a.policy,
+		Installer: installer, Inventory: installer.Inventory, Policy: a.policy, Profiles: profiles,
 	}).Register(a.mux)
 	(&profileapi.RPCHandler{
 		Editor: profiles, CatalogLock: installer.CatalogLock, InstanceLock: installer.InstanceLock,

@@ -42,6 +42,7 @@ type projectScan struct {
 	generated      *generate.Result
 	manifest       []byte
 	staticManifest []byte // 静态 WebUI 的包内声明，在 Check 时完成与构建相同的校验。
+	executable     map[string]bool
 	files          map[string][]byte
 }
 
@@ -84,12 +85,13 @@ func readProject(ctx context.Context, options generate.Options) (*projectScan, e
 	}
 
 	// 2. 收集与入口形态匹配的资源；静态 WebUI 另外生成独立包清单。
-	files, err := projectResources(options.Dir, project.Manifest, process)
+	executable := map[string]bool{}
+	files, err := projectResources(options.Dir, project.Manifest, process, executable)
 	if err != nil {
 		return nil, err
 	}
 
-	snapshot := &projectScan{project: project, manifest: raw, files: files}
+	snapshot := &projectScan{project: project, manifest: raw, files: files, executable: executable}
 	if !process {
 		snapshot.staticManifest, err = manifest.Generate(project.Manifest, manifest.BuildInfo{ManifestVersion: 1, OS: "any", Arch: "any"})
 		if err != nil {
@@ -158,7 +160,7 @@ func webUIHasSource(ctx context.Context, options generate.Options) (bool, error)
 }
 
 // resourceWalker 把各目录的普通文件读入同一份快照，跨目录检查路径冲突。
-func resourceWalker(dir string, files map[string][]byte) func(string) error {
+func resourceWalker(dir string, files map[string][]byte, executable map[string]bool) func(string) error {
 	names := map[string]string{}
 
 	// 1. 检查每个目录项，只保存普通文件。
@@ -186,6 +188,9 @@ func resourceWalker(dir string, files map[string][]byte) func(string) error {
 		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
 		if err != nil {
 			return err
+		}
+		if info.Mode()&0o111 != 0 {
+			executable[name] = true
 		}
 		files[name] = raw
 		return nil
@@ -236,11 +241,30 @@ func collectPages(pages *manifest.Pages, walk func(string) error, files map[stri
 	return nil
 }
 
+// collectSkills 只允许省略约定目录，显式声明的目录必须存在。
+func collectSkills(dir, name string, walk func(string) error) error {
+	explicit := name != ""
+	if !explicit {
+		name = manifest.DefaultSkillsDirectory
+	}
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if !explicit && errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("skills path %q must be a directory", name)
+	}
+	return walk(name)
+}
+
 // projectResources 在工程文件系统边界检查打包资源，所有角色共用这份白名单。
-func projectResources(dir string, project *manifest.Manifest, process bool) (map[string][]byte, error) {
+func projectResources(dir string, project *manifest.Manifest, process bool, executable map[string]bool) (map[string][]byte, error) {
 	// 1. 收录扩展页面和静态 WebUI。
 	files := map[string][]byte{}
-	walk := resourceWalker(dir, files)
+	walk := resourceWalker(dir, files, executable)
 	if err := collectPages(project.Pages, walk, files); err != nil {
 		return nil, err
 	}
@@ -263,6 +287,9 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 
 		resources := []string{"plugin_config_schema.json", "adapter_config_schema.json", "i18n"}
 		if project.Role != manifest.RoleWebUI {
+			if err := collectSkills(dir, project.Skills, walk); err != nil {
+				return nil, err
+			}
 			resources = append(resources, "assets")
 		}
 		for _, name := range resources {

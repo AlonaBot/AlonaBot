@@ -135,7 +135,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		if err = os.MkdirAll(outDir, privateMode); err != nil {
 			return build, err
 		}
-		if err = writeProjectResources(outDir, snapshot.files); err != nil {
+		if err = writeProjectResources(outDir, snapshot.files, snapshot.executable); err != nil {
 			return build, err
 		}
 		err = os.WriteFile(filepath.Join(outDir, projectFile), build.PackageManifest, fileMode)
@@ -198,14 +198,19 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, err
 	}
 
-	if pages := project.Manifest.Pages; pages != nil && (development || build.Role != manifest.RoleWebUI) {
+	if development || build.Role != manifest.RoleWebUI {
+		pages := project.Manifest.Pages
+		skills := project.Manifest.Skills
+		if skills == "" {
+			skills = manifest.DefaultSkillsDirectory
+		}
 		files := make(map[string][]byte)
 		for name, raw := range snapshot.files {
-			if strings.HasPrefix(name, pages.Dir+"/") {
+			if (pages != nil && strings.HasPrefix(name, pages.Dir+"/")) || strings.HasPrefix(name, skills+"/") {
 				files[name] = raw
 			}
 		}
-		if err := writeProjectResources(outDir, files); err != nil {
+		if err := writeProjectResources(outDir, files, snapshot.executable); err != nil {
 			return build, err
 		}
 	}
@@ -213,7 +218,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	// 4. 编译成功后发布产物。正式包先写清单和 WebUI 资源，再将摘要对应的资源和可执行文件放到输出目录。
 	if !development {
 		if build.Role == manifest.RoleWebUI {
-			if err := writeProjectResources(outDir, snapshot.files); err != nil {
+			if err := writeProjectResources(outDir, snapshot.files, snapshot.executable); err != nil {
 				return build, err
 			}
 		}
@@ -347,13 +352,17 @@ func overlayEntrypoint(dir, staging, entryName, importPath string, files []strin
 }
 
 // writeProjectResources 保持相对路径发布随包资源。
-func writeProjectResources(dir string, files map[string][]byte) error {
+func writeProjectResources(dir string, files map[string][]byte, executable map[string]bool) error {
 	for name, raw := range files {
 		path := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), privateMode); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, raw, fileMode); err != nil {
+		mode := os.FileMode(fileMode)
+		if executable[name] {
+			mode = privateMode
+		}
+		if err := os.WriteFile(path, raw, mode); err != nil {
 			return err
 		}
 	}

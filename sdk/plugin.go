@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/shared/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/shared/inproc"
@@ -138,6 +139,20 @@ func NewPlugin(metadata ...component.Metadata) *Plugin {
 	p.schedules.plugin = p
 	p.scope = pluginScope{plugin: p, commands: &p.commands}
 	return p
+}
+
+// Version reads the version from the manifest bound to this run. Call it
+// from a lifecycle callback or handler, after [NewPlugin] registration.
+//
+//	version, err := p.Version()
+//
+// It returns a parsing error if the manifest is missing or invalid.
+func (p *Plugin) Version() (string, error) {
+	project, err := manifest.ParseProject(p.binding.Resources.Manifest)
+	if err != nil {
+		return "", err
+	}
+	return project.Manifest.Version, nil
 }
 
 // freeze closes registration for the plugin and its subplugins, and fixes the

@@ -13,8 +13,9 @@ import (
 
 // EmbeddedFiles 保存一个库应用组件在资源包中的虚拟目录及其相对文件名。
 type EmbeddedFiles struct {
-	Root  string
-	Paths []string
+	Root       string
+	Paths      []string
+	Executable []string
 }
 
 // ResourceSource 生成内部资源查找文件，拒绝重复入口。独立组件的静态文件随包发布，传入 nil。
@@ -47,7 +48,7 @@ func ResourceSource(bindings []componentresources.Binding, standaloneEntry strin
 		writeResources(&out, binding.Resources)
 		out.WriteString("}")
 		if static, ok := files[binding.Entry]; ok {
-			fmt.Fprintf(&out, ".WithEmbeddedFiles(componentFiles, %q, %t)", static.Root, binding.Resources.PageRoot != nil)
+			fmt.Fprintf(&out, ".WithEmbeddedFiles(componentFiles, %q, %t, %#v)", static.Root, binding.Resources.PageRoot != nil, static.Executable)
 		}
 		out.WriteString(", true\n")
 	}
