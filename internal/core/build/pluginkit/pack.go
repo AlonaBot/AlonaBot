@@ -157,7 +157,7 @@ func packArchive(ctx context.Context, options generate.Options, snapshot *projec
 	}
 
 	files[projectFile] = build.PackageManifest
-	compressed, err := archiveFiles(files, m.Entrypoint)
+	compressed, err := archiveFiles(files, m.Entrypoint, snapshot.executable)
 	if err != nil {
 		return "", nil, err
 	}
@@ -165,8 +165,8 @@ func packArchive(ctx context.Context, options generate.Options, snapshot *projec
 }
 
 // archiveFiles 遍历并收集可随组件归档的文件。
-func archiveFiles(files map[string][]byte, executable string) ([]byte, error) {
-	// 1. 按路径顺序检查条目并写入 tar，只有入口文件带执行权限。
+func archiveFiles(files map[string][]byte, executable string, resources map[string]bool) ([]byte, error) {
+	// 1. 按路径顺序检查条目并写入 tar，保留入口和资源的执行权限。
 	var output bytes.Buffer
 	compressed := gzip.NewWriter(&output)
 	archive := tar.NewWriter(compressed)
@@ -187,7 +187,7 @@ func archiveFiles(files map[string][]byte, executable string) ([]byte, error) {
 		}
 
 		mode := int64(0o644)
-		if name == executable {
+		if name == executable || resources[name] {
 			mode = 0o755
 		}
 		if err := archive.WriteHeader(&tar.Header{Name: name, Mode: mode, Size: int64(len(files[name])), Typeflag: tar.TypeReg, Format: tar.FormatPAX}); err != nil {

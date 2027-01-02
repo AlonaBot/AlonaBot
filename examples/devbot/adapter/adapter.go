@@ -5,7 +5,6 @@ package adapter
 
 import (
 	"context"
-	"embed"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/action"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
-	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/permission/request"
@@ -155,12 +153,9 @@ type EchoResult struct {
 // Echo 定义开发回环平台的会话动作。
 var Echo, CallEcho = action.Chat[EchoParams, EchoResult](adapterID).Name("echo").Description("Echo the supplied text").Example(EchoParams{Text: "Hello"}).Effect(action.ReadOnly).Export()
 
-//go:embed plugin.yaml adapter_config_schema.json
-var projectFiles embed.FS
-
 // Registry 登记回环平台的发送格式与动作。
 func (*loopback) Registry() *adapter.Registry[*Instance] {
-	return adapter.NewRegistry[*Instance](adapterID, component.FromFS(projectFiles)).
+	return adapter.NewRegistry[*Instance](adapterID).
 		Messages(ImageCard.Handle((*Instance).SendMediaCard)).
 		Events(MediaReceived).
 		Support(message.StandardImage.Key(), adapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceHTTPSURL, message.SourceInlineBase64, message.SourceMediaRef, message.SourceIncoming}}).

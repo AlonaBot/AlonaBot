@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/problem"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile/edit"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/shared/wire"
 	"google.golang.org/protobuf/proto"
@@ -21,6 +22,7 @@ import (
 
 // RPCHandler 使用父事件的管理员身份查询、安装或更新组件。
 type RPCHandler struct {
+	Profiles  *edit.Editor
 	Installer *components.Installer
 	Inventory *components.Inventory
 	Policy    *policy.Policy
@@ -28,6 +30,7 @@ type RPCHandler struct {
 
 // Register 将管理员包查询、安装与更新服务接入固定服务分流器。
 func (s *RPCHandler) Register(mux *router.Mux) {
+	mux.Handle(wire.ServiceComponentSkills, request.Protobuf(&pb.ComponentSkillsRequest{}, s.componentSkills))
 	mux.Handle(wire.ServicePackageList, request.Protobuf(&pb.PackageListRequest{}, s.callPackage))
 	mux.Handle(wire.ServicePackageInstall, request.Protobuf(&pb.PackageInstallRequest{}, s.callPackage))
 	mux.Handle(wire.ServicePackageUpdate, request.Protobuf(&pb.PackageUpdateRequest{}, s.callPackage))
@@ -131,4 +134,30 @@ func packageSummaryProto(item components.InstalledSummary) *pb.PackageInfo {
 		Enabled: item.Enabled,
 		Source:  item.Source,
 	}
+}
+
+// componentSkills 只接受当前 Agent 的 Session，保留管理页和定时任务的无父事件调用。
+func (s *RPCHandler) componentSkills(ctx context.Context, caller router.Caller, in *wire.Inbound, msg proto.Message) wire.Response {
+	agent, err := s.Profiles.Store.Component.AgentID(ctx)
+	if err != nil {
+		return reply.ServiceFailure(err)
+	}
+	if agent == "" || caller.PluginID != agent {
+		return reply.ServiceFailure(problem.Denied("component skills require the active agent"))
+	}
+	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(msg) || in.Payload.SchemaVersion != 1 {
+		return reply.ServiceFailure(problem.Invalid("invalid component skills payload metadata"))
+	}
+	if err := proto.Unmarshal(in.Payload.Bytes, msg); err != nil {
+		return reply.ServiceFailure(problem.Invalid("decode component skills request: " + err.Error()))
+	}
+	profiles, err := s.Profiles.ScopedProfiles(ctx, agent, nil)
+	if err != nil {
+		return reply.ServiceFailure(err)
+	}
+	result, err := s.Inventory.Skills(ctx, msg.(*pb.ComponentSkillsRequest), profiles.PluginEnabled)
+	if err != nil {
+		return reply.ServiceFailure(err)
+	}
+	return reply.ServiceResponse(result)
 }

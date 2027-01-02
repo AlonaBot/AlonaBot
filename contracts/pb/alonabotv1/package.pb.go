@@ -386,6 +386,221 @@ func (x *PackageUpdateResponse) GetAffected() []string {
 	return nil
 }
 
+// ComponentSkillsRequest 省略组件时列目录，指定组件、版本和技能子目录时读取该技能资源。
+type ComponentSkillsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Profile       string                 `protobuf:"bytes,1,opt,name=profile,proto3" json:"profile,omitempty"`
+	Component     string                 `protobuf:"bytes,2,opt,name=component,proto3" json:"component,omitempty"`
+	Revision      string                 `protobuf:"bytes,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	Directory     string                 `protobuf:"bytes,4,opt,name=directory,proto3" json:"directory,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ComponentSkillsRequest) Reset() {
+	*x = ComponentSkillsRequest{}
+	mi := &file_alonabot_v1_package_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComponentSkillsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComponentSkillsRequest) ProtoMessage() {}
+
+func (x *ComponentSkillsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_package_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComponentSkillsRequest.ProtoReflect.Descriptor instead.
+func (*ComponentSkillsRequest) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_package_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ComponentSkillsRequest) GetProfile() string {
+	if x != nil {
+		return x.Profile
+	}
+	return ""
+}
+
+func (x *ComponentSkillsRequest) GetComponent() string {
+	if x != nil {
+		return x.Component
+	}
+	return ""
+}
+
+func (x *ComponentSkillsRequest) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *ComponentSkillsRequest) GetDirectory() string {
+	if x != nil {
+		return x.Directory
+	}
+	return ""
+}
+
+// ComponentSkill 保留包内身份，目录查询只返回 SKILL.md。
+type ComponentSkill struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Component       string                 `protobuf:"bytes,1,opt,name=component,proto3" json:"component,omitempty"`
+	Revision        string                 `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	Directory       string                 `protobuf:"bytes,3,opt,name=directory,proto3" json:"directory,omitempty"`
+	Document        []byte                 `protobuf:"bytes,4,opt,name=document,proto3" json:"document,omitempty"`
+	Enabled         bool                   `protobuf:"varint,5,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Files           map[string][]byte      `protobuf:"bytes,6,rep,name=files,proto3" json:"files,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	ExecutableFiles []string               `protobuf:"bytes,7,rep,name=executable_files,json=executableFiles,proto3" json:"executable_files,omitempty"`
+	Version         string                 `protobuf:"bytes,8,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ComponentSkill) Reset() {
+	*x = ComponentSkill{}
+	mi := &file_alonabot_v1_package_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComponentSkill) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComponentSkill) ProtoMessage() {}
+
+func (x *ComponentSkill) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_package_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComponentSkill.ProtoReflect.Descriptor instead.
+func (*ComponentSkill) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_package_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ComponentSkill) GetComponent() string {
+	if x != nil {
+		return x.Component
+	}
+	return ""
+}
+
+func (x *ComponentSkill) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *ComponentSkill) GetDirectory() string {
+	if x != nil {
+		return x.Directory
+	}
+	return ""
+}
+
+func (x *ComponentSkill) GetDocument() []byte {
+	if x != nil {
+		return x.Document
+	}
+	return nil
+}
+
+func (x *ComponentSkill) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *ComponentSkill) GetFiles() map[string][]byte {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *ComponentSkill) GetExecutableFiles() []string {
+	if x != nil {
+		return x.ExecutableFiles
+	}
+	return nil
+}
+
+func (x *ComponentSkill) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+// ComponentSkillsResponse 按组件及子目录排序。
+type ComponentSkillsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Skills        []*ComponentSkill      `protobuf:"bytes,1,rep,name=skills,proto3" json:"skills,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ComponentSkillsResponse) Reset() {
+	*x = ComponentSkillsResponse{}
+	mi := &file_alonabot_v1_package_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComponentSkillsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComponentSkillsResponse) ProtoMessage() {}
+
+func (x *ComponentSkillsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_package_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComponentSkillsResponse.ProtoReflect.Descriptor instead.
+func (*ComponentSkillsResponse) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_package_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ComponentSkillsResponse) GetSkills() []*ComponentSkill {
+	if x != nil {
+		return x.Skills
+	}
+	return nil
+}
+
 var File_alonabot_v1_package_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_package_proto_rawDesc = "" +
@@ -410,7 +625,27 @@ const file_alonabot_v1_package_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"g\n" +
 	"\x15PackageUpdateResponse\x122\n" +
 	"\apackage\x18\x01 \x01(\v2\x18.alonabot.v1.PackageInfoR\apackage\x12\x1a\n" +
-	"\baffected\x18\x02 \x03(\tR\baffectedB6Z4github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1b\x06proto3"
+	"\baffected\x18\x02 \x03(\tR\baffected\"\x8a\x01\n" +
+	"\x16ComponentSkillsRequest\x12\x18\n" +
+	"\aprofile\x18\x01 \x01(\tR\aprofile\x12\x1c\n" +
+	"\tcomponent\x18\x02 \x01(\tR\tcomponent\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\tR\brevision\x12\x1c\n" +
+	"\tdirectory\x18\x04 \x01(\tR\tdirectory\"\xdb\x02\n" +
+	"\x0eComponentSkill\x12\x1c\n" +
+	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\tR\brevision\x12\x1c\n" +
+	"\tdirectory\x18\x03 \x01(\tR\tdirectory\x12\x1a\n" +
+	"\bdocument\x18\x04 \x01(\fR\bdocument\x12\x18\n" +
+	"\aenabled\x18\x05 \x01(\bR\aenabled\x12<\n" +
+	"\x05files\x18\x06 \x03(\v2&.alonabot.v1.ComponentSkill.FilesEntryR\x05files\x12)\n" +
+	"\x10executable_files\x18\a \x03(\tR\x0fexecutableFiles\x12\x18\n" +
+	"\aversion\x18\b \x01(\tR\aversion\x1a8\n" +
+	"\n" +
+	"FilesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"N\n" +
+	"\x17ComponentSkillsResponse\x123\n" +
+	"\x06skills\x18\x01 \x03(\v2\x1b.alonabot.v1.ComponentSkillR\x06skillsB6Z4github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1b\x06proto3"
 
 var (
 	file_alonabot_v1_package_proto_rawDescOnce sync.Once
@@ -424,25 +659,31 @@ func file_alonabot_v1_package_proto_rawDescGZIP() []byte {
 	return file_alonabot_v1_package_proto_rawDescData
 }
 
-var file_alonabot_v1_package_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_alonabot_v1_package_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_alonabot_v1_package_proto_goTypes = []any{
-	(*PackageListRequest)(nil),     // 0: alonabot.v1.PackageListRequest
-	(*PackageInfo)(nil),            // 1: alonabot.v1.PackageInfo
-	(*PackageListResponse)(nil),    // 2: alonabot.v1.PackageListResponse
-	(*PackageInstallRequest)(nil),  // 3: alonabot.v1.PackageInstallRequest
-	(*PackageInstallResponse)(nil), // 4: alonabot.v1.PackageInstallResponse
-	(*PackageUpdateRequest)(nil),   // 5: alonabot.v1.PackageUpdateRequest
-	(*PackageUpdateResponse)(nil),  // 6: alonabot.v1.PackageUpdateResponse
+	(*PackageListRequest)(nil),      // 0: alonabot.v1.PackageListRequest
+	(*PackageInfo)(nil),             // 1: alonabot.v1.PackageInfo
+	(*PackageListResponse)(nil),     // 2: alonabot.v1.PackageListResponse
+	(*PackageInstallRequest)(nil),   // 3: alonabot.v1.PackageInstallRequest
+	(*PackageInstallResponse)(nil),  // 4: alonabot.v1.PackageInstallResponse
+	(*PackageUpdateRequest)(nil),    // 5: alonabot.v1.PackageUpdateRequest
+	(*PackageUpdateResponse)(nil),   // 6: alonabot.v1.PackageUpdateResponse
+	(*ComponentSkillsRequest)(nil),  // 7: alonabot.v1.ComponentSkillsRequest
+	(*ComponentSkill)(nil),          // 8: alonabot.v1.ComponentSkill
+	(*ComponentSkillsResponse)(nil), // 9: alonabot.v1.ComponentSkillsResponse
+	nil,                             // 10: alonabot.v1.ComponentSkill.FilesEntry
 }
 var file_alonabot_v1_package_proto_depIdxs = []int32{
-	1, // 0: alonabot.v1.PackageListResponse.packages:type_name -> alonabot.v1.PackageInfo
-	1, // 1: alonabot.v1.PackageInstallResponse.package:type_name -> alonabot.v1.PackageInfo
-	1, // 2: alonabot.v1.PackageUpdateResponse.package:type_name -> alonabot.v1.PackageInfo
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	1,  // 0: alonabot.v1.PackageListResponse.packages:type_name -> alonabot.v1.PackageInfo
+	1,  // 1: alonabot.v1.PackageInstallResponse.package:type_name -> alonabot.v1.PackageInfo
+	1,  // 2: alonabot.v1.PackageUpdateResponse.package:type_name -> alonabot.v1.PackageInfo
+	10, // 3: alonabot.v1.ComponentSkill.files:type_name -> alonabot.v1.ComponentSkill.FilesEntry
+	8,  // 4: alonabot.v1.ComponentSkillsResponse.skills:type_name -> alonabot.v1.ComponentSkill
+	5,  // [5:5] is the sub-list for method output_type
+	5,  // [5:5] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_package_proto_init() }
@@ -456,7 +697,7 @@ func file_alonabot_v1_package_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_package_proto_rawDesc), len(file_alonabot_v1_package_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

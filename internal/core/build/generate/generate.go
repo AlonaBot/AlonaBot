@@ -117,6 +117,7 @@ type Diagnostic struct {
 
 // Result 保存扫描描述、资源绑定和全部构建诊断。
 type Result struct {
+	Skills            string                      // 工程声明的技能目录。
 	Pages             *manifest.Pages             // 库应用构建按清单收录页面目录。
 	PluginConstructor string                      // 插件的导入路径.New；Adapter 或只有实例声明时为空。
 	HTTP              bool                        // 入口工程在所选目标下登记 HTTP 路由；构建据此向包内 required_capabilities 写入 http_listener。
@@ -302,9 +303,7 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 			Manifest: s.projectManifest, ConfigSchema: s.result.ConfigSchema, AdapterConfigSchema: s.instanceJSON,
 			ServiceSchemas: s.serviceSchemas, I18n: s.i18nFiles, ParamNames: s.paramNames,
 		}
-		if s.result.Pages != nil {
-			resources.PageRoot = os.DirFS(s.dir)
-		}
+		resources.PageRoot = os.DirFS(s.dir)
 		if s.resources == nil && s.projectManifest != nil {
 			resources.Assets, err = componentresources.Subdirectory(os.DirFS(s.dir), componentresources.AssetsDirectory)
 			if err != nil {

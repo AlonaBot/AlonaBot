@@ -156,9 +156,7 @@ func (c *Bindings) SetHTTP(proxy *httpproxy.Server) { c.http = proxy }
 
 // SetDevelopment 保存已经核对的开发描述，供本次启动与后续恢复复用。
 func (c *Registry) SetDevelopment(entry launch.Development) {
-	if entry.Manifest.Pages != nil {
-		entry.PageRevision = rand.Text()
-	}
+	entry.PageRevision = rand.Text()
 	c.development.Store(entry.Manifest.ID, entry)
 }
 

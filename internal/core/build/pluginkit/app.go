@@ -203,8 +203,12 @@ func stageAppFiles(dir, staging, virtual string, index int, result *generate.Res
 	// 1. 与独立包共用路径和文件类型检查，页面目录保留工程相对路径。
 	var static generate.EmbeddedFiles
 	files := make(map[string][]byte)
-	walk := resourceWalker(dir, files)
+	executable := map[string]bool{}
+	walk := resourceWalker(dir, files, executable)
 	if err := collectPages(result.Pages, walk, files); err != nil {
+		return static, err
+	}
+	if err := collectSkills(dir, result.Skills, walk); err != nil {
 		return static, err
 	}
 	if result.Binding.Resources.Assets != nil {
@@ -215,6 +219,7 @@ func stageAppFiles(dir, staging, virtual string, index int, result *generate.Res
 
 	// 2. 每个入口使用独立前缀，暂存文件只用序号命名。
 	static.Root = fmt.Sprintf("_alonabot_%d", index)
+	static.Executable = slices.Sorted(maps.Keys(executable))
 	static.Paths = slices.Sorted(maps.Keys(files))
 	for i, name := range static.Paths {
 		path := filepath.Join(staging, fmt.Sprintf("%s_%d", static.Root, i))

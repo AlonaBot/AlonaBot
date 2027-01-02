@@ -23,7 +23,7 @@ type privateMetadata = componentresources.PrivateMetadata
 
 // FromFS loads component resources from the root of files.
 //
-//	//go:embed plugin.yaml plugin_config_schema.json i18n assets
+//	//go:embed plugin.yaml plugin_config_schema.json i18n assets skills
 //	var files embed.FS
 //	p := sdk.NewPlugin(component.FromFS(files))
 //
@@ -32,7 +32,8 @@ type privateMetadata = componentresources.PrivateMetadata
 // comes from adapter_config_schema.json, and plugin_config_schema.json is kept
 // as its component configuration. I18n and Assets expose the
 // contents of their respective directories. Embed the full pages.dir tree
-// alongside plugin.yaml for Core to serve extension pages. Startup reports read errors
+// alongside plugin.yaml for Core to serve extension pages. Include skills/ or
+// the directory declared in skills for bundled skills. Startup reports read errors
 // alongside registration errors.
 //
 // See [Plugin project layout].

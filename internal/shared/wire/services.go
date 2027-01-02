@@ -226,3 +226,6 @@ func ConfigPatchSchemaVersion(presetID string) uint32 {
 	}
 	return presetVersion
 }
+
+// ServiceComponentSkills 供当前 Agent 查询组件技能与指定版本的资源。
+const ServiceComponentSkills = "core.component.skills"

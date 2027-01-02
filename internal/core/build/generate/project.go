@@ -31,6 +31,7 @@ func (s *scan) readProject() error {
 		return nil
 	}
 	s.projectManifest = raw
+	s.result.Skills = project.Manifest.Skills
 	s.result.Pages = project.Manifest.Pages
 	s.adapterProject = project.Manifest.Role == manifest.RoleAdapter
 	return nil
